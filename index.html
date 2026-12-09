@@ -1,0 +1,1708 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111827" />
+    <title>New Game</title>
+    <style>
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f4f6fb;
+  background: #0c1018;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --page: #0c1018;
+  --bar: #111722;
+  --panel: #171f2c;
+  --panel-hover: #202a39;
+  --line: #263142;
+  --text: #f4f6fb;
+  --muted: #8d99aa;
+  --accent: #8b7cff;
+  --accent-hover: #9b8eff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  min-width: 320px;
+  background: var(--page);
+  color: var(--text);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+.site-shell {
+  width: 100%;
+  height: 100%;
+  min-height: 100dvh;
+  background: var(--page);
+  color: var(--text);
+}
+
+.topbar {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 68px;
+  padding: 0 32px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-decoration: none;
+}
+
+.brand-mark {
+  display: grid;
+  grid-template-columns: repeat(2, 6px);
+  gap: 3px;
+  transform: rotate(-8deg);
+}
+
+.brand-mark span {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.brand-mark span:nth-child(2),
+.brand-mark span:nth-child(3) {
+  opacity: 0.55;
+}
+
+.top-menu {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+}
+
+.menu-group {
+  position: relative;
+}
+
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.menu-button:hover,
+.menu-button[aria-expanded="true"] {
+  border-color: var(--line);
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.menu-button:focus-visible,
+.setting-row:focus-visible,
+.profile-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.menu-button svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.new-game-button {
+  padding: 0 15px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.new-game-button:hover {
+  border-color: transparent;
+  background: var(--accent-hover);
+  color: #fff;
+}
+
+.plus-icon {
+  font-size: 19px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.user-button {
+  color: var(--text);
+}
+
+.user-avatar {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid #594e91;
+  border-radius: 50%;
+  background: #332d53;
+  color: #d9d3ff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.chevron {
+  width: 14px !important;
+  height: 14px !important;
+  color: var(--muted);
+}
+
+.dropdown {
+  position: absolute;
+  top: calc(100% + 11px);
+  right: 0;
+  z-index: 5;
+  width: 272px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 35%);
+}
+
+.dropdown[hidden],
+.toast[hidden] {
+  display: none;
+}
+
+.dropdown-title {
+  margin: 4px 8px 10px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.setting-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.setting-row:hover {
+  background: var(--panel-hover);
+}
+
+.setting-row strong,
+.setting-row small {
+  display: block;
+}
+
+.setting-row strong {
+  margin-bottom: 3px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.setting-row small,
+.profile-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.row-action {
+  color: #c0b8ff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.profile-label {
+  display: block;
+  margin: 0 8px 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.profile-input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.profile-note {
+  margin: 8px 8px 2px;
+}
+
+.game-shell {
+  position: relative;
+  width: 100%;
+  height: calc(100% - 68px);
+  overflow: hidden;
+  background: var(--page);
+}
+
+#game {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.flight-status,
+.flight-readout,
+.flight-reticle,
+.cockpit-frame {
+  position: absolute;
+  pointer-events: none;
+}
+
+.flight-status {
+  top: 24px;
+  left: clamp(78px, 9vw, 154px);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #b4c7d1;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  text-shadow: 0 1px 6px #07121c;
+}
+
+.status-light {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8ef2c0;
+  box-shadow: 0 0 10px #6affbc;
+}
+
+.status-divider {
+  color: #607482;
+}
+
+.flight-readout {
+  top: 23%;
+  right: 13%;
+  z-index: 1;
+  width: 178px;
+  color: #e5f0f2;
+  text-shadow: 0 2px 8px #07121c;
+}
+
+.readout-kicker {
+  margin: 0 0 6px;
+  color: #a9c4ce;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.flight-readout h1 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.readout-rule {
+  height: 1px;
+  margin: 13px 0 10px;
+  background: linear-gradient(90deg, #b7d7db9c, transparent);
+}
+
+.telemetry-row {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0;
+  color: #aac0c9;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.telemetry-row strong {
+  color: #ecf5f4;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
+.telemetry-row small {
+  color: #9fb7be;
+  font-size: 7px;
+}
+
+.flight-reticle {
+  top: 45%;
+  left: 50%;
+  z-index: 1;
+  width: 36px;
+  height: 36px;
+  transform: translate(-50%, -50%);
+  opacity: 0.85;
+}
+
+.flight-reticle::before,
+.flight-reticle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 1px;
+  background: #b2e7e8;
+  content: "";
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px #81fcf2;
+}
+
+.flight-reticle::after {
+  width: 1px;
+  height: 30px;
+}
+
+.flight-reticle span {
+  position: absolute;
+  inset: 5px;
+  border: 1px solid #b2e7e8;
+  border-radius: 50%;
+  box-shadow: 0 0 8px #81fcf2;
+}
+
+.flight-reticle i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #e5ffff;
+  transform: translate(-50%, -50%);
+}
+
+.cockpit-frame {
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.frame-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 13px;
+  border-bottom: 1px solid #91a0aa55;
+  background: linear-gradient(180deg, #222b37 0%, #151c26 65%, #101721 100%);
+  box-shadow: 0 3px 12px #02080db8;
+}
+
+.frame-side {
+  position: absolute;
+  top: 0;
+  bottom: 17%;
+  width: clamp(66px, 8vw, 142px);
+  background: linear-gradient(90deg, #293440 0%, #171f29 62%, #101721 100%);
+  filter: drop-shadow(0 0 10px #050b12a8);
+}
+
+.frame-side-left {
+  left: 0;
+  clip-path: polygon(0 0, 100% 0, 70% 85%, 100% 100%, 0 100%);
+}
+
+.frame-side-right {
+  right: 0;
+  transform: scaleX(-1);
+  clip-path: polygon(0 0, 100% 0, 70% 85%, 100% 100%, 0 100%);
+}
+
+.frame-rail {
+  position: absolute;
+  top: 0;
+  bottom: 19%;
+  width: 2px;
+  background: linear-gradient(180deg, #778794, #64717d 70%, transparent);
+  opacity: 0.55;
+}
+
+.frame-rail-left {
+  left: clamp(43px, 5vw, 90px);
+  transform: rotate(7deg);
+  transform-origin: top;
+}
+
+.frame-rail-right {
+  right: clamp(43px, 5vw, 90px);
+  transform: rotate(-7deg);
+  transform-origin: top;
+}
+
+.cockpit-console {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 25%;
+  min-height: 172px;
+  clip-path: polygon(0 0, 14% 0, 21% 37%, 79% 37%, 86% 0, 100% 0, 100% 100%, 0 100%);
+  background: linear-gradient(180deg, #313d49 0, #202b36 12%, #161e29 38%, #101721 100%);
+  box-shadow: 0 -12px 28px #050b12;
+}
+
+.cockpit-console::before {
+  position: absolute;
+  top: 37%;
+  right: 18%;
+  left: 18%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #9aaab3, #495967 50%, #9aaab3, transparent);
+  content: "";
+  opacity: 0.65;
+}
+
+.console-topline {
+  position: absolute;
+  top: 42%;
+  right: 20%;
+  left: 20%;
+  display: flex;
+  justify-content: space-between;
+  color: #95a5b0;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+.console-controls {
+  position: absolute;
+  top: 56%;
+  right: 25%;
+  left: 25%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.console-cluster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #7f909e;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.console-cluster i {
+  width: 7px;
+  height: 7px;
+  border: 1px solid #62717b;
+  border-radius: 50%;
+  background: #26343e;
+}
+
+.console-cluster i:first-child {
+  border-color: #80e6c1;
+  background: #55bf9b;
+  box-shadow: 0 0 8px #55bf9b99;
+}
+
+.console-display {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border: 1px solid #35434e;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #0e171e, #15232b);
+  color: #7eaaa8;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  box-shadow: inset 0 0 12px #0008, 0 1px 0 #82909b55;
+}
+
+.console-display strong {
+  color: #b5f4e1;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.flight-control {
+  --control-size: clamp(116px, 9vw, 156px);
+  position: absolute;
+  bottom: 16px;
+  z-index: 3;
+  width: var(--control-size);
+  color: #91c2c2;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.flight-control-left {
+  left: clamp(16px, 3.7vw, 76px);
+}
+
+.flight-control-right {
+  right: clamp(16px, 3.7vw, 76px);
+}
+
+.control-caption,
+.control-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: clamp(6px, 0.54vw, 8px);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.control-caption {
+  justify-content: flex-start;
+  margin-bottom: 9px;
+  color: #9aaeb9;
+}
+
+.control-number {
+  color: #5da69e;
+  font-size: 7px;
+}
+
+.control-footer {
+  margin-top: 8px;
+  color: #789ba6;
+  font-size: 7px;
+  letter-spacing: 0.05em;
+}
+
+.control-circle {
+  position: relative;
+  width: var(--control-size);
+  height: var(--control-size);
+  border: 1px solid #527d83;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 45%, #1c333e99, #0b1923e6 70%),
+    #10202a;
+  box-shadow: 0 0 0 4px #0b131c, 0 0 0 5px #3a525c, inset 0 0 16px #0009, 0 5px 14px #0005;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.control-circle::before {
+  position: absolute;
+  inset: 8%;
+  border: 1px solid #4a70754d;
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+}
+
+.control-circle::after {
+  position: absolute;
+  inset: -1px;
+  border: 2px solid transparent;
+  border-top-color: #82c7be;
+  border-bottom-color: #4a7c83;
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+  opacity: 0.8;
+}
+
+.pad-axis {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  background: #62979730;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.pad-axis-x {
+  width: 82%;
+  height: 1px;
+}
+
+.pad-axis-y {
+  width: 1px;
+  height: 82%;
+}
+
+.control-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 22%;
+  height: 22%;
+  place-items: center;
+  border: 1px solid #456970;
+  border-radius: 50%;
+  background: #132530;
+  box-shadow: inset 0 1px 4px #0007;
+  transform: translate(-50%, -50%);
+}
+
+.control-hub i {
+  width: 4px;
+  height: 4px;
+  background: #90d6c7;
+  box-shadow: 0 0 8px #90d6c788;
+  transform: rotate(45deg);
+}
+
+.direction-button {
+  position: absolute;
+  display: grid;
+  width: 34%;
+  height: 34%;
+  min-width: 36px;
+  min-height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #48677388;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #233c47aa, #11232d);
+  color: #98c6c8;
+  cursor: pointer;
+  font-size: clamp(10px, 0.9vw, 14px);
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 90ms ease, background 90ms ease, box-shadow 90ms ease;
+}
+
+.direction-up {
+  top: 5%;
+  left: 33%;
+  border-radius: 45% 45% 8px 8px;
+}
+
+.direction-down {
+  bottom: 5%;
+  left: 33%;
+  border-radius: 8px 8px 45% 45%;
+}
+
+.direction-left {
+  top: 33%;
+  left: 5%;
+  border-radius: 45% 8px 8px 45%;
+}
+
+.direction-right {
+  top: 33%;
+  right: 5%;
+  border-radius: 8px 45% 45% 8px;
+}
+
+.direction-button:hover {
+  color: #d4fff0;
+  border-color: #72b4ae;
+}
+
+.direction-button.is-active {
+  border-color: #a4efdb;
+  background: linear-gradient(145deg, #35746f, #245054);
+  color: #e6fff6;
+  box-shadow: 0 0 13px #7ce6cd38, inset 0 0 9px #7ce6cd24;
+}
+
+.direction-button:focus-visible,
+.look-pad:focus-visible {
+  outline: 2px solid #b1f4db;
+  outline-offset: 5px;
+}
+
+.look-pad {
+  cursor: grab;
+}
+
+.look-pad.is-active {
+  cursor: grabbing;
+  border-color: #9ee9d7;
+}
+
+.look-marker {
+  position: absolute;
+  color: #82aeb5;
+  font-size: 8px;
+  pointer-events: none;
+}
+
+.look-marker-up {
+  top: 9%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.look-marker-right {
+  top: 50%;
+  right: 9%;
+  transform: translateY(-50%);
+}
+
+.stick-thumb {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 38%;
+  height: 38%;
+  place-items: center;
+  border: 1px solid #719a9f;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 25%, #47737b, #1b3946 60%, #102732);
+  box-shadow: inset 0 2px 4px #c4f6ed33, 0 4px 8px #0008, 0 0 0 4px #152c35a8;
+  transform: translate(calc(-50% + var(--stick-x, 0px)), calc(-50% + var(--stick-y, 0px)));
+  pointer-events: none;
+}
+
+.stick-thumb span {
+  width: 10px;
+  height: 10px;
+  border: 1px solid #a7dfd5;
+  border-radius: 50%;
+  box-shadow: 0 0 7px #a7dfd533;
+}
+
+.alternate-keys {
+  color: #526f7b;
+  font-size: 6px;
+}
+
+.throttle-track {
+  width: 26%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #2b444f;
+}
+
+.throttle-track span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: #82d8bf;
+  box-shadow: 0 0 5px #82d8bf88;
+}
+
+@media (max-width: 700px) {
+  .flight-control {
+    --control-size: 112px;
+    bottom: 13px;
+  }
+
+  .flight-control-left { left: 15px; }
+  .flight-control-right { right: 15px; }
+  .control-caption { font-size: 6px; margin-bottom: 7px; }
+  .control-footer { font-size: 6px; margin-top: 7px; }
+  .cockpit-console .console-cluster { display: none; }
+  .cockpit-console .console-controls { right: 35%; left: 35%; justify-content: center; }
+  .cockpit-console .console-display { flex-direction: column; gap: 3px; }
+  .cockpit-console .console-topline { top: 30%; justify-content: center; }
+  .cockpit-console .console-topline span:last-child { display: none; }
+}
+
+@media (max-height: 520px) and (min-width: 701px) {
+  .flight-control { --control-size: 106px; bottom: 12px; }
+  .control-caption { margin-bottom: 6px; font-size: 6px; }
+  .control-footer { margin-top: 6px; font-size: 6px; }
+  .flight-readout { top: 16%; }
+}
+
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 4;
+  padding: 11px 15px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 25%);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.site-shell[data-theme="light"] {
+  color-scheme: light;
+  --page: #f3f5fa;
+  --bar: #fff;
+  --panel: #fff;
+  --panel-hover: #f0efff;
+  --line: #e1e5ee;
+  --text: #202637;
+  --muted: #727d90;
+  --accent: #6958df;
+  --accent-hover: #5847cc;
+}
+
+@media (max-width: 600px) {
+  .topbar {
+    height: 60px;
+    padding: 0 12px;
+  }
+
+  .brand {
+    gap: 8px;
+    font-size: 11px;
+  }
+
+  .top-menu {
+    gap: 2px;
+  }
+
+  .menu-button {
+    min-height: 38px;
+    gap: 6px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  .new-game-button {
+    padding: 0 10px;
+  }
+
+  .game-shell {
+    height: calc(100% - 60px);
+  }
+
+  .flight-status {
+    top: 18px;
+    left: 72px;
+    gap: 6px;
+    font-size: 7px;
+  }
+
+  .flight-readout {
+    top: 19%;
+    right: 11%;
+    width: 130px;
+  }
+
+  .flight-readout h1 {
+    font-size: 20px;
+  }
+
+  .flight-reticle {
+    top: 43%;
+    transform: translate(-50%, -50%) scale(0.8);
+  }
+
+  .cockpit-console {
+    height: 23%;
+    min-height: 145px;
+    clip-path: polygon(0 0, 8% 0, 18% 28%, 82% 28%, 92% 0, 100% 0, 100% 100%, 0 100%);
+  }
+
+  .cockpit-console::before {
+    top: 28%;
+    right: 12%;
+    left: 12%;
+  }
+
+  .console-topline {
+    top: 34%;
+    right: 14%;
+    left: 14%;
+    font-size: 6px;
+    letter-spacing: 0.1em;
+  }
+
+  .console-topline span:last-child {
+    display: none;
+  }
+
+  .console-controls {
+    top: 51%;
+    right: 13%;
+    left: 13%;
+  }
+
+  .console-cluster {
+    gap: 3px;
+    font-size: 6px;
+  }
+
+  .console-cluster i {
+    width: 5px;
+    height: 5px;
+  }
+
+  .console-cluster span {
+    display: none;
+  }
+
+  .console-display {
+    gap: 5px;
+    padding: 7px;
+    font-size: 6px;
+  }
+
+  .console-display strong {
+    font-size: 11px;
+  }
+
+  .dropdown {
+    right: -2px;
+    width: min(272px, calc(100vw - 24px));
+  }
+}
+
+</style>
+    
+  </head>
+  <body>
+    <div class="site-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Game home">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+          <span>GAME</span>
+        </a>
+
+        <nav class="top-menu" aria-label="Main menu">
+          <button class="menu-button new-game-button" id="new-game" type="button">
+            <span class="plus-icon" aria-hidden="true">+</span>
+            <span>New Game</span>
+          </button>
+
+          <div class="menu-group">
+            <button class="menu-button" id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings-menu">
+              <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M8.4 2.5h3.2l.5 1.8c.4.1.8.3 1.2.5l1.7-.9 2.3 2.3-.9 1.7c.2.4.4.8.5 1.2l1.8.5v3.2l-1.8.5c-.1.4-.3.8-.5 1.2l.9 1.7-2.3 2.3-1.7-.9c-.4.2-.8.4-1.2.5l-.5 1.8H8.4l-.5-1.8c-.4-.1-.8-.3-1.2-.5l-1.7.9-2.3-2.3.9-1.7c-.2-.4-.4-.8-.5-1.2l-1.8-.5V9.6l1.8-.5c.1-.4.3-.8.5-1.2l-.9-1.7L5 3.9l1.7.9c.4-.2.8-.4 1.2-.5l.5-1.8Z"/><circle cx="10" cy="11.2" r="2.6"/></svg>
+              <span>Settings</span>
+            </button>
+            <section class="dropdown settings-dropdown" id="settings-menu" aria-label="Settings" hidden>
+              <p class="dropdown-title">Settings</p>
+              <button class="setting-row" id="theme-toggle" type="button">
+                <span><strong>Appearance</strong><small id="theme-description">Dark theme</small></span>
+                <span class="row-action" id="theme-action">Light</span>
+              </button>
+              <button class="setting-row" id="fullscreen-toggle" type="button">
+                <span><strong>Display</strong><small id="fullscreen-description">Enter full screen</small></span>
+                <span class="row-action">Open</span>
+              </button>
+            </section>
+          </div>
+
+          <div class="menu-group">
+            <button class="menu-button user-button" id="user-toggle" type="button" aria-expanded="false" aria-controls="user-menu">
+              <span class="user-avatar" id="user-avatar" aria-hidden="true">P</span>
+              <span>User</span>
+              <svg class="chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
+            </button>
+            <section class="dropdown user-dropdown" id="user-menu" aria-label="User profile" hidden>
+              <p class="dropdown-title">Player profile</p>
+              <label class="profile-label" for="player-name">Display name</label>
+              <input id="player-name" class="profile-input" type="text" maxlength="24" autocomplete="nickname" />
+              <p class="profile-note" id="profile-note">Saved on this device</p>
+            </section>
+          </div>
+        </nav>
+      </header>
+
+      <main class="game-shell" aria-label="Game">
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. Use WASD or arrow keys for speed and sideways movement; drag the right control to steer."></canvas>
+        <div class="flight-status"><span class="status-light"></span><span>FLIGHT SIMULATION</span><span class="status-divider">/</span><span>SYSTEMS ONLINE</span></div>
+        <section class="flight-readout" aria-label="Flight telemetry">
+          <p class="readout-kicker">SURFACE FLIGHT</p>
+          <h1>Vesper&nbsp; IV</h1>
+          <div class="readout-rule"></div>
+          <div class="telemetry-row"><span>ALTITUDE</span><strong><span id="altitude-value">1.2</span> <small>KM</small></strong></div>
+          <div class="telemetry-row"><span>AIR SPEED</span><strong><span id="speed-value">084</span> <small>M/S</small></strong></div>
+          <div class="telemetry-row"><span>HULL TEMP</span><strong>−32 <small>°C</small></strong></div>
+        </section>
+        <div class="flight-reticle" aria-hidden="true"><span></span><span></span><i></i></div>
+        <div class="cockpit-frame" aria-hidden="true">
+          <div class="frame-top"></div>
+          <div class="frame-side frame-side-left"></div>
+          <div class="frame-side frame-side-right"></div>
+          <div class="frame-rail frame-rail-left"></div>
+          <div class="frame-rail frame-rail-right"></div>
+          <div class="cockpit-console">
+            <div class="console-topline"><span>HELIOS EXPLORER</span><span>MK-IV&nbsp; / &nbsp;SURFACE CRAFT</span></div>
+            <div class="console-controls">
+              <div class="console-cluster"><i></i><i></i><i></i><span>THRUST</span></div>
+              <div class="console-display"><span>VECTOR</span><strong><span id="heading-value">032</span>&deg;</strong><span id="flight-state">STABLE</span></div>
+              <div class="console-cluster console-cluster-right"><i></i><i></i><i></i><span>SHIELDS</span></div>
+            </div>
+          </div>
+          <div class="console-edge"></div>
+        </div>
+        <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
+          <div class="control-caption"><span class="control-number">01</span> THRUST / STRAFE</div>
+          <div class="control-circle movement-pad" id="movement-pad" role="group" aria-label="Hold the arrows to fly, or use WASD or keyboard arrow keys">
+            <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
+            <span class="control-hub" aria-hidden="true"><i></i></span>
+            <button class="direction-button direction-up" data-flight-action="forward" type="button" aria-label="Speed up (W or up arrow)"><span aria-hidden="true">&#9650;</span></button>
+            <button class="direction-button direction-left" data-flight-action="left" type="button" aria-label="Move left (A or left arrow)"><span aria-hidden="true">&#9664;</span></button>
+            <button class="direction-button direction-right" data-flight-action="right" type="button" aria-label="Move right (D or right arrow)"><span aria-hidden="true">&#9654;</span></button>
+            <button class="direction-button direction-down" data-flight-action="backward" type="button" aria-label="Slow down (S or down arrow)"><span aria-hidden="true">&#9660;</span></button>
+          </div>
+          <div class="control-footer"><span>WASD / ARROWS</span><div class="throttle-track" aria-label="Speed indicator"><span id="throttle-fill"></span></div></div>
+        </section>
+        <section class="flight-control flight-control-right" aria-label="Ship nose control">
+          <div class="control-caption"><span class="control-number">02</span> NOSE / ATTITUDE</div>
+          <div class="control-circle look-pad" id="look-pad" tabindex="0" role="group" aria-label="Drag to steer the ship nose, or use I J K L keys" aria-describedby="look-help">
+            <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
+            <span class="look-marker look-marker-up" aria-hidden="true">N</span>
+            <span class="look-marker look-marker-right" aria-hidden="true">+</span>
+            <span class="stick-thumb" aria-hidden="true"><span></span></span>
+          </div>
+          <div class="control-footer" id="look-help"><span>DRAG TO AIM</span><span class="alternate-keys">I J K L</span></div>
+        </section>
+      </main>
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+  <script type="module">
+const gameFlight = (() => {
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const MAX_SPEED = 950;
+const BASE_FOV = 74;
+const ACCELERATION = 250;
+const BRAKING = 400;
+
+// A continuous track in world coordinates, so it stays fixed as the ship moves.
+function trackX(z) {
+  return Math.sin(z / 2200) * 780 + Math.sin(z / 5600) * 1250;
+}
+
+function landscape(x, z) {
+  return 180
+    + Math.sin(x / 1200 + z / 1800) * 105
+    + Math.cos(z / 950 - x / 2100) * 58
+    + Math.sin(x / 380 + z / 630) * 25;
+}
+
+function terrainHeight(x, z) {
+  const distance = Math.abs(x - trackX(z));
+  const roadBlend = 1 - clamp((distance - 105) / 160, 0, 1);
+  return landscape(x, z) * (1 - roadBlend) + landscape(trackX(z), z) * roadBlend;
+}
+
+function createFlightState() {
+  return {
+    x: trackX(-500), z: -500,
+    altitude: terrainHeight(trackX(-500), -500) + 420,
+    speed: 0, heading: 0.51, pitch: 0, bank: 0, lateralSpeed: 0,
+    cameraFov: BASE_FOV,
+    clearance: 420, trackOffset: 0,
+  };
+}
+
+function updateFlight(state, input, delta) {
+  // Capping a resumed frame keeps tab switches from teleporting the ship.
+  const dt = clamp(delta, 0, 0.05);
+  const speedChange = input.throttle * (input.throttle < 0 ? BRAKING : ACCELERATION);
+  const previousSpeed = state.speed;
+  state.speed = clamp(state.speed + speedChange * dt, 0, MAX_SPEED);
+  // Actual acceleration avoids a zoom pulse when holding a key at either limit.
+  const acceleration = dt > 0 ? (state.speed - previousSpeed) / dt : 0;
+  const accelerationKick = clamp(acceleration / ACCELERATION, 0, 1) * 4;
+  const brakingKick = clamp(-acceleration / BRAKING, 0, 1) * 7;
+  const targetFov = BASE_FOV + state.speed / MAX_SPEED * 18 + accelerationKick - brakingKick;
+  state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
+  state.heading = (state.heading + input.yaw * 0.65 * dt + Math.PI * 2) % (Math.PI * 2);
+  state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt, -0.45, 0.45);
+  state.lateralSpeed += (input.strafe * 110 - state.lateralSpeed) * (1 - Math.exp(-5 * dt));
+  const forwardSpeed = state.speed * Math.cos(state.pitch);
+  state.x += (Math.sin(state.heading) * forwardSpeed + Math.cos(state.heading) * state.lateralSpeed) * dt;
+  state.z += (Math.cos(state.heading) * forwardSpeed - Math.sin(state.heading) * state.lateralSpeed) * dt;
+  state.altitude += Math.sin(state.pitch) * state.speed * dt;
+  const ground = terrainHeight(state.x, state.z);
+  state.altitude = clamp(state.altitude, ground + 65, 4200);
+  state.clearance = state.altitude - ground;
+  state.trackOffset = Math.abs(state.x - trackX(state.z));
+  const targetBank = -input.yaw * 0.17 - input.strafe * 0.08;
+  state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
+}
+
+return {clamp, MAX_SPEED, BASE_FOV, trackX, terrainHeight, createFlightState, updateFlight};
+})();
+
+const gameControls = (() => {
+const KEY_ACTIONS = {
+  KeyW: "forward", ArrowUp: "forward",
+  KeyS: "backward", ArrowDown: "backward",
+  KeyA: "left", ArrowLeft: "left",
+  KeyD: "right", ArrowRight: "right",
+  KeyI: "nose-up", KeyK: "nose-down",
+  KeyJ: "nose-left", KeyL: "nose-right",
+};
+
+const clamp = (value) => Math.max(-1, Math.min(1, value));
+const isTyping = (element) => element?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+
+function createFlightControls() {
+  const buttons = [...document.querySelectorAll("[data-flight-action]")];
+  const lookPad = document.querySelector("#look-pad");
+  const thumb = lookPad.querySelector(".stick-thumb");
+  const keys = new Set();
+  const heldPointers = new Map();
+  const buttonKeys = new Map();
+  let lookPointer = null;
+  let lookX = 0;
+  let lookY = 0;
+
+  function actions() {
+    return new Set([
+      ...[...keys].map((code) => KEY_ACTIONS[code]),
+      ...[...heldPointers.values()].map(({ action }) => action),
+      ...buttonKeys.values(),
+    ]);
+  }
+
+  function read() {
+    const active = actions();
+    const axis = (positive, negative) => Number(active.has(positive)) - Number(active.has(negative));
+    return {
+      throttle: axis("forward", "backward"),
+      strafe: axis("right", "left"),
+      yaw: clamp(lookX + axis("nose-right", "nose-left")),
+      pitch: clamp(-lookY + axis("nose-up", "nose-down")),
+    };
+  }
+
+  function renderInputs() {
+    const active = actions();
+    for (const button of buttons) {
+      button.classList.toggle("is-active", active.has(button.dataset.flightAction));
+    }
+    const input = read();
+    const magnitude = Math.max(1, Math.hypot(input.yaw, input.pitch));
+    const travel = lookPad.clientWidth * 0.29;
+    thumb.style.setProperty("--stick-x", `${input.yaw / magnitude * travel}px`);
+    thumb.style.setProperty("--stick-y", `${-input.pitch / magnitude * travel}px`);
+    lookPad.classList.toggle("is-active", lookPointer !== null || input.yaw !== 0 || input.pitch !== 0);
+  }
+
+  function reset() {
+    keys.clear();
+    buttonKeys.clear();
+    const captures = [...heldPointers.entries()];
+    heldPointers.clear();
+    const oldLookPointer = lookPointer;
+    lookPointer = null;
+    lookX = 0;
+    lookY = 0;
+    for (const [id, { button }] of captures) {
+      if (button.hasPointerCapture(id)) button.releasePointerCapture(id);
+    }
+    if (oldLookPointer !== null && lookPad.hasPointerCapture(oldLookPointer)) {
+      lookPad.releasePointerCapture(oldLookPointer);
+    }
+    renderInputs();
+  }
+
+  for (const button of buttons) {
+    const action = button.dataset.flightAction;
+    button.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      button.focus({ preventScroll: true });
+      button.setPointerCapture(event.pointerId);
+      heldPointers.set(event.pointerId, { action, button });
+      renderInputs();
+    });
+    const release = (event) => {
+      heldPointers.delete(event.pointerId);
+      renderInputs();
+    };
+    button.addEventListener("pointerup", release);
+    button.addEventListener("pointercancel", release);
+    button.addEventListener("lostpointercapture", release);
+    button.addEventListener("keydown", (event) => {
+      if (event.code !== "Space" && event.code !== "Enter") return;
+      event.preventDefault();
+      buttonKeys.set(event.code, action);
+      renderInputs();
+    });
+    button.addEventListener("blur", () => {
+      for (const [code, activeAction] of buttonKeys) {
+        if (activeAction === action) buttonKeys.delete(code);
+      }
+      renderInputs();
+    });
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
+
+  function setLook(event) {
+    const bounds = lookPad.getBoundingClientRect();
+    const travel = bounds.width * 0.29;
+    const dx = (event.clientX - bounds.left - bounds.width / 2) / travel;
+    const dy = (event.clientY - bounds.top - bounds.height / 2) / travel;
+    const distance = Math.hypot(dx, dy);
+    const divisor = Math.max(1, distance);
+    lookX = distance < 0.06 ? 0 : dx / divisor;
+    lookY = distance < 0.06 ? 0 : dy / divisor;
+    renderInputs();
+  }
+
+  lookPad.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || lookPointer !== null) return;
+    event.preventDefault();
+    lookPad.focus({ preventScroll: true });
+    lookPointer = event.pointerId;
+    lookPad.setPointerCapture(event.pointerId);
+    setLook(event);
+  });
+  lookPad.addEventListener("pointermove", (event) => {
+    if (event.pointerId === lookPointer) setLook(event);
+  });
+  const releaseLook = (event) => {
+    if (event.pointerId !== lookPointer) return;
+    lookPointer = null;
+    lookX = 0;
+    lookY = 0;
+    renderInputs();
+  };
+  lookPad.addEventListener("pointerup", releaseLook);
+  lookPad.addEventListener("pointercancel", releaseLook);
+  lookPad.addEventListener("lostpointercapture", releaseLook);
+  lookPad.addEventListener("contextmenu", (event) => event.preventDefault());
+
+  document.addEventListener("keydown", (event) => {
+    if (!KEY_ACTIONS[event.code] || isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    keys.add(event.code);
+    renderInputs();
+  });
+  document.addEventListener("keyup", (event) => {
+    const wasHeld = keys.delete(event.code) || buttonKeys.has(event.code);
+    buttonKeys.delete(event.code);
+    if (wasHeld) {
+      event.preventDefault();
+      renderInputs();
+    }
+  });
+  document.addEventListener("focusin", (event) => {
+    if (isTyping(event.target)) reset();
+  });
+  window.addEventListener("blur", reset);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) reset();
+  });
+  window.addEventListener("resize", renderInputs);
+  renderInputs();
+  return { read, reset };
+}
+
+return {createFlightControls};
+})();
+
+const gameRenderer = (() => {
+const { BASE_FOV, clamp, terrainHeight, trackX } = gameFlight;
+const TAU = Math.PI * 2;
+const mix = (a, b, t) => a + (b - a) * t;
+const color = (rgb, fog = 0) => {
+  const haze = [153, 115, 112];
+  return 'rgb(' + rgb.map((channel, i) => Math.round(mix(channel, haze[i], fog))).join(',') + ')';
+};
+
+function createRenderer(canvas) {
+  const context = canvas.getContext('2d', { alpha: false });
+  let width = 0;
+  let height = 0;
+  let ratio = 1;
+  // A fixed star field avoids random flicker while the view turns.
+  const stars = Array.from({ length: 125 }, (_, i) => ({
+    x: ((i * 0.618034) % 1) * 3,
+    y: ((i * 0.414214) % 1) * 0.67,
+    size: 0.5 + (i % 4) * 0.26,
+  }));
+
+  function resize() {
+    const bounds = canvas.getBoundingClientRect();
+    width = bounds.width;
+    height = bounds.height;
+    ratio = Math.min(window.devicePixelRatio || 1, 1.75);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+
+  function render(ship) {
+    if (!width || !height) return;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const fovScale = Math.tan(BASE_FOV * Math.PI / 360) / Math.tan(ship.cameraFov * Math.PI / 360);
+    const focal = Math.max(width * 0.67, height * 0.85) * fovScale;
+    const middleY = height * 0.45;
+    const horizon = middleY + Math.tan(ship.pitch) * focal;
+    const sinYaw = Math.sin(ship.heading);
+    const cosYaw = Math.cos(ship.heading);
+    const sinPitch = Math.sin(ship.pitch);
+    const cosPitch = Math.cos(ship.pitch);
+
+    function project(x, y, z) {
+      const dx = x - ship.x;
+      const dz = z - ship.z;
+      const side = dx * cosYaw - dz * sinYaw;
+      const forward = dx * sinYaw + dz * cosYaw;
+      const vertical = y - ship.altitude;
+      const depth = forward * cosPitch + vertical * sinPitch;
+      if (depth < 25) return null;
+      return {
+        x: width * 0.5 + side * focal / depth,
+        y: middleY - (vertical * cosPitch - forward * sinPitch) * focal / depth,
+        depth,
+      };
+    }
+
+    function polygon(points, fill) {
+      if (points.some(point => !point)) return;
+      if (points.every(p => p.x < -width * 0.3) || points.every(p => p.x > width * 1.3)
+        || points.every(p => p.y < -height * 0.4) || points.every(p => p.y > height * 1.4)) return;
+      context.beginPath();
+      context.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i += 1) context.lineTo(points[i].x, points[i].y);
+      context.closePath();
+      context.fillStyle = fill;
+      context.fill();
+    }
+
+    context.fillStyle = '#101d2c';
+    context.fillRect(0, 0, width, height);
+    context.save();
+    context.translate(width / 2, middleY);
+    context.rotate(ship.bank);
+    context.translate(-width / 2, -middleY);
+
+    const sky = context.createLinearGradient(0, horizon - height, 0, horizon + 50);
+    sky.addColorStop(0, '#07111e');
+    sky.addColorStop(0.5, '#152b3d');
+    sky.addColorStop(0.85, '#765363');
+    sky.addColorStop(1, '#e8a77b');
+    context.fillStyle = sky;
+    context.fillRect(-width, -height, width * 3, height * 3);
+
+    for (const star of stars) {
+      const baseX = ((star.x - ship.heading / TAU * 3 + 6) % 3 - 1) * width;
+      const starX = width / 2 + (baseX - width / 2) * fovScale;
+      const starY = horizon + (star.y - 0.86) * height * fovScale;
+      if (starY > horizon - 18) continue;
+      context.fillStyle = 'rgba(223,241,244,0.65)';
+      context.fillRect(starX, starY, star.size, star.size);
+    }
+
+    let moonAngle = (0.1 - ship.heading + Math.PI * 3) % TAU - Math.PI;
+    const moonX = width / 2 + Math.tan(moonAngle) * focal;
+    const moonY = horizon - height * 0.3 * fovScale;
+    const moonRadius = Math.min(width, height) * 0.036 * fovScale;
+    if (Math.abs(moonAngle) < 1.15) {
+      const glow = context.createRadialGradient(moonX, moonY, 0, moonX, moonY, moonRadius * 3);
+      glow.addColorStop(0, '#d8e0d5');
+      glow.addColorStop(0.32, 'rgba(205,216,211,0.7)');
+      glow.addColorStop(1, 'rgba(205,216,211,0)');
+      context.fillStyle = glow;
+      context.fillRect(moonX - moonRadius * 3, moonY - moonRadius * 3, moonRadius * 6, moonRadius * 6);
+      context.fillStyle = '#d7ded4';
+      context.beginPath();
+      context.arc(moonX, moonY, moonRadius, 0, TAU);
+      context.fill();
+    }
+
+    // The distant ground forms a hazy horizon beneath the perspective mesh.
+    const ground = context.createLinearGradient(0, horizon, 0, height * 1.5);
+    ground.addColorStop(0, '#a27770');
+    ground.addColorStop(0.35, '#714d50');
+    ground.addColorStop(1, '#302733');
+    context.fillStyle = ground;
+    context.fillRect(-width, horizon, width * 3, height * 3);
+
+    const rows = 43;
+    const columns = 52;
+    const span = Math.max(width / focal, 1.2) * 0.88;
+    const mesh = [];
+    for (let row = 0; row <= rows; row += 1) {
+      const distance = 60 * Math.pow(520, row / rows);
+      const vertices = [];
+      for (let column = 0; column <= columns; column += 1) {
+        const lateral = (column / columns * 2 - 1) * distance * span;
+        const x = ship.x + sinYaw * distance + cosYaw * lateral;
+        const z = ship.z + cosYaw * distance - sinYaw * lateral;
+        const y = terrainHeight(x, z);
+        vertices.push({ screen: project(x, y, z), x, y, z });
+      }
+      mesh.push(vertices);
+    }
+
+    for (let row = rows - 1; row >= 0; row -= 1) {
+      const fog = clamp(Math.pow(mesh[row][columns / 2].screen?.depth / 26000 || 0, 0.8), 0, 0.97);
+      for (let column = 0; column < columns; column += 1) {
+        const a = mesh[row][column];
+        const b = mesh[row][column + 1];
+        const c = mesh[row + 1][column + 1];
+        const d = mesh[row + 1][column];
+        const slope = clamp((c.y - a.y) / (Math.hypot(c.x - a.x, c.z - a.z) || 1), -0.4, 0.4);
+        const variation = Math.sin((a.x + c.x) / 130) * Math.cos((a.z + c.z) / 160) * 5;
+        const light = slope * 90 + variation;
+        polygon([a.screen, b.screen, c.screen, d.screen], color([108 + light, 70 + light * 0.7, 71 + light * 0.65], fog));
+      }
+    }
+
+    // Roads use world positions and surface height, so turns and strafing move
+    // the track in perspective. Visibility samples hide it behind hills.
+    function roadVertex(z, lateral, lift = 3) {
+      const derivative = (trackX(z + 1) - trackX(z - 1)) / 2;
+      const normalX = 1 / Math.sqrt(1 + derivative * derivative);
+      const x = trackX(z) + lateral * normalX;
+      const adjustedZ = z - lateral * derivative * normalX;
+      const y = terrainHeight(x, adjustedZ) + lift;
+      return { x, y, z: adjustedZ, screen: project(x, y, adjustedZ) };
+    }
+
+    function visible(point) {
+      if (!point.screen || point.screen.depth > 28000) return false;
+      for (let sample = 1; sample <= 18; sample += 1) {
+        const t = sample / 19;
+        const x = mix(ship.x, point.x, t);
+        const z = mix(ship.z, point.z, t);
+        const y = mix(ship.altitude, point.y, t);
+        if (terrainHeight(x, z) > y + 8) return false;
+      }
+      return true;
+    }
+
+    const roadSegments = [];
+    const first = Math.floor((ship.z - 28000) / 80) * 80;
+    const last = ship.z + 28000;
+    for (let z = first; z < last; z += 80) {
+      const centre = roadVertex(z + 40, 0);
+      if (!centre.screen || centre.screen.x < -width * 0.4 || centre.screen.x > width * 1.4 || !visible(centre)) continue;
+      const left = roadVertex(z, -88);
+      const right = roadVertex(z, 88);
+      const nextLeft = roadVertex(z + 80, -88);
+      const nextRight = roadVertex(z + 80, 88);
+      roadSegments.push({ z, depth: centre.screen.depth, corners: [left.screen, right.screen, nextRight.screen, nextLeft.screen] });
+    }
+    roadSegments.sort((a, b) => b.depth - a.depth);
+
+    for (const segment of roadSegments) {
+      const fog = clamp(Math.pow(segment.depth / 29000, 0.8), 0, 0.96);
+      polygon(segment.corners, color([43, 51, 59], fog));
+      for (const side of [-1, 1]) {
+        const inner = side * 80;
+        const outer = side * 84;
+        polygon([
+          roadVertex(segment.z, inner, 4).screen,
+          roadVertex(segment.z, outer, 4).screen,
+          roadVertex(segment.z + 80, outer, 4).screen,
+          roadVertex(segment.z + 80, inner, 4).screen,
+        ], color([115, 222, 204], fog));
+      }
+      // A dash every other section gives a clear visual cue for forward speed.
+      if (Math.abs(Math.floor(segment.z / 80) % 2) === 0) {
+        polygon([
+          roadVertex(segment.z + 10, -3, 5).screen,
+          roadVertex(segment.z + 10, 3, 5).screen,
+          roadVertex(segment.z + 65, 3, 5).screen,
+          roadVertex(segment.z + 65, -3, 5).screen,
+        ], color([232, 185, 120], fog));
+      }
+    }
+
+    const shade = context.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
+    shade.addColorStop(0, 'rgba(0,8,16,0)');
+    shade.addColorStop(1, 'rgba(0,8,16,0.55)');
+    context.fillStyle = shade;
+    context.fillRect(-width, -height, width * 3, height * 3);
+    context.restore();
+  }
+
+  resize();
+  return { resize, render };
+}
+
+return {createRenderer};
+})();
+
+(() => {
+const { createFlightControls } = gameControls;
+const { createFlightState, updateFlight, MAX_SPEED } = gameFlight;
+const { createRenderer } = gameRenderer;
+const canvas = document.querySelector('#game');
+const shell = document.querySelector('.site-shell');
+const settingsToggle = document.querySelector('#settings-toggle');
+const userToggle = document.querySelector('#user-toggle');
+const settingsMenu = document.querySelector('#settings-menu');
+const userMenu = document.querySelector('#user-menu');
+const toast = document.querySelector('#toast');
+const altitudeValue = document.querySelector('#altitude-value');
+const speedValue = document.querySelector('#speed-value');
+const headingValue = document.querySelector('#heading-value');
+const flightStatus = document.querySelector('#flight-state');
+const throttleFill = document.querySelector('#throttle-fill');
+const controls = createFlightControls();
+const renderer = createRenderer(canvas);
+let flight = createFlightState();
+let toastTimer;
+let previousTime;
+let lastReadout = 0;
+
+function updateReadouts() {
+  altitudeValue.textContent = (flight.clearance / 1000).toFixed(2);
+  speedValue.textContent = Math.round(flight.speed).toString().padStart(3, '0');
+  headingValue.textContent = Math.round(flight.heading * 180 / Math.PI % 360).toString().padStart(3, '0');
+  flightStatus.textContent = flight.clearance < 85 ? 'TERRAIN GUARD' : flight.speed < 1 ? 'HOVER' : flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
+  throttleFill.style.transform = 'scaleX(' + flight.speed / MAX_SPEED + ')';
+}
+
+function frame(time) {
+  const delta = previousTime === undefined ? 0 : (time - previousTime) / 1000;
+  previousTime = time;
+  updateFlight(flight, controls.read(), delta);
+  renderer.render(flight);
+  if (time - lastReadout > 100) {
+    updateReadouts();
+    lastReadout = time;
+  }
+  requestAnimationFrame(frame);
+}
+
+function closeMenus() {
+  settingsMenu.hidden = true;
+  userMenu.hidden = true;
+  settingsToggle.setAttribute('aria-expanded', 'false');
+  userToggle.setAttribute('aria-expanded', 'false');
+}
+
+function toggleMenu(menu, button) {
+  const shouldOpen = menu.hidden;
+  closeMenus();
+  menu.hidden = !shouldOpen;
+  button.setAttribute('aria-expanded', String(shouldOpen));
+}
+
+function showToast(message) {
+  toast.textContent = message;
+  toast.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { toast.hidden = true; }, 2600);
+}
+
+settingsToggle.addEventListener('click', () => toggleMenu(settingsMenu, settingsToggle));
+userToggle.addEventListener('click', () => toggleMenu(userMenu, userToggle));
+
+document.querySelector('#new-game').addEventListener('click', () => {
+  closeMenus();
+  controls.reset();
+  flight = createFlightState();
+  updateReadouts();
+  canvas.focus({ preventScroll: true });
+  showToast('Ready. Hold W or the up arrow to follow the track.');
+});
+
+document.querySelector('#theme-toggle').addEventListener('click', () => {
+  const useLightTheme = shell.dataset.theme !== 'light';
+  shell.dataset.theme = useLightTheme ? 'light' : 'dark';
+  document.querySelector('#theme-description').textContent = useLightTheme ? 'Light theme' : 'Dark theme';
+  document.querySelector('#theme-action').textContent = useLightTheme ? 'Dark' : 'Light';
+  document.querySelector('meta[name="theme-color"]').content = useLightTheme ? '#f3f5fa' : '#111827';
+});
+
+document.querySelector('#fullscreen-toggle').addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    showToast('Full screen is unavailable in this browser');
+  }
+});
+
+document.addEventListener('fullscreenchange', () => {
+  const isFullscreen = Boolean(document.fullscreenElement);
+  document.querySelector('#fullscreen-description').textContent = isFullscreen ? 'Exit full screen' : 'Enter full screen';
+  document.querySelector('#fullscreen-toggle .row-action').textContent = isFullscreen ? 'Close' : 'Open';
+  renderer.resize();
+});
+
+const playerNameInput = document.querySelector('#player-name');
+const playerAvatar = document.querySelector('#user-avatar');
+const profileNote = document.querySelector('#profile-note');
+
+try {
+  playerNameInput.value = localStorage.getItem('blank-game-player-name') || 'Player 1';
+} catch {
+  playerNameInput.value = 'Player 1';
+}
+
+function updatePlayerName() {
+  const playerName = playerNameInput.value.trim() || 'Player 1';
+  playerAvatar.textContent = playerName.charAt(0).toUpperCase();
+  try {
+    localStorage.setItem('blank-game-player-name', playerName);
+    profileNote.textContent = 'Saved on this device';
+  } catch {
+    profileNote.textContent = 'Name is only saved for this session';
+  }
+}
+
+playerNameInput.addEventListener('input', updatePlayerName);
+updatePlayerName();
+
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest('.menu-group')) closeMenus();
+  if (event.target === canvas) canvas.focus({ preventScroll: true });
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeMenus();
+});
+document.addEventListener('visibilitychange', () => { previousTime = undefined; });
+window.addEventListener('resize', () => renderer.resize());
+updateReadouts();
+requestAnimationFrame(frame);
+
+})();
+</script>
+  </body>
+</html>
