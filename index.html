@@ -47,11 +47,29 @@ input {
 }
 
 .site-shell {
+  position: relative;
   width: 100%;
   height: 100%;
   min-height: 100dvh;
   background: var(--page);
   color: var(--text);
+}
+
+.topbar {
+  transition: transform 260ms ease, opacity 220ms ease;
+}
+
+.site-shell.is-moving .topbar {
+  transform: translateY(-105%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.site-shell.is-moving .game-shell {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .topbar {
@@ -639,6 +657,11 @@ input {
   -webkit-tap-highlight-color: transparent;
 }
 
+.movement-pad:focus-visible {
+  outline: 2px solid #b1f4db;
+  outline-offset: 5px;
+}
+
 .control-circle::before {
   position: absolute;
   inset: 8%;
@@ -1082,15 +1105,12 @@ input {
         </div>
         <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
           <div class="control-caption"><span class="control-number">01</span> THRUST / STRAFE</div>
-          <div class="control-circle movement-pad" id="movement-pad" role="group" aria-label="Hold the arrows to fly, or use WASD or keyboard arrow keys">
+          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Drag the left stick: up to accelerate, down to brake, left and right to strafe">
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="control-hub" aria-hidden="true"><i></i></span>
-            <button class="direction-button direction-up" data-flight-action="forward" type="button" aria-label="Speed up (W or up arrow)"><span aria-hidden="true">&#9650;</span></button>
-            <button class="direction-button direction-left" data-flight-action="left" type="button" aria-label="Move left (A or left arrow)"><span aria-hidden="true">&#9664;</span></button>
-            <button class="direction-button direction-right" data-flight-action="right" type="button" aria-label="Move right (D or right arrow)"><span aria-hidden="true">&#9654;</span></button>
-            <button class="direction-button direction-down" data-flight-action="backward" type="button" aria-label="Slow down (S or down arrow)"><span aria-hidden="true">&#9660;</span></button>
+            <span class="stick-thumb" aria-hidden="true"><span></span></span>
           </div>
-          <div class="control-footer"><span>WASD / ARROWS</span><div class="throttle-track" aria-label="Speed indicator"><span id="throttle-fill"></span></div></div>
+          <div class="control-footer"><span>DRAG / WASD</span><div class="throttle-track" aria-label="Speed indicator"><span id="throttle-fill"></span></div></div>
         </section>
         <section class="flight-control flight-control-right" aria-label="Ship nose control">
           <div class="control-caption"><span class="control-number">02</span> NOSE / ATTITUDE</div>
@@ -1110,8 +1130,10 @@ const gameFlight = (() => {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 950;
 const BASE_FOV = 74;
-const ACCELERATION = 250;
-const BRAKING = 400;
+// The ship reaches its 950 m/s cap and comes to a stop more quickly.
+const ACCELERATION = 375;
+const BRAKING = 600;
+const LATERAL_SPEED = 330;
 
 // A continuous track in world coordinates, so it stays fixed as the ship moves.
 function trackX(z) {
@@ -1155,7 +1177,9 @@ function updateFlight(state, input, delta) {
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
   state.heading = (state.heading + input.yaw * 0.65 * dt + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt, -0.45, 0.45);
-  state.lateralSpeed += (input.strafe * 110 - state.lateralSpeed) * (1 - Math.exp(-5 * dt));
+  // Three times the former maximum drift gives the left stick a useful,
+  // proportional sideways response at full deflection.
+  state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-5 * dt));
   const forwardSpeed = state.speed * Math.cos(state.pitch);
   state.x += (Math.sin(state.heading) * forwardSpeed + Math.cos(state.heading) * state.lateralSpeed) * dt;
   state.z += (Math.cos(state.heading) * forwardSpeed - Math.sin(state.heading) * state.lateralSpeed) * dt;
@@ -1186,11 +1210,16 @@ const isTyping = (element) => element?.closest?.("input, textarea, select, [cont
 
 function createFlightControls() {
   const buttons = [...document.querySelectorAll("[data-flight-action]")];
+  const movementPad = document.querySelector("#movement-pad");
+  const movementThumb = movementPad.querySelector(".stick-thumb");
   const lookPad = document.querySelector("#look-pad");
   const thumb = lookPad.querySelector(".stick-thumb");
   const keys = new Set();
   const heldPointers = new Map();
   const buttonKeys = new Map();
+  let movementPointer = null;
+  let movementX = 0;
+  let movementY = 0;
   let lookPointer = null;
   let lookX = 0;
   let lookY = 0;
@@ -1207,8 +1236,8 @@ function createFlightControls() {
     const active = actions();
     const axis = (positive, negative) => Number(active.has(positive)) - Number(active.has(negative));
     return {
-      throttle: axis("forward", "backward"),
-      strafe: axis("right", "left"),
+      throttle: clamp(-movementY + axis("forward", "backward")),
+      strafe: clamp(movementX + axis("right", "left")),
       yaw: clamp(lookX + axis("nose-right", "nose-left")),
       pitch: clamp(-lookY + axis("nose-up", "nose-down")),
     };
@@ -1220,6 +1249,10 @@ function createFlightControls() {
       button.classList.toggle("is-active", active.has(button.dataset.flightAction));
     }
     const input = read();
+    const movementTravel = movementPad.clientWidth * 0.29;
+    movementThumb.style.setProperty("--stick-x", `${movementX * movementTravel}px`);
+    movementThumb.style.setProperty("--stick-y", `${movementY * movementTravel}px`);
+    movementPad.classList.toggle("is-active", movementPointer !== null || movementX !== 0 || movementY !== 0);
     const magnitude = Math.max(1, Math.hypot(input.yaw, input.pitch));
     const travel = lookPad.clientWidth * 0.29;
     thumb.style.setProperty("--stick-x", `${input.yaw / magnitude * travel}px`);
@@ -1230,6 +1263,10 @@ function createFlightControls() {
   function reset() {
     keys.clear();
     buttonKeys.clear();
+    const oldMovementPointer = movementPointer;
+    movementPointer = null;
+    movementX = 0;
+    movementY = 0;
     const captures = [...heldPointers.entries()];
     heldPointers.clear();
     const oldLookPointer = lookPointer;
@@ -1239,11 +1276,54 @@ function createFlightControls() {
     for (const [id, { button }] of captures) {
       if (button.hasPointerCapture(id)) button.releasePointerCapture(id);
     }
+    if (oldMovementPointer !== null && movementPad.hasPointerCapture(oldMovementPointer)) {
+      movementPad.releasePointerCapture(oldMovementPointer);
+    }
     if (oldLookPointer !== null && lookPad.hasPointerCapture(oldLookPointer)) {
       lookPad.releasePointerCapture(oldLookPointer);
     }
     renderInputs();
   }
+
+  function setMovement(event) {
+    const bounds = movementPad.getBoundingClientRect();
+    const travel = bounds.width * 0.29;
+    const dx = (event.clientX - bounds.left - bounds.width / 2) / travel;
+    const dy = (event.clientY - bounds.top - bounds.height / 2) / travel;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 0.06) {
+      movementX = 0;
+      movementY = 0;
+    } else {
+      const divisor = Math.max(1, distance);
+      movementX = clamp(dx / divisor);
+      movementY = clamp(dy / divisor);
+    }
+    renderInputs();
+  }
+
+  movementPad.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || movementPointer !== null) return;
+    event.preventDefault();
+    movementPad.focus({ preventScroll: true });
+    movementPointer = event.pointerId;
+    movementPad.setPointerCapture(event.pointerId);
+    setMovement(event);
+  });
+  movementPad.addEventListener("pointermove", (event) => {
+    if (event.pointerId === movementPointer) setMovement(event);
+  });
+  const releaseMovement = (event) => {
+    if (event.pointerId !== movementPointer) return;
+    movementPointer = null;
+    movementX = 0;
+    movementY = 0;
+    renderInputs();
+  };
+  movementPad.addEventListener("pointerup", releaseMovement);
+  movementPad.addEventListener("pointercancel", releaseMovement);
+  movementPad.addEventListener("lostpointercapture", releaseMovement);
+  movementPad.addEventListener("contextmenu", (event) => event.preventDefault());
 
   for (const button of buttons) {
     const action = button.dataset.flightAction;
@@ -1551,6 +1631,48 @@ function createRenderer(canvas) {
       }
     }
 
+    // Floating checkpoint rings follow the same world track as the road.
+    // Their lateral offset and altitude vary deterministically, so pilots get
+    // a sequence of gates to fly through rather than a flat row of markers.
+    function ringVertex(z, lateral, height, radius, angle) {
+      const derivative = (trackX(z + 1) - trackX(z - 1)) / 2;
+      const normalX = 1 / Math.sqrt(1 + derivative * derivative);
+      const x = trackX(z) + lateral * normalX + Math.cos(angle) * radius * normalX;
+      const adjustedZ = z - lateral * derivative * normalX - Math.cos(angle) * radius * derivative * normalX;
+      const y = terrainHeight(x, adjustedZ) + height + Math.sin(angle) * radius;
+      return project(x, y, adjustedZ);
+    }
+
+    const firstRing = Math.floor((ship.z + 700) / 1100) * 1100;
+    for (let z = firstRing; z < ship.z + 19000; z += 1100) {
+      if (z < ship.z - 900) continue;
+      const lateral = Math.sin(z / 1450) * 210;
+      const height = 250 + (Math.sin(z / 880) * 0.5 + 0.5) * 430;
+      const radius = 108 + (Math.cos(z / 1030) * 0.5 + 0.5) * 34;
+      const centre = ringVertex(z, lateral, height, 0, 0);
+      if (!centre || centre.depth > 25000) continue;
+      const points = [];
+      for (let step = 0; step <= 24; step += 1) {
+        points.push(ringVertex(z, lateral, height, radius, step / 24 * TAU));
+      }
+      if (points.some(point => !point)) continue;
+      context.save();
+      context.beginPath();
+      context.moveTo(points[0].x, points[0].y);
+      for (let step = 1; step < points.length; step += 1) context.lineTo(points[step].x, points[step].y);
+      context.closePath();
+      context.strokeStyle = 'rgba(74, 255, 219, 0.28)';
+      context.lineWidth = Math.max(8, 26 * (focal / centre.depth));
+      context.shadowColor = '#62ffe2';
+      context.shadowBlur = 22;
+      context.stroke();
+      context.strokeStyle = '#9fffea';
+      context.lineWidth = Math.max(2, 8 * (focal / centre.depth));
+      context.shadowBlur = 9;
+      context.stroke();
+      context.restore();
+    }
+
     const shade = context.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
     shade.addColorStop(0, 'rgba(0,8,16,0)');
     shade.addColorStop(1, 'rgba(0,8,16,0.55)');
@@ -1595,6 +1717,9 @@ function updateReadouts() {
   headingValue.textContent = Math.round(flight.heading * 180 / Math.PI % 360).toString().padStart(3, '0');
   flightStatus.textContent = flight.clearance < 85 ? 'TERRAIN GUARD' : flight.speed < 1 ? 'HOVER' : flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
   throttleFill.style.transform = 'scaleX(' + flight.speed / MAX_SPEED + ')';
+  // Once the ship is moving, let the cockpit fill the viewport. The menu
+  // returns automatically when the ship is stopped (or after New Game).
+  shell.classList.toggle('is-moving', flight.speed > 12);
 }
 
 function frame(time) {
