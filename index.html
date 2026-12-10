@@ -47,6 +47,7 @@ input {
 }
 
 .site-shell {
+  --menu-height: 68px;
   position: relative;
   width: 100%;
   height: 100%;
@@ -56,29 +57,27 @@ input {
 }
 
 .topbar {
-  transition: transform 260ms ease, opacity 220ms ease;
+  transition: transform 260ms ease, opacity 220ms ease, visibility 0s;
 }
 
 .site-shell.is-moving .topbar {
   transform: translateY(-105%);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-}
-
-.site-shell.is-moving .game-shell {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  transition: transform 260ms ease, opacity 220ms ease, visibility 0s 260ms;
 }
 
 .topbar {
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
   z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 68px;
+  width: 100%;
+  height: var(--menu-height);
   padding: 0 32px;
   border-bottom: 1px solid var(--line);
   background: var(--bar);
@@ -297,9 +296,10 @@ input {
 }
 
 .game-shell {
-  position: relative;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: calc(100% - 68px);
+  height: 100%;
   overflow: hidden;
   background: var(--page);
 }
@@ -319,7 +319,7 @@ input {
 }
 
 .flight-status {
-  top: 24px;
+  top: calc(var(--menu-height) + 14px);
   left: clamp(78px, 9vw, 154px);
   z-index: 1;
   display: flex;
@@ -345,7 +345,7 @@ input {
 }
 
 .flight-readout {
-  top: 23%;
+  top: max(23%, calc(var(--menu-height) + 15px));
   right: 13%;
   z-index: 1;
   width: 178px;
@@ -882,7 +882,7 @@ input {
   .flight-control { --control-size: 106px; bottom: 12px; }
   .control-caption { margin-bottom: 6px; font-size: 6px; }
   .control-footer { margin-top: 6px; font-size: 6px; }
-  .flight-readout { top: 16%; }
+  .flight-readout { top: max(16%, calc(var(--menu-height) + 15px)); }
 }
 
 .toast {
@@ -913,8 +913,11 @@ input {
 }
 
 @media (max-width: 600px) {
+  .site-shell {
+    --menu-height: 60px;
+  }
+
   .topbar {
-    height: 60px;
     padding: 0 12px;
   }
 
@@ -938,19 +941,14 @@ input {
     padding: 0 10px;
   }
 
-  .game-shell {
-    height: calc(100% - 60px);
-  }
-
   .flight-status {
-    top: 18px;
     left: 72px;
     gap: 6px;
     font-size: 7px;
   }
 
   .flight-readout {
-    top: 19%;
+    top: max(19%, calc(var(--menu-height) + 15px));
     right: 11%;
     width: 130px;
   }
@@ -1024,6 +1022,282 @@ input {
   }
 }
 
+/* Flight score, hull integrity, and impact feedback. */
+.score-hud,
+.hull-status,
+.damage-rim,
+.crash-alert {
+  position: absolute;
+  pointer-events: none;
+}
+
+.score-hud {
+  top: calc(var(--menu-height) + 40px);
+  left: clamp(78px, 9vw, 154px);
+  z-index: 3;
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  color: #e8f5ee;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  text-shadow: 0 2px 9px #06151e;
+}
+
+.score-caption {
+  color: #a6c8c7;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.19em;
+}
+
+.score-number {
+  font-size: clamp(23px, 2.3vw, 34px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.035em;
+  line-height: 1;
+}
+
+.streak-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #a4c0c5;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+
+.streak-readout strong {
+  min-width: 20px;
+  padding: 2px 5px;
+  border: 1px solid #659e9180;
+  border-radius: 4px;
+  background: #102c2ccc;
+  color: #b7f1d7;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.hull-status {
+  right: 0;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 4;
+  width: clamp(88px, 28vw, 260px);
+  margin: 0 auto;
+  color: #a5d7c9;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+
+.hull-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 5px;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1;
+}
+
+.hull-heading strong {
+  color: #d3f5e6;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+#hull-meter {
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  appearance: none;
+  border: 1px solid #37565d;
+  border-radius: 3px;
+  background: #0a151e;
+  color: #88dbbd;
+}
+
+#hull-meter::-webkit-progress-bar {
+  border-radius: 2px;
+  background: #0a151e;
+}
+
+#hull-meter::-webkit-progress-value {
+  border-radius: 2px;
+  background: linear-gradient(90deg, #518f8c, #a3efd0);
+  transition: width 180ms ease;
+}
+
+#hull-meter::-moz-progress-bar {
+  border-radius: 2px;
+  background: linear-gradient(90deg, #518f8c, #a3efd0);
+}
+
+.damage-rim {
+  inset: 0;
+  z-index: 6;
+  box-shadow: inset 0 0 65px 18px #ef403a8c, inset 0 0 8px 3px #ff8272;
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+}
+
+.site-shell.is-damaged .damage-rim {
+  opacity: 0.9;
+  transition-duration: 55ms;
+}
+
+.site-shell.is-damaged .hull-heading,
+.site-shell.is-damaged .hull-heading strong {
+  color: #ff9e8f;
+}
+
+.site-shell.is-damaged #hull-meter::-webkit-progress-value,
+.site-shell.is-crashed #hull-meter::-webkit-progress-value {
+  background: #f27c68;
+}
+
+.site-shell.is-damaged #hull-meter::-moz-progress-bar,
+.site-shell.is-crashed #hull-meter::-moz-progress-bar {
+  background: #f27c68;
+}
+
+.crash-alert {
+  top: 34%;
+  left: 50%;
+  z-index: 5;
+  width: min(400px, calc(100% - 64px));
+  padding: 20px 24px;
+  border: 1px solid #ed8b7780;
+  border-top: 2px solid #f0a08c;
+  border-radius: 7px;
+  background: linear-gradient(140deg, #28171aee, #131921e8);
+  box-shadow: 0 12px 45px #05090eb3, inset 0 0 30px #ae3e2812;
+  color: #ffe3d9;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -8px);
+  transition: opacity 180ms ease, transform 180ms ease, visibility 180ms;
+}
+
+.crash-caption {
+  color: #f3a38c;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+}
+
+.crash-alert h2 {
+  margin: 8px 0;
+  font-size: clamp(19px, 3vw, 28px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.crash-alert p {
+  margin: 0;
+  color: #d1b8b2;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.site-shell.is-crashed .damage-rim {
+  box-shadow: inset 0 0 100px 22px #a9323680, inset 0 0 10px 2px #cc7566;
+  opacity: 0.6;
+}
+
+.site-shell.is-crashed .crash-alert {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.site-shell.is-crashed .status-light {
+  background: #ff917b;
+  box-shadow: 0 0 10px #f16b59;
+}
+
+.site-shell.is-crashed .flight-reticle {
+  opacity: 0.18;
+}
+
+.site-shell.is-crashed .hull-heading,
+.site-shell.is-crashed .hull-heading strong {
+  color: #f9a28e;
+}
+
+@media (max-width: 700px) {
+  .hull-status {
+    width: clamp(88px, 24vw, 155px);
+    bottom: 12px;
+  }
+
+  .cockpit-console .console-controls {
+    top: 40%;
+  }
+
+  .hull-heading {
+    font-size: 7px;
+  }
+}
+
+@media (max-width: 480px) {
+  .score-hud {
+    left: 74px;
+    gap: 4px;
+  }
+
+  .score-caption,
+  .streak-readout {
+    font-size: 7px;
+  }
+
+  .score-number {
+    font-size: 22px;
+  }
+
+  .crash-alert {
+    top: 32%;
+    padding: 17px 14px;
+  }
+}
+
+@media (max-width: 380px) {
+  .flight-control {
+    --control-size: 96px;
+  }
+}
+
+@media (max-height: 520px) and (min-width: 701px) {
+  .score-hud {
+    gap: 4px;
+  }
+
+  .score-number {
+    font-size: 24px;
+  }
+
+  .hull-status {
+    bottom: 11px;
+  }
+
+  .crash-alert {
+    top: 25%;
+    padding: 13px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .damage-rim,
+  .crash-alert,
+  #hull-meter::-webkit-progress-value {
+    transition: none;
+  }
+}
+
 </style>
     
   </head>
@@ -1038,7 +1312,7 @@ input {
         <nav class="top-menu" aria-label="Main menu">
           <button class="menu-button new-game-button" id="new-game" type="button">
             <span class="plus-icon" aria-hidden="true">+</span>
-            <span>New Game</span>
+            <span>Training</span>
           </button>
 
           <div class="menu-group">
@@ -1078,6 +1352,11 @@ input {
       <main class="game-shell" aria-label="Game">
         <canvas id="game" tabindex="0" aria-label="Spaceship view. Use WASD or arrow keys for speed and sideways movement; drag the right control to steer."></canvas>
         <div class="flight-status"><span class="status-light"></span><span>FLIGHT SIMULATION</span><span class="status-divider">/</span><span>SYSTEMS ONLINE</span></div>
+        <section class="score-hud" aria-label="Flight score">
+          <span class="score-caption">FLIGHT SCORE</span>
+          <strong class="score-number" id="score-value">000000</strong>
+          <span class="streak-readout">STREAK <strong id="streak-value">0</strong></span>
+        </section>
         <section class="flight-readout" aria-label="Flight telemetry">
           <p class="readout-kicker">SURFACE FLIGHT</p>
           <h1>Vesper&nbsp; IV</h1>
@@ -1122,6 +1401,16 @@ input {
           </div>
           <div class="control-footer" id="look-help"><span>DRAG TO AIM</span><span class="alternate-keys">I J K L</span></div>
         </section>
+        <section class="hull-status" aria-label="Hull integrity">
+          <div class="hull-heading"><span>HULL</span><strong><span id="hull-value">100</span>%</strong></div>
+          <progress id="hull-meter" max="100" value="100" aria-label="Hull integrity">100%</progress>
+        </section>
+        <div class="damage-rim" aria-hidden="true"></div>
+        <section class="crash-alert" role="status" aria-live="polite" aria-atomic="true">
+          <span class="crash-caption">HULL BREACH</span>
+          <h2 id="crash-title">SHIP DISABLED</h2>
+          <p id="crash-message">Select Training to fly again.</p>
+        </section>
       </main>
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </div>
@@ -1130,10 +1419,17 @@ const gameFlight = (() => {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 950;
 const BASE_FOV = 74;
+const GATE_SPACING = 1100;
+const MAX_HULL = 100;
 // The ship reaches its 950 m/s cap and comes to a stop more quickly.
 const ACCELERATION = 375;
 const BRAKING = 600;
 const LATERAL_SPEED = 330;
+const SHIP_RADIUS = 12;
+const GROUND_CLEARANCE = 18;
+const RING_DAMAGE = 5;
+const GROUND_IMPACT_DAMAGE = 15;
+const REPAIR_AMOUNT = 5;
 
 // A continuous track in world coordinates, so it stays fixed as the ship moves.
 function trackX(z) {
@@ -1153,6 +1449,30 @@ function terrainHeight(x, z) {
   return landscape(x, z) * (1 - roadBlend) + landscape(trackX(z), z) * roadBlend;
 }
 
+function trackObject(station, offset, height) {
+  const slope = (trackX(station + 1) - trackX(station - 1)) / 2;
+  const rightX = 1 / Math.hypot(1, slope);
+  const rightZ = -slope * rightX;
+  const x = trackX(station) + offset * rightX;
+  const z = station + offset * rightZ;
+  return { x, y: terrainHeight(x, z) + height, z, rightX, rightZ };
+}
+
+function ringAt(index) {
+  const station = index * GATE_SPACING;
+  return {
+    ...trackObject(station, Math.sin(station / 1450) * 210, 465 + Math.sin(station / 880) * 215),
+    radius: 125 + Math.cos(station / 1030) * 17,
+    tube: 13,
+  };
+}
+
+function runeAt(index) {
+  const station = (index * 2 + 0.5) * GATE_SPACING;
+  const offset = Math.abs(index % 2) === 0 ? 120 : -120;
+  return { ...trackObject(station, offset, 395 + Math.sin(index * 1.4) * 85), radius: 65 };
+}
+
 function createFlightState() {
   return {
     x: trackX(-500), z: -500,
@@ -1160,12 +1480,126 @@ function createFlightState() {
     speed: 0, heading: 0.51, pitch: 0, bank: 0, lateralSpeed: 0,
     cameraFov: BASE_FOV,
     clearance: 420, trackOffset: 0,
+    hull: MAX_HULL, damageFlash: 0, hullWarning: '',
+    groundContact: false, touchingRings: new Set(),
+    clearedRings: new Set(), collectedRunes: new Set(),
+    score: 0, streak: 0, pointsAwarded: 0, repaired: 0,
+    crashState: '', fallSpeed: 0,
   };
+}
+
+function damage(state, amount, warning) {
+  state.hull = Math.max(0, state.hull - amount);
+  state.damageFlash = 0.42;
+  state.hullWarning = warning;
+  if (state.hull === 0) state.crashState = 'falling';
+}
+
+function moveHorizontally(state, forwardSpeed, dt) {
+  state.x += (Math.sin(state.heading) * forwardSpeed + Math.cos(state.heading) * state.lateralSpeed) * dt;
+  state.z += (Math.cos(state.heading) * forwardSpeed - Math.sin(state.heading) * state.lateralSpeed) * dt;
+}
+
+function updateFall(state, dt) {
+  if (state.crashState === 'wrecked') return;
+  const settle = 1 - Math.exp(-3 * dt);
+  state.pitch += (-0.42 - state.pitch) * settle;
+  state.bank += (0.34 - state.bank) * settle;
+  state.speed *= Math.exp(-0.8 * dt);
+  state.lateralSpeed *= Math.exp(-0.8 * dt);
+  state.fallSpeed += 125 * dt;
+  moveHorizontally(state, state.speed * Math.cos(state.pitch), dt);
+  const ground = terrainHeight(state.x, state.z);
+  state.altitude = Math.max(ground + 7, state.altitude - state.fallSpeed * dt);
+  state.clearance = state.altitude - ground;
+  if (state.clearance <= 7.01) {
+    state.crashState = 'wrecked';
+    state.speed = 0;
+    state.lateralSpeed = 0;
+    state.damageFlash = 0.42;
+  }
+}
+
+function updateRings(state, previous) {
+  const from = Math.floor((Math.min(previous.z, state.z) - 320) / GATE_SPACING);
+  const to = Math.ceil((Math.max(previous.z, state.z) + 320) / GATE_SPACING);
+  const touching = new Set();
+  const pathX = state.x - previous.x;
+  const pathY = state.altitude - previous.y;
+  const pathZ = state.z - previous.z;
+  const samples = Math.max(1, Math.ceil(Math.hypot(pathX, pathY, pathZ) / 8));
+
+  for (let index = from; index <= to; index += 1) {
+    const ring = ringAt(index);
+    const dx = previous.x - ring.x;
+    const dy = previous.y - ring.y;
+    const dz = previous.z - ring.z;
+    const planeStart = -ring.rightZ * dx + ring.rightX * dz;
+    const planeDelta = -ring.rightZ * pathX + ring.rightX * pathZ;
+    const planeEnd = planeStart + planeDelta;
+    const limit = ring.tube + SHIP_RADIUS;
+    if (Math.min(planeStart, planeEnd) > limit || Math.max(planeStart, planeEnd) < -limit) continue;
+    const sideStart = ring.rightX * dx + ring.rightZ * dz;
+    const sideDelta = ring.rightX * pathX + ring.rightZ * pathZ;
+    const radiusAt = (t) => Math.hypot(sideStart + sideDelta * t, dy + pathY * t);
+    const crosses = (planeStart < 0 && planeEnd >= 0) || (planeStart > 0 && planeEnd <= 0);
+    const crossingRadius = crosses ? radiusAt(-planeStart / planeDelta) : Infinity;
+    let hitsRim = Math.abs(crossingRadius - ring.radius) <= limit;
+    for (let step = 0; !hitsRim && step <= samples; step += 1) {
+      const t = step / samples;
+      hitsRim = Math.hypot(planeStart + planeDelta * t, radiusAt(t) - ring.radius) <= limit;
+    }
+
+    if (hitsRim) {
+      touching.add(index);
+      state.streak = 0;
+      if (!state.touchingRings.has(index)) damage(state, RING_DAMAGE, 'RING IMPACT');
+      if (state.crashState) break;
+    } else if (crosses && crossingRadius < ring.radius - limit && !state.clearedRings.has(index)) {
+      state.streak += 1;
+      state.clearedRings.add(index);
+      state.pointsAwarded = state.streak * 10;
+      state.score += state.pointsAwarded;
+    }
+  }
+  state.touchingRings = touching;
+}
+
+function updateRunes(state, previous) {
+  if (state.hull >= MAX_HULL) return;
+  const spacing = GATE_SPACING * 2;
+  const from = Math.floor((Math.min(previous.z, state.z) - GATE_SPACING * 0.5) / spacing);
+  const to = Math.ceil((Math.max(previous.z, state.z) - GATE_SPACING * 0.5) / spacing);
+  const dx = state.x - previous.x;
+  const dy = state.altitude - previous.y;
+  const dz = state.z - previous.z;
+  const lengthSquared = dx * dx + dy * dy + dz * dz;
+  for (let index = from; index <= to; index += 1) {
+    if (state.collectedRunes.has(index)) continue;
+    const rune = runeAt(index);
+    const x = rune.x - previous.x;
+    const y = rune.y - previous.y;
+    const z = rune.z - previous.z;
+    const t = lengthSquared ? clamp((x * dx + y * dy + z * dz) / lengthSquared, 0, 1) : 0;
+    if (Math.hypot(x - dx * t, y - dy * t, z - dz * t) > rune.radius + SHIP_RADIUS) continue;
+    state.repaired = Math.min(REPAIR_AMOUNT, MAX_HULL - state.hull);
+    state.hull += state.repaired;
+    state.collectedRunes.add(index);
+    break;
+  }
 }
 
 function updateFlight(state, input, delta) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
+  state.damageFlash = Math.max(0, state.damageFlash - dt);
+  state.pointsAwarded = 0;
+  state.repaired = 0;
+  if (state.crashState) {
+    updateFall(state, dt);
+    return;
+  }
+  const previous = { x: state.x, y: state.altitude, z: state.z };
   const speedChange = input.throttle * (input.throttle < 0 ? BRAKING : ACCELERATION);
   const previousSpeed = state.speed;
   state.speed = clamp(state.speed + speedChange * dt, 0, MAX_SPEED);
@@ -1181,18 +1615,23 @@ function updateFlight(state, input, delta) {
   // proportional sideways response at full deflection.
   state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-5 * dt));
   const forwardSpeed = state.speed * Math.cos(state.pitch);
-  state.x += (Math.sin(state.heading) * forwardSpeed + Math.cos(state.heading) * state.lateralSpeed) * dt;
-  state.z += (Math.cos(state.heading) * forwardSpeed - Math.sin(state.heading) * state.lateralSpeed) * dt;
+  moveHorizontally(state, forwardSpeed, dt);
   state.altitude += Math.sin(state.pitch) * state.speed * dt;
   const ground = terrainHeight(state.x, state.z);
-  state.altitude = clamp(state.altitude, ground + 65, 4200);
+  const floor = ground + GROUND_CLEARANCE;
+  const willScrape = dt > 0 && state.altitude <= floor && Math.hypot(state.speed, state.lateralSpeed) > 1;
+  if (willScrape && !state.groundContact) damage(state, GROUND_IMPACT_DAMAGE, 'GROUND IMPACT');
+  state.groundContact = willScrape || (state.groundContact && state.altitude < floor + 1);
+  state.altitude = clamp(state.altitude, floor, 4200);
   state.clearance = state.altitude - ground;
   state.trackOffset = Math.abs(state.x - trackX(state.z));
   const targetBank = -input.yaw * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
+  if (dt > 0 && !state.crashState) updateRings(state, previous);
+  if (dt > 0 && !state.crashState) updateRunes(state, previous);
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, trackX, terrainHeight, createFlightState, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MAX_HULL, trackX, terrainHeight, ringAt, runeAt, createFlightState, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -1422,7 +1861,7 @@ return {createFlightControls};
 })();
 
 const gameRenderer = (() => {
-const { BASE_FOV, clamp, terrainHeight, trackX } = gameFlight;
+const { BASE_FOV, GATE_SPACING, clamp, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
 const TAU = Math.PI * 2;
 const mix = (a, b, t) => a + (b - a) * t;
 const color = (rgb, fog = 0) => {
@@ -1631,45 +2070,64 @@ function createRenderer(canvas) {
       }
     }
 
-    // Floating checkpoint rings follow the same world track as the road.
-    // Their lateral offset and altitude vary deterministically, so pilots get
-    // a sequence of gates to fly through rather than a flat row of markers.
-    function ringVertex(z, lateral, height, radius, angle) {
-      const derivative = (trackX(z + 1) - trackX(z - 1)) / 2;
-      const normalX = 1 / Math.sqrt(1 + derivative * derivative);
-      const x = trackX(z) + lateral * normalX + Math.cos(angle) * radius * normalX;
-      const adjustedZ = z - lateral * derivative * normalX - Math.cos(angle) * radius * derivative * normalX;
-      const y = terrainHeight(x, adjustedZ) + height + Math.sin(angle) * radius;
-      return project(x, y, adjustedZ);
+    function gatePoint(gate, side, up) {
+      return project(gate.x + side * gate.rightX, gate.y + up, gate.z + side * gate.rightZ);
     }
 
-    const firstRing = Math.floor((ship.z + 700) / 1100) * 1100;
-    for (let z = firstRing; z < ship.z + 19000; z += 1100) {
-      if (z < ship.z - 900) continue;
-      const lateral = Math.sin(z / 1450) * 210;
-      const height = 250 + (Math.sin(z / 880) * 0.5 + 0.5) * 430;
-      const radius = 108 + (Math.cos(z / 1030) * 0.5 + 0.5) * 34;
-      const centre = ringVertex(z, lateral, height, 0, 0);
-      if (!centre || centre.depth > 25000) continue;
-      const points = [];
-      for (let step = 0; step <= 24; step += 1) {
-        points.push(ringVertex(z, lateral, height, radius, step / 24 * TAU));
-      }
-      if (points.some(point => !point)) continue;
+    const gates = [];
+    const firstGate = Math.floor((ship.z - 19000) / GATE_SPACING);
+    const lastGate = Math.ceil((ship.z + 19000) / GATE_SPACING);
+    function addGate(gate, index, isRune) {
+      const screen = project(gate.x, gate.y, gate.z);
+      if (!screen || screen.depth > 19000) return;
+      const margin = gate.radius * focal / screen.depth * 3 + 32;
+      if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) return;
+      if (!visible({ ...gate, screen })) return;
+      gates.push({ gate, index, isRune, screen });
+    }
+    for (let index = firstGate; index <= lastGate; index += 1) {
+      addGate(ringAt(index), index, false);
+      if (index % 2 === 0 && !ship.collectedRunes.has(index / 2)) addGate(runeAt(index / 2), index / 2, true);
+    }
+    gates.sort((a, b) => b.screen.depth - a.screen.depth);
+
+    for (const { gate, index, isRune, screen } of gates) {
+      const scale = focal / screen.depth;
+      const passed = !isRune && ship.clearedRings.has(index);
+      const struck = !isRune && ship.touchingRings.has(index);
       context.save();
       context.beginPath();
-      context.moveTo(points[0].x, points[0].y);
-      for (let step = 1; step < points.length; step += 1) context.lineTo(points[step].x, points[step].y);
-      context.closePath();
-      context.strokeStyle = 'rgba(74, 255, 219, 0.28)';
-      context.lineWidth = Math.max(8, 26 * (focal / centre.depth));
-      context.shadowColor = '#62ffe2';
-      context.shadowBlur = 22;
+      const sides = isRune ? 4 : 40;
+      let drawing = false;
+      for (let step = 0; step <= sides; step += 1) {
+        const angle = step / sides * TAU;
+        const point = gatePoint(gate, Math.cos(angle) * gate.radius, Math.sin(angle) * gate.radius);
+        if (point) {
+          if (drawing) context.lineTo(point.x, point.y);
+          else context.moveTo(point.x, point.y);
+        }
+        drawing = Boolean(point);
+      }
+      const tint = isRune ? '#adf86a' : struck ? '#ff635f' : passed ? '#677f9f' : '#62ffe2';
+      context.strokeStyle = tint;
+      context.globalAlpha = passed ? 0.65 : 1;
+      context.lineJoin = 'round';
+      context.lineWidth = Math.max(1.5, Math.min(isRune ? 12 : 24, (isRune ? 6 : gate.tube * 2) * scale));
+      context.shadowColor = tint;
+      context.shadowBlur = passed ? 0 : isRune ? 13 : 9;
       context.stroke();
-      context.strokeStyle = '#9fffea';
-      context.lineWidth = Math.max(2, 8 * (focal / centre.depth));
-      context.shadowBlur = 9;
-      context.stroke();
+      if (isRune && scale * gate.radius > 9) {
+        const arm = gate.radius * 0.37;
+        const ends = [gatePoint(gate, -arm, 0), gatePoint(gate, arm, 0), gatePoint(gate, 0, arm), gatePoint(gate, 0, -arm)];
+        if (ends.every(Boolean)) {
+          context.beginPath();
+          context.moveTo(ends[0].x, ends[0].y);
+          context.lineTo(ends[1].x, ends[1].y);
+          context.moveTo(ends[2].x, ends[2].y);
+          context.lineTo(ends[3].x, ends[3].y);
+          context.stroke();
+        }
+      }
       context.restore();
     }
 
@@ -1694,6 +2152,7 @@ const { createFlightState, updateFlight, MAX_SPEED } = gameFlight;
 const { createRenderer } = gameRenderer;
 const canvas = document.querySelector('#game');
 const shell = document.querySelector('.site-shell');
+const topbar = document.querySelector('.topbar');
 const settingsToggle = document.querySelector('#settings-toggle');
 const userToggle = document.querySelector('#user-toggle');
 const settingsMenu = document.querySelector('#settings-menu');
@@ -1704,28 +2163,78 @@ const speedValue = document.querySelector('#speed-value');
 const headingValue = document.querySelector('#heading-value');
 const flightStatus = document.querySelector('#flight-state');
 const throttleFill = document.querySelector('#throttle-fill');
+const hullMeter = document.querySelector('#hull-meter');
+const hullValue = document.querySelector('#hull-value');
+const scoreValue = document.querySelector('#score-value');
+const streakValue = document.querySelector('#streak-value');
+const crashTitle = document.querySelector('#crash-title');
+const crashMessage = document.querySelector('#crash-message');
 const controls = createFlightControls();
 const renderer = createRenderer(canvas);
 let flight = createFlightState();
 let toastTimer;
 let previousTime;
 let lastReadout = 0;
+const MENU_REVEAL_DELAY = 1;
+let menuStoppedFor = MENU_REVEAL_DELAY;
+let menuIsHidden = false;
+
+function setMenuHidden(hidden) {
+  if (hidden === menuIsHidden) return;
+  menuIsHidden = hidden;
+  if (hidden) {
+    closeMenus();
+    if (topbar.contains(document.activeElement)) canvas.focus({ preventScroll: true });
+  }
+  // Inert removes invisible menu buttons and fields from keyboard navigation.
+  topbar.inert = hidden;
+  topbar.setAttribute('aria-hidden', String(hidden));
+  shell.classList.toggle('is-moving', hidden);
+}
+
+function updateMenuVisibility(delta) {
+  const isMoving = flight.crashState === 'falling' || Math.hypot(flight.speed, flight.lateralSpeed) > 0.5;
+  menuStoppedFor = isMoving ? 0 : Math.min(MENU_REVEAL_DELAY, menuStoppedFor + Math.max(0, delta));
+  setMenuHidden(isMoving || menuStoppedFor < MENU_REVEAL_DELAY);
+}
 
 function updateReadouts() {
   altitudeValue.textContent = (flight.clearance / 1000).toFixed(2);
   speedValue.textContent = Math.round(flight.speed).toString().padStart(3, '0');
   headingValue.textContent = Math.round(flight.heading * 180 / Math.PI % 360).toString().padStart(3, '0');
-  flightStatus.textContent = flight.clearance < 85 ? 'TERRAIN GUARD' : flight.speed < 1 ? 'HOVER' : flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
+  if (flight.crashState) flightStatus.textContent = flight.crashState === 'falling' ? 'FALLING' : 'WRECKED';
+  else if (flight.damageFlash > 0) flightStatus.textContent = flight.hullWarning;
+  else flightStatus.textContent = flight.clearance < 85 ? 'LOW ALTITUDE' : flight.speed < 1 ? 'HOVER' : flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
   throttleFill.style.transform = 'scaleX(' + flight.speed / MAX_SPEED + ')';
-  // Once the ship is moving, let the cockpit fill the viewport. The menu
-  // returns automatically when the ship is stopped (or after New Game).
-  shell.classList.toggle('is-moving', flight.speed > 12);
+  hullMeter.value = flight.hull;
+  hullValue.textContent = Math.ceil(flight.hull);
+  scoreValue.textContent = String(flight.score).padStart(6, '0');
+  streakValue.textContent = flight.streak;
+}
+
+function updateDamageDisplay(previousCrashState) {
+  shell.classList.toggle('is-damaged', flight.damageFlash > 0);
+  shell.classList.toggle('is-crashed', Boolean(flight.crashState));
+  if (flight.crashState === previousCrashState) return;
+  if (flight.crashState === 'falling') {
+    controls.reset();
+    crashTitle.textContent = 'SHIP FALLING';
+    crashMessage.textContent = 'Flight controls offline.';
+  } else if (flight.crashState === 'wrecked') {
+    crashTitle.textContent = 'SHIP DOWN';
+    crashMessage.textContent = 'Select Training to fly again.';
+  }
 }
 
 function frame(time) {
   const delta = previousTime === undefined ? 0 : (time - previousTime) / 1000;
   previousTime = time;
+  const previousCrashState = flight.crashState;
   updateFlight(flight, controls.read(), delta);
+  updateMenuVisibility(delta);
+  updateDamageDisplay(previousCrashState);
+  if (flight.repaired) showToast('Repair rune · +' + Number(flight.repaired.toFixed(1)) + '% hull');
+  else if (flight.pointsAwarded) showToast('Ring cleared · +' + flight.pointsAwarded + ' points');
   renderer.render(flight);
   if (time - lastReadout > 100) {
     updateReadouts();
@@ -1762,9 +2271,12 @@ document.querySelector('#new-game').addEventListener('click', () => {
   closeMenus();
   controls.reset();
   flight = createFlightState();
+  menuStoppedFor = MENU_REVEAL_DELAY;
+  setMenuHidden(false);
+  updateDamageDisplay(flight.crashState);
   updateReadouts();
   canvas.focus({ preventScroll: true });
-  showToast('Ready. Hold W or the up arrow to follow the track.');
+  showToast('Training started. Fly through the rings to score.');
 });
 
 document.querySelector('#theme-toggle').addEventListener('click', () => {
