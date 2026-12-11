@@ -1552,8 +1552,36 @@ function moveHorizontally(state, forwardSpeed, dt) {
   state.z += (Math.cos(state.heading) * forwardSpeed - Math.sin(state.heading) * state.lateralSpeed) * dt;
 }
 
+function stopAtGround(state, previous, clearance) {
+  const dx = state.x - previous.x;
+  const dy = state.altitude - previous.y;
+  const dz = state.z - previous.z;
+  const samples = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / 8));
+  function clearsGround(t) {
+    return previous.y + dy * t >= terrainHeight(previous.x + dx * t, previous.z + dz * t) + clearance;
+  }
+  for (let sample = 1; sample <= samples; sample += 1) {
+    let hit = sample / samples;
+    if (clearsGround(hit)) continue;
+    let safe = (sample - 1) / samples;
+    for (let step = 0; step < 8; step += 1) {
+      const midpoint = (safe + hit) / 2;
+      if (clearsGround(midpoint)) safe = midpoint;
+      else hit = midpoint;
+    }
+    state.x = previous.x + dx * safe;
+    state.z = previous.z + dz * safe;
+    state.altitude = previous.y + dy * safe;
+    state.speed = 0;
+    state.lateralSpeed = 0;
+    return true;
+  }
+  return false;
+}
+
 function updateFall(state, dt) {
   if (state.crashState === 'wrecked') return;
+  const previous = { x: state.x, y: state.altitude, z: state.z };
   const settle = 1 - Math.exp(-3 * dt);
   state.pitch += (-0.42 - state.pitch) * settle;
   state.bank += (0.34 - state.bank) * settle;
@@ -1561,15 +1589,12 @@ function updateFall(state, dt) {
   state.lateralSpeed *= Math.exp(-0.8 * dt);
   state.fallSpeed += 125 * dt;
   moveHorizontally(state, state.speed * Math.cos(state.pitch), dt);
-  const ground = terrainHeight(state.x, state.z);
-  state.altitude = Math.max(ground + 7, state.altitude - state.fallSpeed * dt);
-  state.clearance = state.altitude - ground;
-  if (state.clearance <= 7.01) {
+  state.altitude -= state.fallSpeed * dt;
+  if (stopAtGround(state, previous, 7)) {
     state.crashState = 'wrecked';
-    state.speed = 0;
-    state.lateralSpeed = 0;
     state.damageFlash = 0.42;
   }
+  state.clearance = state.altitude - terrainHeight(state.x, state.z);
 }
 
 function updateRings(state, previous) {
@@ -1672,14 +1697,14 @@ function updateFlight(state, input, delta) {
   state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-5 * dt));
   const forwardSpeed = state.speed * Math.cos(state.pitch);
   moveHorizontally(state, forwardSpeed, dt);
-  state.altitude += Math.sin(state.pitch) * state.speed * dt;
+  state.altitude = Math.min(state.altitude + Math.sin(state.pitch) * state.speed * dt, 4200);
+  // An uphill impact stops the craft at the contact point. Terrain never
+  // pushes the camera upward when the pilot is flying level.
+  const hitGround = dt > 0 && stopAtGround(state, previous, GROUND_CLEARANCE);
   const ground = terrainHeight(state.x, state.z);
-  const floor = ground + GROUND_CLEARANCE;
-  const willScrape = dt > 0 && state.altitude <= floor && Math.hypot(state.speed, state.lateralSpeed) > 1;
-  if (willScrape && !state.groundContact) damage(state, GROUND_IMPACT_DAMAGE, 'GROUND IMPACT');
-  state.groundContact = willScrape || (state.groundContact && state.altitude < floor + 1);
-  state.altitude = clamp(state.altitude, floor, 4200);
   state.clearance = state.altitude - ground;
+  if (hitGround && !state.groundContact) damage(state, GROUND_IMPACT_DAMAGE, 'GROUND IMPACT');
+  state.groundContact = hitGround || (state.groundContact && state.clearance < GROUND_CLEARANCE + 1);
   state.trackOffset = Math.abs(state.x - trackX(state.z));
   const targetBank = -input.yaw * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
@@ -1935,14 +1960,61 @@ return {createFlightControls};
 const gameRenderer = (() => {
 const { BASE_FOV, GATE_SPACING, clamp, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
 const TAU = Math.PI * 2;
+const TERRAIN_STEP = 200;
+const CELLS_PER_CHUNK = 8;
+const CHUNK_SIZE = TERRAIN_STEP * CELLS_PER_CHUNK;
+const TERRAIN_RANGE = 9600;
+const TERRAIN_FADE_START = 7100;
+const NEAR_PLANE = 25;
 const mix = (a, b, t) => a + (b - a) * t;
-const color = (rgb, fog = 0) => {
-  const haze = [153, 115, 112];
-  return 'rgb(' + rgb.map((channel, i) => Math.round(mix(channel, haze[i], fog))).join(',') + ')';
-};
+const color = ([r, g, b], fog = 0) =>
+  `rgb(${Math.round(mix(r, 153, fog))},${Math.round(mix(g, 115, fog))},${Math.round(mix(b, 112, fog))})`;
+
+function makeTerrainChunk(chunkX, chunkZ) {
+  const originX = chunkX * CHUNK_SIZE;
+  const originZ = chunkZ * CHUNK_SIZE;
+  const vertices = Array.from({ length: CELLS_PER_CHUNK + 1 }, (_, row) =>
+    Array.from({ length: CELLS_PER_CHUNK + 1 }, (_, column) => {
+      const x = originX + column * TERRAIN_STEP;
+      const z = originZ + row * TERRAIN_STEP;
+      return { x, y: terrainHeight(x, z), z };
+    }),
+  );
+  const cells = [];
+  let low = Infinity;
+  let high = -Infinity;
+  for (let row = 0; row < CELLS_PER_CHUNK; row += 1) {
+    for (let column = 0; column < CELLS_PER_CHUNK; column += 1) {
+      const a = vertices[row][column];
+      const b = vertices[row][column + 1];
+      const c = vertices[row + 1][column + 1];
+      const d = vertices[row + 1][column];
+      const elevation = (a.y + b.y + c.y + d.y) / 4;
+      const slopeX = (a.y + d.y - b.y - c.y) / (2 * TERRAIN_STEP);
+      const slopeZ = (a.y + b.y - c.y - d.y) / (2 * TERRAIN_STEP);
+      const sunlight = (slopeX * -0.56 + 0.65 + slopeZ * -0.51) / Math.hypot(slopeX, 1, slopeZ);
+      const highland = clamp((elevation - 100) / 720, 0, 1);
+      const light = (sunlight - 0.65) * 54 + Math.sin(elevation / 42 + (a.x + c.x) / 1900) * 4;
+      low = Math.min(low, a.y, b.y, c.y, d.y);
+      high = Math.max(high, a.y, b.y, c.y, d.y);
+      cells.push({
+        x: (a.x + c.x) / 2, y: elevation, z: (a.z + c.z) / 2,
+        radius: Math.hypot(TERRAIN_STEP / Math.SQRT2, Math.max(
+          Math.abs(a.y - elevation), Math.abs(b.y - elevation),
+          Math.abs(c.y - elevation), Math.abs(d.y - elevation),
+        )),
+        corners: [a, b, c, d],
+        tint: [94 + highland * 55 + light, 64 + highland * 32 + light * 0.8, 71 + highland * 13 + light * 0.65],
+      });
+    }
+  }
+  return { x: originX + CHUNK_SIZE / 2, z: originZ + CHUNK_SIZE / 2, low, high, cells };
+}
 
 function createRenderer(canvas) {
   const context = canvas.getContext('2d', { alpha: false });
+  const terrainChunks = new Map();
+  let frameNumber = 0;
   let width = 0;
   let height = 0;
   let ratio = 1;
@@ -1964,6 +2036,7 @@ function createRenderer(canvas) {
 
   function render(ship) {
     if (!width || !height) return;
+    frameNumber += 1;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     const fovScale = Math.tan(BASE_FOV * Math.PI / 360) / Math.tan(ship.cameraFov * Math.PI / 360);
     const focal = Math.max(width * 0.67, height * 0.85) * fovScale;
@@ -1974,19 +2047,30 @@ function createRenderer(canvas) {
     const sinPitch = Math.sin(ship.pitch);
     const cosPitch = Math.cos(ship.pitch);
 
-    function project(x, y, z) {
+    function cameraPoint(x, y, z) {
       const dx = x - ship.x;
       const dz = z - ship.z;
       const side = dx * cosYaw - dz * sinYaw;
       const forward = dx * sinYaw + dz * cosYaw;
       const vertical = y - ship.altitude;
-      const depth = forward * cosPitch + vertical * sinPitch;
-      if (depth < 25) return null;
+      return {
+        side,
+        up: vertical * cosPitch - forward * sinPitch,
+        depth: forward * cosPitch + vertical * sinPitch,
+      };
+    }
+
+    function perspective({ side, up, depth }) {
       return {
         x: width * 0.5 + side * focal / depth,
-        y: middleY - (vertical * cosPitch - forward * sinPitch) * focal / depth,
+        y: middleY - up * focal / depth,
         depth,
       };
+    }
+
+    function project(x, y, z) {
+      const view = cameraPoint(x, y, z);
+      return view.depth < NEAR_PLANE ? null : perspective(view);
     }
 
     function polygon(points, fill) {
@@ -2050,48 +2134,88 @@ function createRenderer(canvas) {
     context.fillStyle = ground;
     context.fillRect(-width, horizon, width * 3, height * 3);
 
-    const rows = 43;
-    const columns = 52;
-    const span = Math.max(width / focal, 1.2) * 0.88;
-    const mesh = [];
-    for (let row = 0; row <= rows; row += 1) {
-      const distance = 60 * Math.pow(520, row / rows);
-      const vertices = [];
-      for (let column = 0; column <= columns; column += 1) {
-        const lateral = (column / columns * 2 - 1) * distance * span;
-        const x = ship.x + sinYaw * distance + cosYaw * lateral;
-        const z = ship.z + cosYaw * distance - sinYaw * lateral;
-        const y = terrainHeight(x, z);
-        vertices.push({ screen: project(x, y, z), x, y, z });
+    // Sample heights and lighting once on a world grid. Camera motion only
+    // changes the projection, so ridges cannot change shape between frames.
+    const surface = [];
+    const firstX = Math.floor((ship.x - TERRAIN_RANGE) / CHUNK_SIZE);
+    const lastX = Math.floor((ship.x + TERRAIN_RANGE) / CHUNK_SIZE);
+    const firstZ = Math.floor((ship.z - TERRAIN_RANGE) / CHUNK_SIZE);
+    const lastZ = Math.floor((ship.z + TERRAIN_RANGE) / CHUNK_SIZE);
+    const rollAllowance = Math.abs(Math.sin(ship.bank)) * Math.max(width, height) / 2;
+    const sideLimit = (width / 2 + rollAllowance) / focal;
+    const upLimit = (height * 0.55 + rollAllowance) / focal;
+    for (let row = firstZ; row <= lastZ; row += 1) {
+      for (let column = firstX; column <= lastX; column += 1) {
+        const midX = (column + 0.5) * CHUNK_SIZE;
+        const midZ = (row + 0.5) * CHUNK_SIZE;
+        const distance = Math.hypot(midX - ship.x, midZ - ship.z);
+        if (distance > TERRAIN_RANGE + CHUNK_SIZE) continue;
+        const key = `${column},${row}`;
+        let chunk = terrainChunks.get(key);
+        if (!chunk) {
+          const view = cameraPoint(midX, ship.altitude, midZ);
+          const allowance = CHUNK_SIZE * 1.5;
+          if (view.depth < -allowance || Math.abs(view.side) > (view.depth + allowance) * sideLimit + allowance) continue;
+          chunk = makeTerrainChunk(column, row);
+          terrainChunks.set(key, chunk);
+        }
+        const view = cameraPoint(chunk.x, (chunk.low + chunk.high) / 2, chunk.z);
+        const radius = Math.hypot(CHUNK_SIZE / Math.SQRT2, (chunk.high - chunk.low) / 2);
+        const farDepth = view.depth + radius;
+        if (farDepth < NEAR_PLANE || Math.abs(view.side) - radius > farDepth * sideLimit
+          || Math.abs(view.up) - radius > farDepth * upLimit) continue;
+        for (const cell of chunk.cells) {
+          const view = cameraPoint(cell.x, cell.y, cell.z);
+          const farDepth = view.depth + cell.radius;
+          if (farDepth < NEAR_PLANE || Math.abs(view.side) - cell.radius > farDepth * sideLimit
+            || Math.abs(view.up) - cell.radius > farDepth * upLimit) continue;
+          const distance = Math.hypot(cell.x - ship.x, cell.z - ship.z);
+          if (distance < TERRAIN_RANGE) surface.push({ cell, depth: view.depth, distance });
+        }
       }
-      mesh.push(vertices);
+    }
+    // Keep the mesh bounded as players explore the infinite surface.
+    for (const [key, chunk] of terrainChunks) {
+      if (Math.abs(chunk.x - ship.x) > TERRAIN_RANGE + CHUNK_SIZE * 2
+        || Math.abs(chunk.z - ship.z) > TERRAIN_RANGE + CHUNK_SIZE * 2) terrainChunks.delete(key);
+    }
+    surface.sort((a, b) => b.depth - a.depth);
+
+    function projectTerrain(corners) {
+      let visibleCorners = 0;
+      for (const corner of corners) {
+        if (corner.frame !== frameNumber) {
+          corner.frame = frameNumber;
+          corner.camera = cameraPoint(corner.x, corner.y, corner.z);
+          corner.screen = corner.camera.depth >= NEAR_PLANE ? perspective(corner.camera) : null;
+        }
+        if (corner.screen) visibleCorners += 1;
+      }
+      if (visibleCorners === 4) return corners.map(corner => corner.screen);
+      if (visibleCorners === 0) return [];
+      const clipped = [];
+      let previous = corners[corners.length - 1];
+      for (const point of corners) {
+        if (Boolean(previous.screen) !== Boolean(point.screen)) {
+          const from = previous.camera;
+          const to = point.camera;
+          const t = (NEAR_PLANE - from.depth) / (to.depth - from.depth);
+          clipped.push(perspective({ side: mix(from.side, to.side, t), up: mix(from.up, to.up, t), depth: NEAR_PLANE }));
+        }
+        if (point.screen) clipped.push(point.screen);
+        previous = point;
+      }
+      return clipped;
     }
 
-    for (let row = rows - 1; row >= 0; row -= 1) {
-      const fog = clamp(Math.pow(mesh[row][columns / 2].screen?.depth / 26000 || 0, 0.8), 0, 0.97);
-      for (let column = 0; column < columns; column += 1) {
-        const a = mesh[row][column];
-        const b = mesh[row][column + 1];
-        const c = mesh[row + 1][column + 1];
-        const d = mesh[row + 1][column];
-        // Light the terrain from a fixed world direction, even as the ship turns.
-        const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
-        const vx = d.x - a.x, vy = d.y - a.y, vz = d.z - a.z;
-        const nx = uz * vy - uy * vz;
-        const ny = ux * vz - uz * vx;
-        const nz = uy * vx - ux * vy;
-        const sunlight = (nx * -0.56 + ny * 0.65 + nz * -0.51) / (Math.hypot(nx, ny, nz) || 1);
-        const elevation = (a.y + b.y + c.y + d.y) / 4;
-        const highland = clamp((elevation - 100) / 720, 0, 1);
-        const stratum = Math.sin(elevation / 42 + (a.x + c.x) / 1900) * 4;
-        const light = (sunlight - 0.65) * 54 + stratum;
-        polygon([a.screen, b.screen, c.screen, d.screen], color([
-          94 + highland * 55 + light,
-          64 + highland * 32 + light * 0.8,
-          71 + highland * 13 + light * 0.65,
-        ], fog));
-      }
+    for (const { cell, distance } of surface) {
+      const haze = Math.max(0, (distance - TERRAIN_FADE_START) / (TERRAIN_RANGE - TERRAIN_FADE_START));
+      const points = projectTerrain(cell.corners);
+      if (points.length < 3) continue;
+      context.globalAlpha = 1 - haze * haze;
+      polygon(points, color(cell.tint, distance / TERRAIN_RANGE * 0.84));
     }
+    context.globalAlpha = 1;
 
     // Roads use world positions and surface height, so turns and strafing move
     // the track in perspective. Visibility samples hide it behind hills.
