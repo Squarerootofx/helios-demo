@@ -177,6 +177,119 @@ input {
   color: #fff;
 }
 
+.ai-start-button {
+  border-color: #477f7a;
+  background: #173a3a;
+  color: #bcf0de;
+}
+
+.ai-start-button:hover {
+  border-color: #91d9c7;
+  background: #23504c;
+  color: #e0fff2;
+}
+
+.ai-panel {
+  position: absolute;
+  bottom: max(calc(25% + 24px), 188px);
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: min(310px, calc(100% - 32px));
+  padding: 9px 10px 9px 15px;
+  border: 1px solid #579c9180;
+  border-radius: 10px;
+  background: linear-gradient(120deg, #112c32ed, #0e1d29ed);
+  box-shadow: 0 8px 28px #020a104d, inset 0 1px 0 #c8ffed0a;
+  color: #d5f9ea;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  transform: translateX(-50%);
+}
+
+.ai-panel[hidden] {
+  display: none;
+}
+
+.ai-summary {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ai-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #96cbbc;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.ai-indicator {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #91f2c9;
+  box-shadow: 0 0 7px #91f2c966;
+}
+
+#ai-progress {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.ai-metrics {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #87aaa9;
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.ai-metrics > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.ai-metrics strong {
+  color: #c4e6dc;
+  font-weight: 500;
+}
+
+.ai-dismiss {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #5f9c93;
+  border-radius: 7px;
+  background: #1c4144;
+  color: #d0f6e8;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ai-dismiss:hover {
+  border-color: #a3e7d2;
+  background: #2b5b58;
+  color: #fff;
+}
+
+.ai-dismiss:focus-visible {
+  outline: 2px solid #b1f4db;
+  outline-offset: 3px;
+}
+
 .plus-icon {
   font-size: 19px;
   font-weight: 400;
@@ -1245,6 +1358,35 @@ input {
 }
 
 @media (max-width: 480px) {
+  .topbar .brand {
+    gap: 0;
+  }
+
+  .topbar .brand > span:last-child,
+  #settings-toggle > span,
+  .user-button > span:not(.user-avatar),
+  .user-button .chevron {
+    display: none;
+  }
+
+  .top-menu .menu-button {
+    gap: 5px;
+    padding-right: 8px;
+    padding-left: 8px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .ai-panel {
+    bottom: max(calc(23% + 20px), 176px);
+    gap: 12px;
+    padding: 8px 9px 8px 12px;
+  }
+
+  #ai-progress {
+    font-size: 12px;
+  }
+
   .score-hud {
     left: 74px;
     gap: 4px;
@@ -1314,9 +1456,13 @@ input {
             <span class="plus-icon" aria-hidden="true">+</span>
             <span>Training</span>
           </button>
+          <button class="menu-button ai-start-button" id="ai-start" type="button" title="Race a separate AI spaceship through ten rings while you fly your own ship" aria-label="Race an AI opponent in a separate spaceship">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m10 2 6 15-6-3-6 3 6-15Z"/><path d="M10 7v7"/></svg>
+            <span>Race AI</span>
+          </button>
 
           <div class="menu-group">
-            <button class="menu-button" id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings-menu">
+            <button class="menu-button" id="settings-toggle" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings-menu">
               <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M8.4 2.5h3.2l.5 1.8c.4.1.8.3 1.2.5l1.7-.9 2.3 2.3-.9 1.7c.2.4.4.8.5 1.2l1.8.5v3.2l-1.8.5c-.1.4-.3.8-.5 1.2l.9 1.7-2.3 2.3-1.7-.9c-.4.2-.8.4-1.2.5l-.5 1.8H8.4l-.5-1.8c-.4-.1-.8-.3-1.2-.5l-1.7.9-2.3-2.3.9-1.7c-.2-.4-.4-.8-.5-1.2l-1.8-.5V9.6l1.8-.5c.1-.4.3-.8.5-1.2l-.9-1.7L5 3.9l1.7.9c.4-.2.8-.4 1.2-.5l.5-1.8Z"/><circle cx="10" cy="11.2" r="2.6"/></svg>
               <span>Settings</span>
             </button>
@@ -1334,7 +1480,7 @@ input {
           </div>
 
           <div class="menu-group">
-            <button class="menu-button user-button" id="user-toggle" type="button" aria-expanded="false" aria-controls="user-menu">
+            <button class="menu-button user-button" id="user-toggle" type="button" aria-label="User profile" aria-expanded="false" aria-controls="user-menu">
               <span class="user-avatar" id="user-avatar" aria-hidden="true">P</span>
               <span>User</span>
               <svg class="chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
@@ -1353,9 +1499,17 @@ input {
         <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose; left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose."></canvas>
         <div class="flight-status"><span class="status-light"></span><span>FLIGHT SIMULATION</span><span class="status-divider">/</span><span>SYSTEMS ONLINE</span></div>
         <section class="score-hud" aria-label="Flight score">
-          <span class="score-caption">FLIGHT SCORE</span>
+          <span class="score-caption">YOUR SCORE</span>
           <strong class="score-number" id="score-value">000000</strong>
           <span class="streak-readout">STREAK <strong id="streak-value">0</strong></span>
+        </section>
+        <section class="ai-panel" id="ai-panel" aria-label="AI opponent progress" hidden>
+          <div class="ai-summary">
+            <span class="ai-caption"><span class="ai-indicator" aria-hidden="true"></span>AI RIVAL</span>
+            <strong id="ai-progress" role="status" aria-live="polite" aria-atomic="true">0 / 10 rings</strong>
+            <div class="ai-metrics"><span>PTS <strong id="ai-score">000000</strong></span><span>HULL <strong><span id="ai-hull">100</span>%</strong></span></div>
+          </div>
+          <button class="ai-dismiss" id="ai-dismiss" type="button">Dismiss AI</button>
         </section>
         <section class="flight-readout" aria-label="Flight telemetry">
           <p class="readout-kicker">SURFACE FLIGHT</p>
@@ -1420,6 +1574,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 1200;
 const BASE_FOV = 74;
 const GATE_SPACING = 1100;
+const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
 const LOW_SPEED_ACCELERATION = 300;
 const TOP_SPEED_ACCELERATION = 110;
@@ -1510,13 +1665,28 @@ function trackObject(station, offset, height) {
   return { x, y: terrainHeight(x, z) + height, z, rightX, rightZ };
 }
 
+const ringCache = new Map();
+
 function ringAt(index) {
+  const cached = ringCache.get(index);
+  if (cached) return cached;
   const station = index * GATE_SPACING;
-  return {
+  const ring = {
     ...trackObject(station, Math.sin(station / 1450) * 210, 465 + Math.sin(station / 880) * 215),
-    radius: 125 + Math.cos(station / 1030) * 17,
+    radius: 3 * (125 + Math.cos(station / 1030) * 17),
     tube: 13,
   };
+  // Keep the whole enlarged opening clear of the surrounding ground.
+  const samples = 20;
+  for (let i = 0; i <= samples; i += 1) {
+    const angle = Math.PI * i / samples;
+    const offset = Math.cos(angle) * ring.radius;
+    const ground = terrainHeight(ring.x + ring.rightX * offset, ring.z + ring.rightZ * offset);
+    ring.y = Math.max(ring.y, ground + Math.sin(angle) * ring.radius + 65);
+  }
+  if (ringCache.size === 256) ringCache.delete(ringCache.keys().next().value);
+  ringCache.set(index, ring);
+  return ring;
 }
 
 function runeAt(index) {
@@ -1598,8 +1768,9 @@ function updateFall(state, dt) {
 }
 
 function updateRings(state, previous) {
-  const from = Math.floor((Math.min(previous.z, state.z) - 320) / GATE_SPACING);
-  const to = Math.ceil((Math.max(previous.z, state.z) + 320) / GATE_SPACING);
+  const reach = MAX_RING_RADIUS + SHIP_RADIUS + 230;
+  const from = Math.ceil((Math.min(previous.z, state.z) - reach) / GATE_SPACING);
+  const to = Math.floor((Math.max(previous.z, state.z) + reach) / GATE_SPACING);
   const touching = new Set();
   const pathX = state.x - previous.x;
   const pathY = state.altitude - previous.y;
@@ -1712,7 +1883,7 @@ function updateFlight(state, input, delta) {
   if (dt > 0 && !state.crashState) updateRunes(state, previous);
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MAX_HULL, trackX, terrainHeight, ringAt, runeAt, createFlightState, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, ringAt, runeAt, createFlightState, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -1958,7 +2129,7 @@ return {createFlightControls};
 })();
 
 const gameRenderer = (() => {
-const { BASE_FOV, GATE_SPACING, clamp, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
+const { BASE_FOV, GATE_SPACING, MAX_SPEED, clamp, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
 const TAU = Math.PI * 2;
 const TERRAIN_STEP = 200;
 const CELLS_PER_CHUNK = 8;
@@ -1969,6 +2140,30 @@ const NEAR_PLANE = 25;
 const mix = (a, b, t) => a + (b - a) * t;
 const color = ([r, g, b], fog = 0) =>
   `rgb(${Math.round(mix(r, 153, fog))},${Math.round(mix(g, 115, fog))},${Math.round(mix(b, 112, fog))})`;
+
+// Local coordinates: right, up, forward. The AI craft is separate from the
+// player's cockpit and uses the same world projection as terrain and gates.
+const RIVAL_VERTICES = [
+  [0, 0, 25], [0, 5, 2], [-6, 0, 3], [6, 0, 3], [0, -4, 0],
+  [-5, 0, -16], [5, 0, -16], [0, 4, -13], [0, -3, -14],
+  [-23, -1, -10], [23, -1, -10], [0, 12, -9], [0, 4, -2],
+  [0, 5.4, 12], [-2.8, 5, 4], [2.8, 5, 4], [0, 5.8, -2],
+];
+const RIVAL_FACES = [
+  { points: [0, 2, 1], tint: [255, 208, 117] },
+  { points: [0, 1, 3], tint: [231, 173, 78] },
+  { points: [0, 4, 2], tint: [117, 85, 48] },
+  { points: [0, 3, 4], tint: [143, 99, 50] },
+  { points: [1, 2, 5, 7], tint: [238, 180, 87] },
+  { points: [1, 7, 6, 3], tint: [195, 137, 65] },
+  { points: [4, 8, 5, 2], tint: [101, 84, 64] },
+  { points: [4, 3, 6, 8], tint: [122, 98, 64] },
+  { points: [5, 8, 6, 7], tint: [67, 77, 86] },
+  { points: [2, 9, 5], tint: [102, 155, 175] },
+  { points: [3, 6, 10], tint: [80, 126, 149] },
+  { points: [7, 11, 12], tint: [243, 190, 97] },
+  { points: [13, 14, 16, 15], tint: [31, 83, 111] },
+];
 
 function makeTerrainChunk(chunkX, chunkZ) {
   const originX = chunkX * CHUNK_SIZE;
@@ -2034,7 +2229,7 @@ function createRenderer(canvas) {
     canvas.height = Math.round(height * ratio);
   }
 
-  function render(ship) {
+  function render(ship, rival = null) {
     if (!width || !height) return;
     frameNumber += 1;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -2297,15 +2492,122 @@ function createRenderer(canvas) {
       addGate(ringAt(index), index, false);
       if (index % 2 === 0 && !ship.collectedRunes.has(index / 2)) addGate(runeAt(index / 2), index / 2, true);
     }
+
+    function drawRival(craft, screen) {
+      const yawSin = Math.sin(craft.heading);
+      const yawCos = Math.cos(craft.heading);
+      const pitchSin = Math.sin(craft.pitch);
+      const pitchCos = Math.cos(craft.pitch);
+      const rollSin = Math.sin(craft.bank);
+      const rollCos = Math.cos(craft.bank);
+      const forward = { x: yawSin * pitchCos, y: pitchSin, z: yawCos * pitchCos };
+      const right = {
+        x: yawCos * rollCos - yawSin * pitchSin * rollSin,
+        y: pitchCos * rollSin,
+        z: -yawSin * rollCos - yawCos * pitchSin * rollSin,
+      };
+      const up = {
+        x: -yawSin * pitchSin * rollCos - yawCos * rollSin,
+        y: pitchCos * rollCos,
+        z: -yawCos * pitchSin * rollCos + yawSin * rollSin,
+      };
+      const worldPoint = ([side, vertical, ahead]) => ({
+        x: craft.x + right.x * side + up.x * vertical + forward.x * ahead,
+        y: craft.altitude + right.y * side + up.y * vertical + forward.y * ahead,
+        z: craft.z + right.z * side + up.z * vertical + forward.z * ahead,
+      });
+      const points = RIVAL_VERTICES.map(worldPoint);
+      const faces = RIVAL_FACES.map(face => {
+        const corners = face.points.map(index => points[index]);
+        const depth = corners.reduce((sum, corner) => sum + cameraPoint(corner.x, corner.y, corner.z).depth, 0) / corners.length;
+        return { corners, tint: face.tint, depth };
+      });
+      const powered = !craft.crashState;
+      const speedRatio = clamp(craft.speed / MAX_SPEED, 0, 1);
+      const rearFacing = (ship.x - craft.x) * forward.x
+        + (ship.altitude - craft.altitude) * forward.y + (ship.z - craft.z) * forward.z < 0;
+      if (powered && rearFacing) {
+        for (const side of [-5, 5]) {
+          const corners = [
+            worldPoint([side - 2.1, -1, -16.5]),
+            worldPoint([side + 2.1, -1, -16.5]),
+            worldPoint([side, -1, -25 - speedRatio * 27]),
+          ];
+          faces.push({ corners, tint: [128, 218, 255], depth: cameraPoint(corners[2].x, corners[2].y, corners[2].z).depth });
+        }
+      }
+      faces.sort((a, b) => b.depth - a.depth);
+      const fog = clamp(screen.depth / 20000, 0, 0.66);
+      context.save();
+      context.globalAlpha = clamp((15500 - screen.depth) / 3500, 0, 1);
+      context.lineJoin = 'round';
+      context.lineWidth = 0.7;
+      for (const face of faces) {
+        // Reuse the terrain clipper so a close pass cannot project vertices
+        // behind the near plane into giant or inverted faces.
+        const projected = projectTerrain(face.corners);
+        if (projected.length < 3) continue;
+        polygon(projected, color(face.tint, fog));
+        context.strokeStyle = 'rgba(250,224,164,0.3)';
+        context.stroke();
+      }
+      if (powered && rearFacing) {
+        context.save();
+        context.globalCompositeOperation = 'lighter';
+        context.fillStyle = '#d2f3ff';
+        context.shadowColor = '#68cfff';
+        context.shadowBlur = 8;
+        for (const side of [-5, 5]) {
+          const nozzle = worldPoint([side, -1, -17]);
+          const point = project(nozzle.x, nozzle.y, nozzle.z);
+          if (!point) continue;
+          context.beginPath();
+          context.arc(point.x, point.y, clamp(focal / point.depth * 2.1, 0.6, 14), 0, TAU);
+          context.fill();
+        }
+        context.restore();
+      }
+      if (screen.depth < 10000 && screen.x > 14 && screen.x < width - 14) {
+        const offset = clamp(focal / screen.depth * 20, 15, 64);
+        const tagY = screen.y - offset;
+        if (tagY > 16 && tagY < height - 10) {
+          context.font = '600 9px ui-monospace, monospace';
+          context.textAlign = 'center';
+          context.textBaseline = 'middle';
+          context.fillStyle = '#10202bdd';
+          context.fillRect(screen.x - 13, tagY - 8, 26, 15);
+          context.strokeStyle = '#e8bc79';
+          context.lineWidth = 0.8;
+          context.strokeRect(screen.x - 13, tagY - 8, 26, 15);
+          context.fillStyle = '#ffe1a4';
+          context.fillText('AI', screen.x, tagY);
+        }
+      }
+      context.restore();
+    }
+
+    if (rival && [rival.x, rival.z, rival.altitude, rival.heading, rival.pitch, rival.bank, rival.speed].every(Number.isFinite)) {
+      const screen = project(rival.x, rival.altitude, rival.z);
+      if (screen && screen.depth < 15500) {
+        const margin = 35 * focal / screen.depth + 28;
+        if (screen.x > -margin && screen.x < width + margin && screen.y > -margin && screen.y < height + margin
+          && visible({ x: rival.x, y: rival.altitude, z: rival.z, screen })) gates.push({ rival, screen });
+      }
+    }
     gates.sort((a, b) => b.screen.depth - a.screen.depth);
 
-    for (const { gate, index, isRune, screen } of gates) {
+    for (const object of gates) {
+      if (object.rival) {
+        drawRival(object.rival, object.screen);
+        continue;
+      }
+      const { gate, index, isRune, screen } = object;
       const scale = focal / screen.depth;
       const passed = !isRune && ship.clearedRings.has(index);
       const struck = !isRune && ship.touchingRings.has(index);
       context.save();
       context.beginPath();
-      const sides = isRune ? 4 : 40;
+      const sides = isRune ? 4 : 64;
       let drawing = false;
       for (let step = 0; step <= sides; step += 1) {
         const angle = step / sides * TAU;
@@ -2354,10 +2656,69 @@ function createRenderer(canvas) {
 return {createRenderer};
 })();
 
+const gamePilot = (() => {
+const { clamp, createFlightState, ringAt, terrainHeight, updateFlight } = gameFlight;
+const AI_RING_COUNT = 10;
+const CRUISE_SPEED = 440;
+const TARGETS = Array.from({ length: AI_RING_COUNT }, (_, index) => ringAt(index));
+
+function createAIPilot() {
+  const ship = createFlightState();
+  // Start ahead and to the right so the player can see the other ship launch.
+  const ahead = 170;
+  const right = 28;
+  ship.x += Math.sin(ship.heading) * ahead + Math.cos(ship.heading) * right;
+  ship.z += Math.cos(ship.heading) * ahead - Math.sin(ship.heading) * right;
+  ship.altitude += 12;
+  ship.clearance = ship.altitude - terrainHeight(ship.x, ship.z);
+  return { ship, nextRing: 0, complete: false };
+}
+
+function readAIPilot(pilot, ship) {
+  while (pilot.nextRing < AI_RING_COUNT && ship.clearedRings.has(pilot.nextRing)) {
+    pilot.nextRing += 1;
+  }
+  if (pilot.nextRing === AI_RING_COUNT) {
+    pilot.complete = ship.speed === 0;
+    return { throttle: -1, strafe: 0, yaw: 0, pitch: clamp(-ship.pitch * 6, -1, 1) };
+  }
+
+  const gate = TARGETS[pilot.nextRing];
+  const normalX = -gate.rightZ;
+  const normalZ = gate.rightX;
+  const dx = gate.x - ship.x;
+  const dz = gate.z - ship.z;
+  const approachDistance = dx * normalX + dz * normalZ;
+  // Look past the center on final approach so steering remains stable while
+  // crossing the plane, then switch targets only after a credited passage.
+  const lookThrough = clamp(270 - approachDistance, 0, 170);
+  const aimX = dx + normalX * lookThrough;
+  const aimZ = dz + normalZ * lookThrough;
+  const desiredHeading = Math.atan2(aimX, aimZ);
+  const headingError = Math.atan2(Math.sin(desiredHeading - ship.heading), Math.cos(desiredHeading - ship.heading));
+  const desiredPitch = clamp(Math.atan2(gate.y - ship.altitude, Math.max(100, Math.hypot(aimX, aimZ))), -0.43, 0.43);
+  const targetSpeed = CRUISE_SPEED * (1 - 0.7 * clamp(Math.abs(headingError), 0, 1));
+  return {
+    throttle: clamp((targetSpeed - ship.speed) / 125, -1, 1),
+    strafe: 0,
+    yaw: clamp(headingError * 5, -1, 1),
+    pitch: clamp((desiredPitch - ship.pitch) * 6, -1, 1),
+  };
+}
+
+function updateAIPilot(pilot, delta) {
+  if (pilot.complete || pilot.ship.crashState === 'wrecked') return;
+  updateFlight(pilot.ship, readAIPilot(pilot, pilot.ship), delta);
+}
+
+return {AI_RING_COUNT, createAIPilot, updateAIPilot};
+})();
+
 (() => {
 const { createFlightControls } = gameControls;
 const { createFlightState, updateFlight, MAX_SPEED } = gameFlight;
 const { createRenderer } = gameRenderer;
+const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
 const canvas = document.querySelector('#game');
 const shell = document.querySelector('.site-shell');
 const topbar = document.querySelector('.topbar');
@@ -2377,9 +2738,14 @@ const scoreValue = document.querySelector('#score-value');
 const streakValue = document.querySelector('#streak-value');
 const crashTitle = document.querySelector('#crash-title');
 const crashMessage = document.querySelector('#crash-message');
+const aiPanel = document.querySelector('#ai-panel');
+const aiProgress = document.querySelector('#ai-progress');
+const aiScore = document.querySelector('#ai-score');
+const aiHull = document.querySelector('#ai-hull');
 const controls = createFlightControls();
 const renderer = createRenderer(canvas);
 let flight = createFlightState();
+let pilot = null;
 let toastTimer;
 let previousTime;
 let lastReadout = 0;
@@ -2434,18 +2800,30 @@ function updateDamageDisplay(previousCrashState) {
   }
 }
 
+function updatePilot() {
+  aiPanel.hidden = !pilot;
+  if (!pilot) return;
+  const progress = `${pilot.nextRing}/${AI_RING_COUNT} rings`;
+  const status = pilot.complete ? `Course complete · ${progress}` : pilot.ship.crashState ? `Run ended · ${progress}` : progress;
+  if (aiProgress.textContent !== status) aiProgress.textContent = status;
+  aiScore.textContent = String(pilot.ship.score).padStart(6, '0');
+  aiHull.textContent = Math.ceil(pilot.ship.hull);
+}
+
 function frame(time) {
   const delta = previousTime === undefined ? 0 : (time - previousTime) / 1000;
   previousTime = time;
   const previousCrashState = flight.crashState;
   updateFlight(flight, controls.read(), delta);
+  if (pilot) updateAIPilot(pilot, delta);
   updateMenuVisibility(delta);
   updateDamageDisplay(previousCrashState);
   if (flight.repaired) showToast('Repair rune · +' + Number(flight.repaired.toFixed(1)) + '% hull');
   else if (flight.pointsAwarded) showToast('Ring cleared · +' + flight.pointsAwarded + ' points');
-  renderer.render(flight);
+  renderer.render(flight, pilot?.ship);
   if (time - lastReadout > 100) {
     updateReadouts();
+    updatePilot();
     lastReadout = time;
   }
   requestAnimationFrame(frame);
@@ -2475,16 +2853,35 @@ function showToast(message) {
 settingsToggle.addEventListener('click', () => toggleMenu(settingsMenu, settingsToggle));
 userToggle.addEventListener('click', () => toggleMenu(userMenu, userToggle));
 
-document.querySelector('#new-game').addEventListener('click', () => {
+function startTraining() {
   closeMenus();
   controls.reset();
   flight = createFlightState();
+  pilot = null;
+  previousTime = undefined;
   menuStoppedFor = MENU_REVEAL_DELAY;
   setMenuHidden(false);
   updateDamageDisplay(flight.crashState);
   updateReadouts();
+  updatePilot();
   canvas.focus({ preventScroll: true });
   showToast('Training started. Fly through the rings to score.');
+}
+
+function launchAI() {
+  closeMenus();
+  pilot = createAIPilot();
+  updatePilot();
+  canvas.focus({ preventScroll: true });
+  showToast('AI ship launched from the training start.');
+}
+
+document.querySelector('#new-game').addEventListener('click', startTraining);
+document.querySelector('#ai-start').addEventListener('click', launchAI);
+document.querySelector('#ai-dismiss').addEventListener('click', () => {
+  pilot = null;
+  updatePilot();
+  canvas.focus({ preventScroll: true });
 });
 
 document.querySelector('#theme-toggle').addEventListener('click', () => {
