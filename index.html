@@ -1350,7 +1350,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. Use WASD or arrow keys for speed and sideways movement; drag the right control to steer."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose; left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose."></canvas>
         <div class="flight-status"><span class="status-light"></span><span>FLIGHT SIMULATION</span><span class="status-divider">/</span><span>SYSTEMS ONLINE</span></div>
         <section class="score-hud" aria-label="Flight score">
           <span class="score-caption">FLIGHT SCORE</span>
@@ -1383,23 +1383,23 @@ input {
           <div class="console-edge"></div>
         </div>
         <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
-          <div class="control-caption"><span class="control-number">01</span> THRUST / STRAFE</div>
-          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Drag the left stick: up to accelerate, down to brake, left and right to strafe">
+          <div class="control-caption"><span class="control-number">01</span> W/S SPEED &middot; A/D MOVE</div>
+          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, D to move right, or drag the left stick" aria-describedby="movement-help" title="W/S: speed up and brake. A/D: move left and right. Drag this stick with mouse or touch for proportional control.">
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="control-hub" aria-hidden="true"><i></i></span>
             <span class="stick-thumb" aria-hidden="true"><span></span></span>
           </div>
-          <div class="control-footer"><span>DRAG / WASD</span><div class="throttle-track" aria-label="Speed indicator"><span id="throttle-fill"></span></div></div>
+          <div class="control-footer" id="movement-help"><span>WASD / DRAG</span><div class="throttle-track" aria-label="Speed indicator"><span id="throttle-fill"></span></div></div>
         </section>
         <section class="flight-control flight-control-right" aria-label="Ship nose control">
           <div class="control-caption"><span class="control-number">02</span> NOSE / ATTITUDE</div>
-          <div class="control-circle look-pad" id="look-pad" tabindex="0" role="group" aria-label="Drag to steer the ship nose, or use I J K L keys" aria-describedby="look-help">
+          <div class="control-circle look-pad" id="look-pad" tabindex="0" role="group" aria-label="Use arrow keys or I J K L to steer the ship nose, or drag the right stick" aria-describedby="look-help" title="Up/down arrows: nose up/down. Left/right arrows: turn left/right. I J K L and dragging this stick also work.">
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="look-marker look-marker-up" aria-hidden="true">N</span>
             <span class="look-marker look-marker-right" aria-hidden="true">+</span>
             <span class="stick-thumb" aria-hidden="true"><span></span></span>
           </div>
-          <div class="control-footer" id="look-help"><span>DRAG TO AIM</span><span class="alternate-keys">I J K L</span></div>
+          <div class="control-footer" id="look-help"><span>ARROWS / DRAG</span><span class="alternate-keys">I J K L</span></div>
         </section>
         <section class="hull-status" aria-label="Hull integrity">
           <div class="hull-heading"><span>HULL</span><strong><span id="hull-value">100</span>%</strong></div>
@@ -1417,12 +1417,12 @@ input {
   <script type="module">
 const gameFlight = (() => {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const MAX_SPEED = 950;
+const MAX_SPEED = 1200;
 const BASE_FOV = 74;
 const GATE_SPACING = 1100;
 const MAX_HULL = 100;
-// The ship reaches its 950 m/s cap and comes to a stop more quickly.
-const ACCELERATION = 375;
+const LOW_SPEED_ACCELERATION = 300;
+const TOP_SPEED_ACCELERATION = 110;
 const BRAKING = 600;
 const LATERAL_SPEED = 330;
 const SHIP_RADIUS = 12;
@@ -1436,17 +1436,69 @@ function trackX(z) {
   return Math.sin(z / 2200) * 780 + Math.sin(z / 5600) * 1250;
 }
 
-function landscape(x, z) {
+function roadElevation(x, z) {
   return 180
     + Math.sin(x / 1200 + z / 1800) * 105
     + Math.cos(z / 950 - x / 2100) * 58
     + Math.sin(x / 380 + z / 630) * 25;
 }
 
+function smoothStep(from, to, value) {
+  const t = clamp((value - from) / (to - from), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function cellValue(x, z) {
+  let hash = Math.imul(x, 374761393) ^ Math.imul(z, 668265263);
+  hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
+  return ((hash ^ (hash >>> 16)) >>> 0) / 4294967295;
+}
+
+function terrainNoise(x, z, scale) {
+  const scaledX = x / scale;
+  const scaledZ = z / scale;
+  const gridX = Math.floor(scaledX);
+  const gridZ = Math.floor(scaledZ);
+  const u = smoothStep(0, 1, scaledX - gridX);
+  const v = smoothStep(0, 1, scaledZ - gridZ);
+  const farLeft = cellValue(gridX, gridZ + 1);
+  const nearLeft = cellValue(gridX, gridZ);
+  const near = nearLeft + (cellValue(gridX + 1, gridZ) - nearLeft) * u;
+  const far = farLeft + (cellValue(gridX + 1, gridZ + 1) - farLeft) * u;
+  return near + (far - near) * v;
+}
+
+function craterRelief(x, z) {
+  // Each rim fits within its cell, so adjacent terrain joins smoothly.
+  const spacing = 6800;
+  const column = Math.floor(x / spacing);
+  const row = Math.floor(z / spacing);
+  const centreX = (column + 0.40 + 0.20 * cellValue(column, row)) * spacing;
+  const centreZ = (row + 0.40 + 0.20 * cellValue(row + 777, column)) * spacing;
+  const radius = 1000 + 400 * cellValue(column - 542, row + 11);
+  const radial = Math.hypot(x - centreX, z - centreZ) / radius;
+  if (radial >= 1.45) return 0;
+  const bowl = 1 - smoothStep(0.18, 0.91, radial);
+  const rim = smoothStep(0.58, 1.01, radial) * (1 - smoothStep(1.01, 1.45, radial));
+  return rim * 255 - bowl * 315;
+}
+
 function terrainHeight(x, z) {
-  const distance = Math.abs(x - trackX(z));
-  const roadBlend = 1 - clamp((distance - 105) / 160, 0, 1);
-  return landscape(x, z) * (1 - roadBlend) + landscape(trackX(z), z) * roadBlend;
+  const roadX = trackX(z);
+  const distance = Math.abs(x - roadX);
+  const road = distance < 1080 ? roadElevation(roadX, z) : 0;
+  if (distance <= 132) return road;
+
+  const regional = terrainNoise(x + 2100, z - 4800, 5400);
+  const ridgeHeight = smoothStep(0.23, 0.72, regional) * 640;
+  const ridgeAngle = x / 780 + z / 1250 + 1.35 * Math.sin(z / 2100 - x / 3700);
+  const ridge = 1 - Math.abs(Math.sin(ridgeAngle));
+  const ridgeShape = ridge * ridge;
+  const hills = (terrainNoise(x, z, 1600) - 0.45) * 255;
+  const roughness = (terrainNoise(x, z, 435) - 0.5) * (35 + 85 * regional);
+  const surface = 100 + (regional - 0.40) * 430 + ridgeShape * ridgeHeight + hills + roughness + craterRelief(x, z);
+  const shoulder = smoothStep(132, 1080, distance);
+  return road + (surface - road) * shoulder;
 }
 
 function trackObject(station, offset, height) {
@@ -1600,12 +1652,16 @@ function updateFlight(state, input, delta) {
     return;
   }
   const previous = { x: state.x, y: state.altitude, z: state.z };
-  const speedChange = input.throttle * (input.throttle < 0 ? BRAKING : ACCELERATION);
   const previousSpeed = state.speed;
-  state.speed = clamp(state.speed + speedChange * dt, 0, MAX_SPEED);
+  const speedRatio = previousSpeed / MAX_SPEED;
+  // Taper available thrust as the ship nears its speed cap.
+  const availableAcceleration = LOW_SPEED_ACCELERATION
+    + (TOP_SPEED_ACCELERATION - LOW_SPEED_ACCELERATION) * speedRatio;
+  const accelerationRate = input.throttle < 0 ? BRAKING : availableAcceleration;
+  state.speed = clamp(previousSpeed + input.throttle * accelerationRate * dt, 0, MAX_SPEED);
   // Actual acceleration avoids a zoom pulse when holding a key at either limit.
   const acceleration = dt > 0 ? (state.speed - previousSpeed) / dt : 0;
-  const accelerationKick = clamp(acceleration / ACCELERATION, 0, 1) * 4;
+  const accelerationKick = clamp(acceleration / LOW_SPEED_ACCELERATION, 0, 1) * 4;
   const brakingKick = clamp(-acceleration / BRAKING, 0, 1) * 7;
   const targetFov = BASE_FOV + state.speed / MAX_SPEED * 18 + accelerationKick - brakingKick;
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
@@ -1636,13 +1692,27 @@ return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MAX_HULL, trackX, terrainHeigh
 
 const gameControls = (() => {
 const KEY_ACTIONS = {
-  KeyW: "forward", ArrowUp: "forward",
-  KeyS: "backward", ArrowDown: "backward",
-  KeyA: "left", ArrowLeft: "left",
-  KeyD: "right", ArrowRight: "right",
+  KeyW: "forward", KeyS: "backward",
+  KeyA: "left", KeyD: "right",
+  ArrowUp: "nose-up", ArrowDown: "nose-down",
+  ArrowLeft: "nose-left", ArrowRight: "nose-right",
   KeyI: "nose-up", KeyK: "nose-down",
   KeyJ: "nose-left", KeyL: "nose-right",
 };
+
+// Physical positions work on every keyboard layout; logical letters also work
+// when a browser or virtual keyboard does not supply a matching physical code.
+const LOGICAL_KEY_ACTIONS = {
+  w: "forward", s: "backward",
+  a: "left", d: "right",
+  arrowup: "nose-up", arrowdown: "nose-down",
+  arrowleft: "nose-left", arrowright: "nose-right",
+  i: "nose-up", k: "nose-down",
+  j: "nose-left", l: "nose-right",
+};
+const keyIdentity = (event) => event.code && event.code !== "Unidentified"
+  ? event.code
+  : `key:${event.key?.toLowerCase()}`;
 
 const clamp = (value) => Math.max(-1, Math.min(1, value));
 const isTyping = (element) => element?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
@@ -1653,7 +1723,7 @@ function createFlightControls() {
   const movementThumb = movementPad.querySelector(".stick-thumb");
   const lookPad = document.querySelector("#look-pad");
   const thumb = lookPad.querySelector(".stick-thumb");
-  const keys = new Set();
+  const keys = new Map();
   const heldPointers = new Map();
   const buttonKeys = new Map();
   let movementPointer = null;
@@ -1665,7 +1735,7 @@ function createFlightControls() {
 
   function actions() {
     return new Set([
-      ...[...keys].map((code) => KEY_ACTIONS[code]),
+      ...keys.values(),
       ...[...heldPointers.values()].map(({ action }) => action),
       ...buttonKeys.values(),
     ]);
@@ -1689,9 +1759,10 @@ function createFlightControls() {
     }
     const input = read();
     const movementTravel = movementPad.clientWidth * 0.29;
-    movementThumb.style.setProperty("--stick-x", `${movementX * movementTravel}px`);
-    movementThumb.style.setProperty("--stick-y", `${movementY * movementTravel}px`);
-    movementPad.classList.toggle("is-active", movementPointer !== null || movementX !== 0 || movementY !== 0);
+    const movementMagnitude = Math.max(1, Math.hypot(input.strafe, input.throttle));
+    movementThumb.style.setProperty("--stick-x", `${input.strafe / movementMagnitude * movementTravel}px`);
+    movementThumb.style.setProperty("--stick-y", `${-input.throttle / movementMagnitude * movementTravel}px`);
+    movementPad.classList.toggle("is-active", movementPointer !== null || input.strafe !== 0 || input.throttle !== 0);
     const magnitude = Math.max(1, Math.hypot(input.yaw, input.pitch));
     const travel = lookPad.clientWidth * 0.29;
     thumb.style.setProperty("--stick-x", `${input.yaw / magnitude * travel}px`);
@@ -1832,13 +1903,14 @@ function createFlightControls() {
   lookPad.addEventListener("contextmenu", (event) => event.preventDefault());
 
   document.addEventListener("keydown", (event) => {
-    if (!KEY_ACTIONS[event.code] || isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+    const action = KEY_ACTIONS[event.code] || LOGICAL_KEY_ACTIONS[event.key?.toLowerCase()];
+    if (!action || isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
-    keys.add(event.code);
+    keys.set(keyIdentity(event), action);
     renderInputs();
   });
   document.addEventListener("keyup", (event) => {
-    const wasHeld = keys.delete(event.code) || buttonKeys.has(event.code);
+    const wasHeld = keys.delete(keyIdentity(event)) || buttonKeys.has(event.code);
     buttonKeys.delete(event.code);
     if (wasHeld) {
       event.preventDefault();
@@ -2002,10 +2074,22 @@ function createRenderer(canvas) {
         const b = mesh[row][column + 1];
         const c = mesh[row + 1][column + 1];
         const d = mesh[row + 1][column];
-        const slope = clamp((c.y - a.y) / (Math.hypot(c.x - a.x, c.z - a.z) || 1), -0.4, 0.4);
-        const variation = Math.sin((a.x + c.x) / 130) * Math.cos((a.z + c.z) / 160) * 5;
-        const light = slope * 90 + variation;
-        polygon([a.screen, b.screen, c.screen, d.screen], color([108 + light, 70 + light * 0.7, 71 + light * 0.65], fog));
+        // Light the terrain from a fixed world direction, even as the ship turns.
+        const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+        const vx = d.x - a.x, vy = d.y - a.y, vz = d.z - a.z;
+        const nx = uz * vy - uy * vz;
+        const ny = ux * vz - uz * vx;
+        const nz = uy * vx - ux * vy;
+        const sunlight = (nx * -0.56 + ny * 0.65 + nz * -0.51) / (Math.hypot(nx, ny, nz) || 1);
+        const elevation = (a.y + b.y + c.y + d.y) / 4;
+        const highland = clamp((elevation - 100) / 720, 0, 1);
+        const stratum = Math.sin(elevation / 42 + (a.x + c.x) / 1900) * 4;
+        const light = (sunlight - 0.65) * 54 + stratum;
+        polygon([a.screen, b.screen, c.screen, d.screen], color([
+          94 + highland * 55 + light,
+          64 + highland * 32 + light * 0.8,
+          71 + highland * 13 + light * 0.65,
+        ], fog));
       }
     }
 
