@@ -4725,7 +4725,9 @@ function trajectoryPose(history, time, transforms = TRANSFORMS) {
           : after.ship[key] - before.ship[key];
         pose[key] = before.ship[key] + difference * amount;
       }
-      pose.crashState = (amount === 1 ? after.ship : before.ship).crashState;
+      const state = (amount === 1 ? after : before).ship;
+      pose.crashState = state.crashState;
+      pose.motionBlocked = state.motionBlocked;
       return pose;
     }
     before = after;
@@ -5047,8 +5049,12 @@ function createMultiplayer({ readInput, readPose, onSnapshot, onDisconnect, requ
         changing ||= Math.abs(difference) > tolerance;
         player.ship[key] = Math.abs(difference) > tolerance ? from + difference * blend : to;
       }
-      for (const key in player.target) if (!transforms.includes(key)) player.ship[key] = player.target[key];
-      if (player.sourceTimed) player.ship.crashState = desired.crashState;
+      if (player.sourceTimed) {
+        player.ship.crashState = desired.crashState;
+        player.ship.motionBlocked = Boolean(desired.motionBlocked);
+      } else {
+        for (const key in player.target) if (!transforms.includes(key)) player.ship[key] = player.target[key];
+      }
     }
     const own = players.get(session?.playerId);
     return { own: session.spawn || own?.ship, others: [...players.values()].filter(player => player !== own), changing };
