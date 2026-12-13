@@ -1,0 +1,19 @@
+# Flat public release: upload this file beside index.html and helios-server.mjs.
+# work/build-public-release.mjs bundles the authoritative Node sources.
+services:
+  - type: web
+    name: helios-multiplayer
+    runtime: node
+    plan: free
+    buildCommand: node --check helios-server.mjs
+    startCommand: node helios-server.mjs
+    healthCheckPath: /api/multiplayer/status
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: "0.0.0.0"
+      - key: MULTIPLAYER_WEB_ORIGIN
+        value: "https://squarerootofx.github.io"
