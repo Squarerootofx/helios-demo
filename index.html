@@ -3177,6 +3177,19 @@ function wakeStrength(ship, leader) {
     * smoothStep(80, 170, leader.speed);
 }
 
+function findSlipstreamLeader(ship, pilots) {
+  let leader = null;
+  let strength = 0;
+  for (const { ship: candidate } of pilots) {
+    const wake = wakeStrength(ship, candidate);
+    if (wake > strength) {
+      strength = wake;
+      leader = candidate;
+    }
+  }
+  return leader;
+}
+
 function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
@@ -3271,7 +3284,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, ringAt, multiplayerRingWindow, runeAt, isCourseObjectInBounds, createFlightState, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, ringAt, multiplayerRingWindow, runeAt, isCourseObjectInBounds, createFlightState, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -4713,11 +4726,12 @@ const PUBLIC_STATUS_TIMEOUT_MS = 12000;
 const MULTIPLAYER_API_ORIGIN = "https://helios-multiplayer.onrender.com";
 const NEUTRAL = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const TRANSFORMS = ['x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'cameraFov'];
+const RELAY_TRANSFORMS = TRANSFORMS.slice(0, -1);
 const RING_LISTS = ['clearedRings', 'collectedRunes', 'touchingRings'];
 const MAX_VISUAL_AHEAD_MS = 150;
 const VISUAL_BUFFER_SIZE = 32;
 
-function trajectoryPose(history, time) {
+function trajectoryPose(history, time, transforms = TRANSFORMS) {
   const latest = history[history.length - 1];
   let before = history[0];
   for (let index = 1; index < history.length; index += 1) {
@@ -4725,7 +4739,7 @@ function trajectoryPose(history, time) {
     if (time <= after.time) {
       const amount = Math.max(0, Math.min(1, (time - before.time) / Math.max(1, after.time - before.time)));
       const pose = {};
-      for (const key of TRANSFORMS) {
+      for (const key of transforms) {
         const difference = key === 'heading'
           ? Math.atan2(Math.sin(after.ship[key] - before.ship[key]), Math.cos(after.ship[key] - before.ship[key]))
           : after.ship[key] - before.ship[key];
@@ -4738,8 +4752,8 @@ function trajectoryPose(history, time) {
   const pose = { ...latest.ship };
   const blocked = !Number.isFinite(pose.speed) || pose.tubeContact || pose.boundaryContact || pose.damageFlash > 0 || pose.crashState;
   const ahead = blocked ? 0 : Math.max(0, Math.min(MAX_VISUAL_AHEAD_MS, time - latest.time)) / 1000;
-  // Only the visual pose advances: scores, hull and collision state remain
-  // entirely authoritative. Never predict through a known impact or wall.
+  if (ahead === 0) return pose;
+  // Extrapolate only the visible position. Stop at known impacts and crashes.
   const forward = pose.speed * Math.cos(pose.pitch);
   pose.x += (Math.sin(pose.heading) * forward + Math.cos(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
   pose.z += (Math.cos(pose.heading) * forward - Math.sin(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
@@ -4747,7 +4761,7 @@ function trajectoryPose(history, time) {
   return pose;
 }
 
-function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, onSnapshot, onDisconnect, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -4836,13 +4850,17 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
       match.phase === 'countdown' ? Math.ceil(Math.max(0, match.remainingMs) / 1000) : null,
       match.pilots.map(({ id, name, status }) => [id, name, status]),
     ]) : '';
-    let changed = players.size !== snapshot.players.length || matchKey !== nextMatchKey;
+    const peerCount = snapshot.players.length - Number(session.poseRelay);
+    let changed = players.size !== peerCount || matchKey !== nextMatchKey;
     matchKey = nextMatchKey;
     let needsFrame = changed;
     for (const { id, name, ship } of snapshot.players) {
+      if (session.poseRelay && id === session.playerId) continue;
       // Version 2 omits unchanged histories only after we acknowledge them.
       const previous = players.get(id)?.target;
-      for (const key of RING_LISTS) ship[key] = ship[key] === undefined ? previous?.[key] || new Set() : new Set(ship[key]);
+      if (!session.poseRelay) {
+        for (const key of RING_LISTS) ship[key] = ship[key] === undefined ? previous?.[key] || new Set() : new Set(ship[key]);
+      }
       let player = players.get(id);
       const previousFrame = player?.history.at(-1);
       const elapsed = previousFrame ? Math.max(0.05, (sampleTime - previousFrame.time) / 1000) : 0;
@@ -4858,16 +4876,21 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
       } else {
         const old = player.target;
         needsFrame ||= ['score', 'hull', 'speed', 'damageFlash', 'boundaryContact', 'tubeContact', ...TRANSFORMS].some(key => old[key] !== ship[key]);
-        changed ||= old.crashState !== ship.crashState || RING_LISTS.some(key =>
+        changed ||= old.crashState !== ship.crashState || (!session.poseRelay && RING_LISTS.some(key =>
           old[key] !== ship[key] && (old[key].size !== ship[key].size || [...ship[key]].some(value => !old[key].has(value))),
-        );
+        ));
         player.target = ship;
         player.history.push({ time: Math.max(sampleTime, previousFrame.time + 1), ship });
         if (player.history.length > VISUAL_BUFFER_SIZE) player.history.shift();
       }
     }
     const live = new Set(snapshot.players.map(player => player.id));
-    for (const id of players.keys()) if (!live.has(id)) players.delete(id);
+    for (const id of players.keys()) {
+      if (!live.has(id)) {
+        players.delete(id);
+        changed = true;
+      }
+    }
     onSnapshot?.(snapshot, changed, needsFrame || changed);
   }
 
@@ -4895,8 +4918,17 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
     current.pending += 1;
     const sequence = ++current.sequence;
     try {
-      const input = document.hidden ? NEUTRAL : readInput();
-      const body = { token: current.token, input };
+      const body = { token: current.token };
+      if (current.poseRelay) {
+        const { x, z, altitude, heading, pitch, bank, speed, lateralSpeed, crashState } = readPose();
+        Object.assign(body, { pose: {
+          x, z, altitude, heading, pitch, bank, crashState,
+          speed: document.hidden ? 0 : speed,
+          lateralSpeed: document.hidden ? 0 : lateralSpeed,
+        } });
+      } else {
+        body.input = document.hidden ? NEUTRAL : readInput();
+      }
       if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
       const response = call('sync', body, { signal: current.controller.signal });
       // Fill a bounded pipeline instead of waiting an entire round trip before
@@ -4928,13 +4960,23 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
     opening = true;
     try {
       const began = performance.now();
-      const { token, playerId, ...snapshot } = await call(action, body);
+      let entry;
+      try {
+        entry = await call(action, readPose ? { ...body, poseRelay: true } : body);
+      } catch (error) {
+        if (!readPose || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
+        // The previous deployment rejects the capability field before creating a room or pilot.
+        entry = await call(action, body);
+      }
+      const { token, playerId, ...snapshot } = entry;
+      const poseRelay = Boolean(readPose && snapshot.poseRelay === true);
       const now = performance.now();
       session = {
         token, playerId, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
         pending: 0, sequence: 0, controller: new AbortController(),
         transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
         lastRevision: snapshot.revision || 0,
+        poseRelay, spawn: poseRelay ? snapshot.players.find(player => player.id === playerId).ship : undefined,
         rtt: 0, gap: 50, lastSampleTime: null, ownDelay: 0, remoteDelay: 75,
       };
       accept(snapshot, began);
@@ -4953,20 +4995,23 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
   }
 
   function sample(delta) {
-    const blend = 1 - Math.exp(-35 * Math.min(delta, 0.1));
+    const dt = Number.isFinite(delta) ? Math.max(0, Math.min(delta, 0.1)) : 0;
+    const blend = 1 - Math.exp(-35 * dt);
     let changing = false;
     if (!session) return { own: undefined, others: [], changing: false };
     const now = performance.now();
     const targetDelay = Math.min(550, session.rtt / 2 + session.gap + 25);
     // A distant server needs more buffering, rather than a longer unsafe
     // extrapolation. Adjust the time line gently as network jitter changes.
-    const maximumAdjustment = Math.max(0, delta) * 500;
+    const maximumAdjustment = dt * 500;
     const shift = (value, target) => value + Math.max(-maximumAdjustment, Math.min(maximumAdjustment, target - value));
-    session.ownDelay = shift(session.ownDelay, Math.max(0, targetDelay - MAX_VISUAL_AHEAD_MS));
+    if (!session.poseRelay) session.ownDelay = shift(session.ownDelay, Math.max(0, targetDelay - MAX_VISUAL_AHEAD_MS));
     session.remoteDelay = shift(session.remoteDelay, Math.max(75, targetDelay));
+    const transforms = session.poseRelay ? RELAY_TRANSFORMS : TRANSFORMS;
     for (const player of players.values()) {
-      const desired = trajectoryPose(player.history, now - (player.id === session.playerId ? session.ownDelay : session.remoteDelay));
-      for (const key of TRANSFORMS) {
+      const delay = player.id === session.playerId ? session.ownDelay : session.remoteDelay;
+      const desired = trajectoryPose(player.history, now - delay, transforms);
+      for (const key of transforms) {
         const from = player.ship[key];
         const to = desired[key];
         const difference = key === 'heading'
@@ -4976,14 +5021,15 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
         changing ||= Math.abs(difference) > tolerance;
         player.ship[key] = Math.abs(difference) > tolerance ? from + difference * blend : to;
       }
-      for (const key in player.target) if (!TRANSFORMS.includes(key)) player.ship[key] = player.target[key];
+      for (const key in player.target) if (!transforms.includes(key)) player.ship[key] = player.target[key];
     }
     const own = players.get(session?.playerId);
-    return { own: own?.ship, others: [...players.values()].filter(player => player !== own), changing };
+    return { own: session.spawn || own?.ship, others: [...players.values()].filter(player => player !== own), changing };
   }
 
   return {
     get active() { return Boolean(session); },
+    get poseRelay() { return Boolean(session?.poseRelay); },
     get apiOrigin() { return origin; },
     get playerId() { return session?.playerId || null; },
     status,
@@ -5003,7 +5049,7 @@ return {MULTIPLAYER_API_ORIGIN, createMultiplayer};
 
 (() => {
 const { createFlightControls } = gameControls;
-const { BASE_FOV, clamp, createFlightState, updateFlight, MAX_SPEED } = gameFlight;
+const { BASE_FOV, clamp, createFlightState, findSlipstreamLeader, updateFlight, MAX_SPEED } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
@@ -5071,12 +5117,16 @@ const renderer = createRenderer(canvas, graphics.level);
 const FLIGHT_STEP = 1 / 60;
 const DRAW_DEADLINE_TOLERANCE_MS = 2;
 const TRAINING_DURATION = 180000;
+const ROOM_RESPAWN_SECONDS = 3;
+const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 let drawnQuality = graphics.level;
 shell.dataset.graphics = String(drawnQuality);
 let flight = createFlightState();
 let pilot = null;
 let remotePilots = [];
 let roomMoving = false;
+let roomSpawn = null;
+let roomWreckedFor = 0;
 let roomAvailable = false;
 let roomServerReadyUntil = 0;
 let roomBusy = false;
@@ -5179,10 +5229,14 @@ function updateTrainingClock() {
 }
 
 const controls = createFlightControls(scheduleFrame);
+function readRoomInput() {
+  return roomDialog.open || (roomMatch && roomMatch.phase !== 'racing')
+    ? NEUTRAL_FLIGHT_INPUT : controls.read();
+}
+
 const room = createMultiplayer({
-  readInput: () => roomDialog.open || (roomMatch && roomMatch.phase !== 'racing')
-    ? { throttle: 0, strafe: 0, yaw: 0, pitch: 0 }
-    : controls.read(),
+  readInput: readRoomInput,
+  readPose: () => flight,
   onSnapshot(snapshot, changed, needsFrame) {
     if (roomHudCode.textContent !== snapshot.code) roomHudCode.textContent = snapshot.code;
     const count = `${snapshot.players.length} / 6`;
@@ -5336,18 +5390,41 @@ function aiIsFlying() {
 }
 
 function sceneIsMoving() {
-  if (room.active) return roomMoving;
-  if (flight.crashState === 'wrecked') return aiIsFlying();
+  if (room.active && !room.poseRelay) return roomMoving;
+  if (flight.crashState === 'wrecked') return roomMoving || (room.poseRelay && !roomMatch) || aiIsFlying();
   return flight.crashState === 'falling' || Math.abs(flight.speed) > 0.001
     || Math.abs(flight.lateralSpeed) > 0.001 || Math.abs(flight.bank) > 0.001
     || Math.abs(flight.cameraFov - BASE_FOV) > 0.01
-    || aiIsFlying();
+    || roomMoving || aiIsFlying();
 }
 
-function simulate(input) {
+function resetRoomFlight(spawn, previous = null) {
+  flight = { ...createFlightState(true), ...spawn };
+  flight.clearedRings = previous?.clearedRings || new Set(spawn.clearedRings);
+  flight.collectedRunes = previous?.collectedRunes || new Set(spawn.collectedRunes);
+  flight.touchingRings = new Set(spawn.touchingRings);
+  flight.score = previous?.score ?? flight.score;
+  roomWreckedFor = 0;
+  updateDamageDisplay(previous?.crashState);
+}
+
+function simulate(input, relay = false) {
   const previousCrashState = flight.crashState;
-  updateFlight(flight, input, FLIGHT_STEP, pilot?.ship);
-  if (aiIsFlying()) updateAIPilot(pilot, FLIGHT_STEP);
+  if (relay && roomMatch?.phase === 'waiting') return;
+  if (relay && roomMatch?.phase === 'countdown') return;
+  if (relay && flight.crashState === 'wrecked') {
+    if (!roomMatch && (roomWreckedFor += FLIGHT_STEP) >= ROOM_RESPAWN_SECONDS) {
+      resetRoomFlight(roomSpawn, flight);
+      controls.reset();
+    } else {
+      flight.damageFlash = Math.max(0, flight.damageFlash - FLIGHT_STEP);
+      updateDamageDisplay(previousCrashState);
+    }
+    return;
+  }
+  const leader = relay ? findSlipstreamLeader(flight, remotePilots) : pilot?.ship;
+  updateFlight(flight, input, FLIGHT_STEP, leader, relay);
+  if (!relay && aiIsFlying()) updateAIPilot(pilot, FLIGHT_STEP);
   updateDamageDisplay(previousCrashState);
   if (flight.repaired) showToast('Repair rune · +' + Number(flight.repaired.toFixed(1)) + '% hull');
   else if (flight.pointsAwarded) showToast('Ring cleared · +' + flight.pointsAwarded + ' points');
@@ -5356,12 +5433,18 @@ function simulate(input) {
 function updateRoomFlight(delta) {
   const previousCrashState = flight.crashState;
   const { own, others, changing } = room.sample(delta);
-  if (!own) return;
-  flight = own;
   remotePilots = others;
   roomMoving = changing;
   sceneDirty ||= changing;
-  updateDamageDisplay(previousCrashState);
+  if (room.poseRelay) {
+    if (roomSpawn === null && own) {
+      roomSpawn = own;
+      resetRoomFlight(own);
+    }
+  } else if (own) {
+    flight = own;
+    updateDamageDisplay(previousCrashState);
+  }
 }
 
 function drawFrame(time, moving) {
@@ -5394,16 +5477,15 @@ function frame(time) {
   }
   const delta = previousTime === undefined ? 0 : (time - previousTime) / 1000;
   previousTime = time;
-  const input = controls.read();
+  const input = room.active ? readRoomInput() : controls.read();
   const activeInput = !flight.crashState && Object.values(input).some(value => value !== 0);
   const wasMoving = sceneIsMoving();
-  if (room.active) {
-    updateRoomFlight(delta);
-  } else {
+  if (room.active) updateRoomFlight(delta);
+  if (!room.active || room.poseRelay) {
     flightTime += Math.min(delta, 0.1);
-    // Keep solo physics independent of the graphics frame rate.
+    // Local flight controls are independent of drawing and network updates.
     while (flightTime + 1e-9 >= FLIGHT_STEP) {
-      simulate(input);
+      simulate(input, room.poseRelay);
       flightTime = Math.max(0, flightTime - FLIGHT_STEP);
       if (wasMoving || activeInput) sceneDirty = true;
     }
@@ -5567,6 +5649,7 @@ function exitRoom(message) {
   showRoomMatch(null);
   remotePilots = [];
   roomMoving = false;
+  roomSpawn = null;
   controls.reset();
   flight = createFlightState();
   clearTraining();

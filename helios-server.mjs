@@ -495,6 +495,19 @@ function wakeStrength(ship, leader) {
     * smoothStep(80, 170, leader.speed);
 }
 
+function findSlipstreamLeader(ship, pilots) {
+  let leader = null;
+  let strength = 0;
+  for (const { ship: candidate } of pilots) {
+    const wake = wakeStrength(ship, candidate);
+    if (wake > strength) {
+      strength = wake;
+      leader = candidate;
+    }
+  }
+  return leader;
+}
+
 function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
@@ -609,6 +622,12 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const WRITE_ACTIONS = new Set(['create', 'join', 'quick-start', 'quick-join', 'sync', 'leave']);
 const INPUT_AXES = ['throttle', 'strafe', 'yaw', 'pitch'];
 const NEUTRAL_INPUT = Object.freeze({ throttle: 0, strafe: 0, yaw: 0, pitch: 0 });
+const POSE_LIMITS = {
+  x: [-20000, 20000], z: [-100000, 100000], altitude: [-600, 4200],
+  heading: [0, 2 * Math.PI], pitch: [-0.45, 0.45], bank: [-0.34, 0.34],
+  speed: [0, 4000], lateralSpeed: [-330, 330],
+};
+const POSE_FIELDS = [...Object.keys(POSE_LIMITS), 'crashState'];
 const SHIP_FIELDS = [
   'x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'speed', 'lateralSpeed',
   'cameraFov', 'clearance', 'trackOffset', 'hull', 'damageFlash', 'impactX',
@@ -712,6 +731,27 @@ function playerInput(value) {
   return input;
 }
 
+function playerPose(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid flight pose.');
+  checkKeys(value, POSE_FIELDS);
+  const pose = {};
+  for (const [field, [min, max]] of Object.entries(POSE_LIMITS)) {
+    if (!Number.isFinite(value[field]) || value[field] < min || value[field] > max) {
+      throw new RequestError(400, `Flight pose ${field} is outside its range.`);
+    }
+    pose[field] = value[field];
+  }
+  if (![null, '', 'falling', 'wrecked'].includes(value.crashState)) throw new RequestError(400, 'Invalid crash state.');
+  pose.crashState = value.crashState ?? '';
+  return pose;
+}
+
+function entryPoseRelay(body, fields) {
+  const enabled = body.poseRelay === true;
+  checkKeys(body, enabled ? [...fields, 'poseRelay'] : fields);
+  return enabled;
+}
+
 function parseOrigin(value, name, protocols = ['http:', 'https:']) {
   if (!value) return null;
   let parsed;
@@ -757,7 +797,11 @@ function publicShip(ship, omitHistory = false) {
   return result;
 }
 
-function snapshot(room, revision, omitHistory = false) {
+function publicPose(ship) {
+  return Object.fromEntries(POSE_FIELDS.map(field => [field, ship[field]]));
+}
+
+function snapshot(room, revision, players) {
   return {
     code: room.code,
     transportVersion: 2, revision,
@@ -766,7 +810,7 @@ function snapshot(room, revision, omitHistory = false) {
       remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - performance.now())) : 0,
       pilots: [...room.quick.pilots.values()].map(({ id, name, status }) => ({ id, name, status })),
     } : null,
-    players: [...room.players.values()].map(player => ({ id: player.id, name: player.name, ship: publicShip(player.ship, omitHistory) })),
+    players,
   };
 }
 
@@ -884,9 +928,18 @@ function createMultiplayerService({
     return room;
   }
 
-  function roomSnapshot(room, viewer, ack = 0, allowCompact = false) {
+  function roomSnapshot(room, viewer, ack = 0, allowCompact = false, entering = false) {
     advanceQuick(room, performance.now());
     const revision = ++snapshotRevision;
+    if (viewer.poseRelay) {
+      const players = [...room.players.values()].map(player => {
+        const summary = { id: player.id, name: player.name };
+        if (player !== viewer) summary.ship = publicPose(player.ship);
+        else if (entering) summary.ship = publicShip(player.ship);
+        return summary;
+      });
+      return snapshot(room, revision, players);
+    }
     // These histories only grow and survive respawns. Size or membership
     // changes require a new full snapshot, acknowledged before omission.
     const signature = [...room.players.values()].map(player =>
@@ -896,7 +949,9 @@ function createMultiplayerService({
       viewer.historySignature = signature;
       viewer.historyRevision = revision;
     }
-    return snapshot(room, revision, allowCompact && ack >= viewer.historyRevision);
+    const omitHistory = allowCompact && ack >= viewer.historyRevision;
+    const players = [...room.players.values()].map(player => ({ id: player.id, name: player.name, ship: publicShip(player.ship, omitHistory) }));
+    return snapshot(room, revision, players);
   }
 
   function removePlayer(session, now = performance.now()) {
@@ -946,8 +1001,10 @@ function createMultiplayerService({
         advanceQuick(room, now);
         if (room.quick && room.quick.phase !== 'racing') continue;
         const activePlayers = [...room.players.values()].filter(player => !room.quick || room.quick.pilots.get(player.id)?.status === 'active');
+        if (activePlayers.every(player => player.poseRelay)) continue;
         const ships = activePlayers.map(player => ({ id: player.id, state: { ...player.ship } }));
         for (const player of activePlayers) {
+          if (player.poseRelay) continue;
           if (player.ship.crashState === 'wrecked') {
             if (room.quick) {
               room.quick.pilots.get(player.id).status = 'eliminated';
@@ -983,12 +1040,12 @@ function createMultiplayerService({
   const timer = setInterval(tick, 1000 / 60);
   timer.unref();
 
-  function newPlayer(room, name, now) {
+  function newPlayer(room, name, now, poseRelay) {
     const usedSlots = new Set([...(room.quick?.pilots.values() || room.players.values())].map(player => player.slot));
     let slot = 0;
     while (usedSlots.has(slot)) slot += 1;
     const player = {
-      id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot,
+      id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay,
       ship: spawnShip(slot), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
       lastSequence: 0, historySignature: '', historyRevision: 0,
@@ -1008,6 +1065,14 @@ function createMultiplayerService({
       if (match.pilots.size >= ROOM_CAPACITY) retireQuickInvitation(room);
     }
     return player;
+  }
+
+  function sendRoomEntry(response, room, player) {
+    sendJson(response, 200, {
+      token: player.token, playerId: player.id,
+      ...(player.poseRelay && { poseRelay: true }),
+      ...roomSnapshot(room, player, 0, false, true),
+    });
   }
 
   function sessionFor(token, now) {
@@ -1048,7 +1113,7 @@ function createMultiplayerService({
       return true;
     }
     if (action === 'status' && request.method === 'GET') {
-      sendJson(response, 200, { available: true, flightBounds: true, quickMultiplayer: true, flightTube: true });
+      sendJson(response, 200, { available: true, flightBounds: true, quickMultiplayer: true, flightTube: true, poseRelay: true });
       return true;
     }
     if (action === 'quick') {
@@ -1085,20 +1150,18 @@ function createMultiplayerService({
       const now = performance.now();
       expire(now);
       if (action === 'create') {
-        checkKeys(body, ['name']);
+        const poseRelay = entryPoseRelay(body, ['name']);
         const name = playerName(body.name);
         const room = newRoom(now);
-        const player = newPlayer(room, name, now);
-        sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
+        sendRoomEntry(response, room, newPlayer(room, name, now, poseRelay));
       } else if (action === 'join') {
-        checkKeys(body, ['code', 'name']);
+        const poseRelay = entryPoseRelay(body, ['code', 'name']);
         const name = playerName(body.name);
         const room = joinableRoom(body.code);
-        const player = newPlayer(room, name, now);
-        sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
+        sendRoomEntry(response, room, newPlayer(room, name, now, poseRelay));
       } else if (action === 'quick-start') {
         const expectsRoom = Object.hasOwn(body, 'code');
-        checkKeys(body, expectsRoom ? ['name', 'code'] : ['name']);
+        const poseRelay = entryPoseRelay(body, expectsRoom ? ['name', 'code'] : ['name']);
         const name = playerName(body.name);
         if (expectsRoom && (typeof body.code !== 'string' || !/^[A-Z2-9]{6}$/.test(body.code.trim().toUpperCase()))) {
           throw new RequestError(400, 'Enter a six-character room code.');
@@ -1111,27 +1174,37 @@ function createMultiplayerService({
           throw new RequestError(409, 'A quick game is already starting. Accept its invitation to join.');
         }
         room ||= newRoom(now, true);
-        const player = newPlayer(room, name, now);
-        sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
+        sendRoomEntry(response, room, newPlayer(room, name, now, poseRelay));
       } else if (action === 'quick-join') {
-        checkKeys(body, ['name', 'code']);
+        const poseRelay = entryPoseRelay(body, ['name', 'code']);
         const name = playerName(body.name);
         const room = joinableRoom(body.code, true);
-        const player = newPlayer(room, name, now);
-        sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
+        sendRoomEntry(response, room, newPlayer(room, name, now, poseRelay));
       } else if (action === 'sync') {
-        const sequenced = Object.hasOwn(body, 'sequence');
-        checkKeys(body, sequenced ? ['token', 'input', 'sequence', 'ack'] : ['token', 'input']);
+        const relay = Object.hasOwn(body, 'pose');
+        const sequenced = relay || Object.hasOwn(body, 'sequence');
+        const content = relay ? 'pose' : 'input';
+        checkKeys(body, sequenced ? ['token', content, 'sequence', 'ack'] : ['token', content]);
         if (sequenced && (!Number.isSafeInteger(body.sequence) || body.sequence < 1
           || !Number.isSafeInteger(body.ack) || body.ack < 0)) {
           throw new RequestError(400, 'Invalid update sequence.');
         }
-        const input = playerInput(body.input);
+        const update = relay ? playerPose(body.pose) : playerInput(body.input);
         const { room, player } = sessionFor(body.token, now);
+        if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
         advanceQuick(room, now);
         if (!sequenced || body.sequence > player.lastSequence) {
-          player.input = !room.quick || (room.quick.phase === 'racing' && room.quick.pilots.get(player.id)?.status === 'active') ? input : NEUTRAL_INPUT;
-          player.lastInput = now;
+          const pilot = room.quick?.pilots.get(player.id);
+          const canFly = !room.quick || (room.quick.phase === 'racing' && pilot?.status === 'active');
+          if (relay) {
+            if (canFly) {
+              Object.assign(player.ship, update);
+              if (pilot && update.crashState === 'wrecked') pilot.status = 'eliminated';
+            }
+          } else {
+            player.input = canFly ? update : NEUTRAL_INPUT;
+            player.lastInput = now;
+          }
           if (sequenced) player.lastSequence = body.sequence;
         }
         player.lastSeen = now;
