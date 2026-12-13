@@ -934,7 +934,13 @@ function createMultiplayerService({
     if (viewer.poseRelay) {
       const players = [...room.players.values()].map(player => {
         const summary = { id: player.id, name: player.name };
-        if (player !== viewer) summary.ship = publicPose(player.ship);
+        if (player !== viewer) {
+          summary.ship = publicPose(player.ship);
+          if (player.poseSample) summary.sample = player.poseSample;
+          if (player.poseBlocked || player.ship.boundaryContact || player.ship.tubeContact || player.ship.groundContact || player.ship.damageFlash > 0) {
+            summary.ship.motionBlocked = true;
+          }
+        }
         else if (entering) summary.ship = publicShip(player.ship);
         return summary;
       });
@@ -1025,6 +1031,7 @@ function createMultiplayerService({
           const input = now - player.lastInput <= INPUT_TIMEOUT ? player.input : NEUTRAL_INPUT;
           const ownPrevious = ships.find(ship => ship.id === player.id);
           updateFlight(player.ship, input, STEP, slipstreamLeader(ownPrevious, ships), true);
+          player.poseSample = { sequence: ++player.poseSequence, time: now };
           if (room.quick && player.ship.crashState === 'wrecked') {
             room.quick.pilots.get(player.id).status = 'eliminated';
             player.input = NEUTRAL_INPUT;
@@ -1048,7 +1055,8 @@ function createMultiplayerService({
       id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay,
       ship: spawnShip(slot), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
-      lastSequence: 0, historySignature: '', historyRevision: 0,
+      lastSequence: 0, poseSequence: 0, poseSample: null, poseBlocked: false,
+      historySignature: '', historyRevision: 0,
     };
     room.players.set(player.id, player);
     sessions.set(player.token, { room, player });
@@ -1070,7 +1078,7 @@ function createMultiplayerService({
   function sendRoomEntry(response, room, player) {
     sendJson(response, 200, {
       token: player.token, playerId: player.id,
-      ...(player.poseRelay && { poseRelay: true }),
+      ...(player.poseRelay && { poseRelay: true, poseTimeline: true }),
       ...roomSnapshot(room, player, 0, false, true),
     });
   }
@@ -1113,7 +1121,7 @@ function createMultiplayerService({
       return true;
     }
     if (action === 'status' && request.method === 'GET') {
-      sendJson(response, 200, { available: true, flightBounds: true, quickMultiplayer: true, flightTube: true, poseRelay: true });
+      sendJson(response, 200, { available: true, flightBounds: true, quickMultiplayer: true, flightTube: true, poseRelay: true, poseTimeline: true });
       return true;
     }
     if (action === 'quick') {
@@ -1184,10 +1192,15 @@ function createMultiplayerService({
         const relay = Object.hasOwn(body, 'pose');
         const sequenced = relay || Object.hasOwn(body, 'sequence');
         const content = relay ? 'pose' : 'input';
-        checkKeys(body, sequenced ? ['token', content, 'sequence', 'ack'] : ['token', content]);
+        const timed = relay && Object.hasOwn(body, 'sampleTime');
+        const keys = sequenced ? ['token', content, 'sequence', 'ack'] : ['token', content];
+        checkKeys(body, timed ? [...keys, 'sampleTime', 'motionBlocked'] : keys);
         if (sequenced && (!Number.isSafeInteger(body.sequence) || body.sequence < 1
           || !Number.isSafeInteger(body.ack) || body.ack < 0)) {
           throw new RequestError(400, 'Invalid update sequence.');
+        }
+        if (timed && (!Number.isFinite(body.sampleTime) || body.sampleTime < 0 || typeof body.motionBlocked !== 'boolean')) {
+          throw new RequestError(400, 'Invalid pose sample.');
         }
         const update = relay ? playerPose(body.pose) : playerInput(body.input);
         const { room, player } = sessionFor(body.token, now);
@@ -1199,6 +1212,8 @@ function createMultiplayerService({
           if (relay) {
             if (canFly) {
               Object.assign(player.ship, update);
+              player.poseBlocked = timed && body.motionBlocked;
+              player.poseSample = { sequence: body.sequence, time: timed ? body.sampleTime : now };
               if (pilot && update.crashState === 'wrecked') pilot.status = 'eliminated';
             }
           } else {

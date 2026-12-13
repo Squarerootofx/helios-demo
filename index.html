@@ -421,30 +421,6 @@ input {
   text-underline-offset: 2px;
 }
 
-.multiplayer-hud {
-  position: absolute;
-  bottom: max(calc(25% + 24px), 188px);
-  left: 50%;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  width: min(350px, calc(100% - 32px));
-  padding: 9px 10px 9px 14px;
-  border: 1px solid #579c9180;
-  border-radius: 10px;
-  background: linear-gradient(120deg, #112c32ed, #0e1d29ed);
-  box-shadow: 0 8px 28px #020a104d;
-  color: #d5f9ea;
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  transform: translateX(-50%);
-}
-
-.multiplayer-hud[hidden] {
-  display: none;
-}
-
 .multiplayer-invite {
   position: absolute;
   top: calc(var(--menu-height) + 12px);
@@ -531,16 +507,8 @@ input {
   transform: translate(-50%, -50%);
 }
 
-.multiplayer-countdown > span {
-  color: #91c9b6;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.15em;
-}
-
 #multiplayer-countdown-text {
   display: block;
-  margin-top: 7px;
   font-size: clamp(22px, 5vw, 38px);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -627,6 +595,7 @@ input {
 
 .multiplayer-invite[hidden],
 .multiplayer-countdown[hidden],
+.site-shell.is-moving .multiplayer-countdown[data-phase="go"],
 .multiplayer-roster[hidden] {
   display: none;
 }
@@ -642,22 +611,28 @@ input {
   cursor: progress;
 }
 
-.multiplayer-room,
-.multiplayer-pilots {
-  display: grid;
-  gap: 5px;
+.multiplayer-room-details {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
-.multiplayer-hud-caption {
-  color: #96cbbc;
-  font-size: 8px;
+.multiplayer-room-details > div {
+  display: grid;
+  gap: 4px;
+}
+
+.multiplayer-room-caption {
+  color: var(--muted);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
 }
 
 #multiplayer-room-code,
 #multiplayer-count {
-  color: #e0fff1;
+  color: var(--text);
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
   font-size: 14px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -666,6 +641,7 @@ input {
 
 .multiplayer-leave {
   min-height: 38px;
+  width: 100%;
   padding: 8px 10px;
   font-size: 11px;
 }
@@ -717,12 +693,6 @@ input {
 @media (max-width: 480px) {
   .multiplayer-dialog {
     padding: 18px;
-  }
-
-  .multiplayer-hud {
-    bottom: max(calc(23% + 20px), 176px);
-    gap: 10px;
-    padding: 8px 9px 8px 12px;
   }
 
   .multiplayer-invite,
@@ -891,6 +861,10 @@ input {
 .dropdown[hidden],
 .toast[hidden] {
   display: none;
+}
+
+.dropdown.multiplayer-menu {
+  width: min(200px, calc(100vw - 28px));
 }
 
 .dropdown-title {
@@ -2476,10 +2450,19 @@ input {
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m10 2 6 15-6-3-6 3 6-15Z"/><path d="M10 7v7"/></svg>
             <span>Race AI</span>
           </button>
-          <button class="menu-button multiplayer-toggle" id="multiplayer-toggle" type="button" aria-haspopup="dialog" aria-controls="multiplayer-dialog">
-            <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="7" cy="6" r="2.6"/><path d="M2.5 16v-1.5a4.5 4.5 0 0 1 9 0V16M13 3.8a2.6 2.6 0 0 1 0 5.1M14.5 11a4 4 0 0 1 3 3.9V16"/></svg>
-            <span>Multiplayer</span>
-          </button>
+          <div class="menu-group">
+            <button class="menu-button multiplayer-toggle" id="multiplayer-toggle" type="button" aria-haspopup="dialog" aria-controls="multiplayer-dialog">
+              <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="7" cy="6" r="2.6"/><path d="M2.5 16v-1.5a4.5 4.5 0 0 1 9 0V16M13 3.8a2.6 2.6 0 0 1 0 5.1M14.5 11a4 4 0 0 1 3 3.9V16"/></svg>
+              <span>Multiplayer</span>
+            </button>
+            <section class="dropdown multiplayer-menu" id="multiplayer-menu" aria-label="Multiplayer room" hidden>
+              <div class="multiplayer-room-details">
+                <div><span class="multiplayer-room-caption">Room</span><strong id="multiplayer-room-code">------</strong></div>
+                <div><span class="multiplayer-room-caption">Pilots</span><strong id="multiplayer-count">1</strong></div>
+              </div>
+              <button class="multiplayer-leave" id="multiplayer-leave" type="button">Leave room</button>
+            </section>
+          </div>
 
           <div class="menu-group">
             <button class="menu-button" id="settings-toggle" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings-menu">
@@ -2558,7 +2541,6 @@ input {
           <button class="multiplayer-invite-dismiss" id="multiplayer-invite-dismiss" type="button" aria-label="Dismiss quick play invitation" title="Dismiss invitation">&times;</button>
         </section>
         <div class="multiplayer-countdown" id="multiplayer-countdown" role="status" aria-live="polite" aria-atomic="true" hidden>
-          <span>QUICK PLAY</span>
           <strong id="multiplayer-countdown-text">Waiting for another pilot</strong>
         </div>
         <div class="flight-status"><span class="status-light"></span><span>FLIGHT SIMULATION</span><span class="status-divider">/</span><span>SYSTEMS ONLINE</span></div>
@@ -2578,11 +2560,6 @@ input {
             <div class="ai-metrics"><span>PTS <strong id="ai-score">000000</strong></span><span>HULL <strong><span id="ai-hull">100</span>%</strong></span></div>
           </div>
           <button class="ai-dismiss" id="ai-dismiss" type="button">Dismiss AI</button>
-        </section>
-        <section class="multiplayer-hud" id="multiplayer-hud" aria-label="Multiplayer room" hidden>
-          <div class="multiplayer-room"><span class="multiplayer-hud-caption">ROOM</span><strong id="multiplayer-room-code">------</strong></div>
-          <div class="multiplayer-pilots"><span class="multiplayer-hud-caption">PILOTS</span><strong id="multiplayer-count">1</strong></div>
-          <button class="multiplayer-leave" id="multiplayer-leave" type="button">Leave room</button>
         </section>
         <section class="flight-readout" aria-label="Flight telemetry">
           <p class="readout-kicker">SURFACE FLIGHT</p>
@@ -4726,10 +4703,13 @@ const PUBLIC_STATUS_TIMEOUT_MS = 12000;
 const MULTIPLAYER_API_ORIGIN = "https://helios-multiplayer.onrender.com";
 const NEUTRAL = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const TRANSFORMS = ['x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'cameraFov'];
-const RELAY_TRANSFORMS = TRANSFORMS.slice(0, -1);
+const RELAY_TRANSFORMS = [...TRANSFORMS.slice(0, -1), 'speed', 'lateralSpeed'];
 const RING_LISTS = ['clearedRings', 'collectedRunes', 'touchingRings'];
 const MAX_VISUAL_AHEAD_MS = 150;
 const VISUAL_BUFFER_SIZE = 32;
+const PEER_BUFFER_MS = 125;
+const MAX_PEER_JITTER_MS = 350;
+const MAX_PEER_CLOCK_ADJUST_MS_PER_SECOND = 50;
 
 function trajectoryPose(history, time, transforms = TRANSFORMS) {
   const latest = history[history.length - 1];
@@ -4745,12 +4725,14 @@ function trajectoryPose(history, time, transforms = TRANSFORMS) {
           : after.ship[key] - before.ship[key];
         pose[key] = before.ship[key] + difference * amount;
       }
+      pose.crashState = (amount === 1 ? after.ship : before.ship).crashState;
       return pose;
     }
     before = after;
   }
   const pose = { ...latest.ship };
-  const blocked = !Number.isFinite(pose.speed) || pose.tubeContact || pose.boundaryContact || pose.damageFlash > 0 || pose.crashState;
+  const blocked = !Number.isFinite(pose.speed) || pose.motionBlocked || pose.tubeContact
+    || pose.boundaryContact || pose.damageFlash > 0 || pose.crashState;
   const ahead = blocked ? 0 : Math.max(0, Math.min(MAX_VISUAL_AHEAD_MS, time - latest.time)) / 1000;
   if (ahead === 0) return pose;
   // Extrapolate only the visible position. Stop at known impacts and crashes.
@@ -4759,6 +4741,15 @@ function trajectoryPose(history, time, transforms = TRANSFORMS) {
   pose.z += (Math.cos(pose.heading) * forward - Math.sin(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
   pose.altitude += Math.sin(pose.pitch) * pose.speed * ahead;
   return pose;
+}
+
+function recordPeerTiming(player, time, receivedAt, interval) {
+  const arrivalOffset = receivedAt - time;
+  // The lowest recent source-to-local offset includes transit time and the
+  // clock-origin difference. Later arrivals increase the buffer, not that baseline.
+  player.arrivalOffset = Math.min(arrivalOffset, player.arrivalOffset + interval * 0.01);
+  player.jitter = Math.max(player.jitter * 0.96, arrivalOffset - player.arrivalOffset);
+  player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
 function createMultiplayer({ readInput, readPose, onSnapshot, onDisconnect, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
@@ -4854,33 +4845,56 @@ function createMultiplayer({ readInput, readPose, onSnapshot, onDisconnect, requ
     let changed = players.size !== peerCount || matchKey !== nextMatchKey;
     matchKey = nextMatchKey;
     let needsFrame = changed;
-    for (const { id, name, ship } of snapshot.players) {
+    for (const { id, name, ship, sample } of snapshot.players) {
       if (session.poseRelay && id === session.playerId) continue;
+      let player = players.get(id);
+      const sourceTimed = session.poseRelay && Number.isSafeInteger(sample?.sequence) && Number.isFinite(sample.time);
+      const poseTime = sourceTimed ? sample.time : sampleTime;
+      const previousFrame = player?.history.at(-1);
+      // A newer room revision can repeat the same pilot update. Only the
+      // publisher's sequence and time can add another point to its trajectory.
+      if (session.poseTimeline && player && !sourceTimed) continue;
+      if (sourceTimed && player?.sourceTimed && (sample.sequence <= player.sequence || poseTime <= previousFrame.time)) continue;
       // Version 2 omits unchanged histories only after we acknowledge them.
-      const previous = players.get(id)?.target;
+      const previous = player?.target;
       if (!session.poseRelay) {
         for (const key of RING_LISTS) ship[key] = ship[key] === undefined ? previous?.[key] || new Set() : new Set(ship[key]);
       }
-      let player = players.get(id);
-      const previousFrame = player?.history.at(-1);
-      const elapsed = previousFrame ? Math.max(0.05, (sampleTime - previousFrame.time) / 1000) : 0;
+      const elapsed = previousFrame ? Math.max(0.05, (poseTime - previousFrame.time) / 1000) : 0;
       const travelAllowance = Math.max(900, Math.max(ship.speed, previous?.speed || 0) * elapsed * 1.5 + 120);
-      const resetPose = player && ((ship.tubeContact && !previous.tubeContact) || (ship.boundaryContact && !previous.boundaryContact)
+      const jumped = player && Math.hypot(previous.x - ship.x, previous.z - ship.z, previous.altitude - ship.altitude) > travelAllowance;
+      const restarted = previous?.crashState === 'wrecked' && !ship.crashState;
+      const resetPose = player && (sourceTimed ? !player.sourceTimed || jumped || restarted
+        : (ship.tubeContact && !previous.tubeContact) || (ship.boundaryContact && !previous.boundaryContact)
         || ship.damageFlash > (previous?.damageFlash || 0) + 0.01
-        || ship.hull < previous.hull || ship.crashState !== previous.crashState
-        || Math.hypot(previous.x - ship.x, previous.z - ship.z, previous.altitude - ship.altitude) > travelAllowance);
+        || ship.hull < previous.hull || ship.crashState !== previous.crashState || jumped);
       if (!player || resetPose) {
-        player = { id, name, ship: { ...ship }, target: ship, history: [{ time: sampleTime, ship }] };
+        const arrivalOffset = receivedAt - poseTime;
+        // A seed is drawn before the first time-stamped update arrives. Keep
+        // that displayed pose while blending into the publisher's time line.
+        const displayed = player && sourceTimed && !player.sourceTimed && !jumped && !restarted
+          ? player.ship : { ...ship };
+        player = {
+          id, name, ship: displayed, target: ship, history: [{ time: poseTime, ship }],
+          sourceTimed, sequence: sample?.sequence, arrivalOffset, jitter: 0, motionTime: -Infinity,
+          playbackOffset: arrivalOffset + PEER_BUFFER_MS, targetOffset: arrivalOffset + PEER_BUFFER_MS,
+        };
         players.set(id, player);
         changed = true;
       } else {
-        const old = player.target;
-        needsFrame ||= ['score', 'hull', 'speed', 'damageFlash', 'boundaryContact', 'tubeContact', ...TRANSFORMS].some(key => old[key] !== ship[key]);
-        changed ||= old.crashState !== ship.crashState || (!session.poseRelay && RING_LISTS.some(key =>
-          old[key] !== ship[key] && (old[key].size !== ship[key].size || [...ship[key]].some(value => !old[key].has(value))),
+        const transforms = session.poseRelay ? RELAY_TRANSFORMS : TRANSFORMS;
+        const poseChanged = transforms.some(key => previous[key] !== ship[key]) || previous.crashState !== ship.crashState;
+        needsFrame ||= poseChanged || ['score', 'hull', 'speed', 'damageFlash', 'boundaryContact', 'tubeContact', 'motionBlocked'].some(key => previous[key] !== ship[key]);
+        changed ||= previous.crashState !== ship.crashState || (!session.poseRelay && RING_LISTS.some(key =>
+          previous[key] !== ship[key] && (previous[key].size !== ship[key].size || [...ship[key]].some(value => !previous[key].has(value))),
         ));
         player.target = ship;
-        player.history.push({ time: Math.max(sampleTime, previousFrame.time + 1), ship });
+        if (sourceTimed) {
+          recordPeerTiming(player, poseTime, receivedAt, poseTime - previousFrame.time);
+          player.sequence = sample.sequence;
+          if (poseChanged) player.motionTime = poseTime;
+        }
+        player.history.push({ time: sourceTimed ? poseTime : Math.max(poseTime, previousFrame.time + 1), ship });
         if (player.history.length > VISUAL_BUFFER_SIZE) player.history.shift();
       }
     }
@@ -4920,12 +4934,17 @@ function createMultiplayer({ readInput, readPose, onSnapshot, onDisconnect, requ
     try {
       const body = { token: current.token };
       if (current.poseRelay) {
-        const { x, z, altitude, heading, pitch, bank, speed, lateralSpeed, crashState } = readPose();
-        Object.assign(body, { pose: {
+        const ship = readPose();
+        const { x, z, altitude, heading, pitch, bank, speed, lateralSpeed, crashState } = ship;
+        body.pose = {
           x, z, altitude, heading, pitch, bank, crashState,
           speed: document.hidden ? 0 : speed,
           lateralSpeed: document.hidden ? 0 : lateralSpeed,
-        } });
+        };
+        if (current.poseTimeline) {
+          body.sampleTime = began;
+          body.motionBlocked = Boolean(document.hidden || ship.groundContact || ship.tubeContact || ship.boundaryContact || ship.damageFlash > 0);
+        }
       } else {
         body.input = document.hidden ? NEUTRAL : readInput();
       }
@@ -4976,7 +4995,8 @@ function createMultiplayer({ readInput, readPose, onSnapshot, onDisconnect, requ
         pending: 0, sequence: 0, controller: new AbortController(),
         transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
         lastRevision: snapshot.revision || 0,
-        poseRelay, spawn: poseRelay ? snapshot.players.find(player => player.id === playerId).ship : undefined,
+        poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
+        spawn: poseRelay ? snapshot.players.find(player => player.id === playerId).ship : undefined,
         rtt: 0, gap: 50, lastSampleTime: null, ownDelay: 0, remoteDelay: 75,
       };
       accept(snapshot, began);
@@ -5010,7 +5030,13 @@ function createMultiplayer({ readInput, readPose, onSnapshot, onDisconnect, requ
     const transforms = session.poseRelay ? RELAY_TRANSFORMS : TRANSFORMS;
     for (const player of players.values()) {
       const delay = player.id === session.playerId ? session.ownDelay : session.remoteDelay;
-      const desired = trajectoryPose(player.history, now - delay, transforms);
+      if (player.sourceTimed) {
+        const maxClockAdjustment = dt * MAX_PEER_CLOCK_ADJUST_MS_PER_SECOND;
+        player.playbackOffset += Math.max(-maxClockAdjustment, Math.min(maxClockAdjustment, player.targetOffset - player.playbackOffset));
+      }
+      const displayTime = now - (player.sourceTimed ? player.playbackOffset : delay);
+      const desired = trajectoryPose(player.history, displayTime, transforms);
+      if (player.sourceTimed && player.motionTime > displayTime) changing = true;
       for (const key of transforms) {
         const from = player.ship[key];
         const to = desired[key];
@@ -5022,6 +5048,7 @@ function createMultiplayer({ readInput, readPose, onSnapshot, onDisconnect, requ
         player.ship[key] = Math.abs(difference) > tolerance ? from + difference * blend : to;
       }
       for (const key in player.target) if (!transforms.includes(key)) player.ship[key] = player.target[key];
+      if (player.sourceTimed) player.ship.crashState = desired.crashState;
     }
     const own = players.get(session?.playerId);
     return { own: session.spawn || own?.ship, others: [...players.values()].filter(player => player !== own), changing };
@@ -5101,8 +5128,9 @@ const roomRetry = document.querySelector('#multiplayer-retry');
 const roomHelp = document.querySelector('#multiplayer-help');
 const roomHelpText = document.querySelector('#multiplayer-help-text');
 const roomLocalHelp = document.querySelector('#multiplayer-local-help');
-const roomHud = document.querySelector('#multiplayer-hud');
-const roomHudCode = document.querySelector('#multiplayer-room-code');
+const roomToggle = document.querySelector('#multiplayer-toggle');
+const roomMenu = document.querySelector('#multiplayer-menu');
+const roomMenuCode = document.querySelector('#multiplayer-room-code');
 const roomCount = document.querySelector('#multiplayer-count');
 const roomInvite = document.querySelector('#multiplayer-invite');
 const roomInviteText = document.querySelector('#multiplayer-invite-text');
@@ -5115,6 +5143,7 @@ const roomRosterList = document.querySelector('#multiplayer-roster-list');
 const graphics = createAdaptiveGraphics(1);
 const renderer = createRenderer(canvas, graphics.level);
 const FLIGHT_STEP = 1 / 60;
+const CAMERA_FIELDS = ['x', 'altitude', 'z', 'heading', 'pitch', 'bank', 'cameraFov'];
 const DRAW_DEADLINE_TOLERANCE_MS = 2;
 const TRAINING_DURATION = 180000;
 const ROOM_RESPAWN_SECONDS = 3;
@@ -5122,6 +5151,10 @@ const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 let drawnQuality = graphics.level;
 shell.dataset.graphics = String(drawnQuality);
 let flight = createFlightState();
+const cameraBeforeStep = {};
+const renderCamera = {};
+let cameraFlight = null;
+let cameraChanges = false;
 let pilot = null;
 let remotePilots = [];
 let roomMoving = false;
@@ -5173,6 +5206,8 @@ function redraw() {
 function resetClock() {
   previousTime = undefined;
   flightTime = 0;
+  cameraFlight = null;
+  cameraChanges = false;
   nextDrawTime = undefined;
   previousDrawTime = undefined;
   graphics.reset();
@@ -5238,7 +5273,7 @@ const room = createMultiplayer({
   readInput: readRoomInput,
   readPose: () => flight,
   onSnapshot(snapshot, changed, needsFrame) {
-    if (roomHudCode.textContent !== snapshot.code) roomHudCode.textContent = snapshot.code;
+    if (roomMenuCode.textContent !== snapshot.code) roomMenuCode.textContent = snapshot.code;
     const count = `${snapshot.players.length} / 6`;
     if (roomCount.textContent !== count) roomCount.textContent = count;
     showRoomMatch(snapshot.match || null);
@@ -5297,7 +5332,7 @@ function showRoomMatch(match) {
   roomMatch = match;
   if (previousPhase !== phase) {
     countdownDeadline = phase === 'countdown' ? performance.now() + match.remainingMs : 0;
-    goUntil = previousPhase === 'countdown' && phase === 'racing' ? performance.now() + 1100 : 0;
+    goUntil = previousPhase === 'countdown' && phase === 'racing' ? performance.now() + 650 : 0;
     updateRoomCountdown();
   }
 
@@ -5447,6 +5482,19 @@ function updateRoomFlight(delta) {
   }
 }
 
+function cameraForFrame(moving) {
+  if (!moving || !room.poseRelay || !cameraChanges || cameraFlight !== flight) return flight;
+  const alpha = clamp(flightTime / FLIGHT_STEP, 0, 1);
+  Object.assign(renderCamera, flight);
+  for (const field of CAMERA_FIELDS) {
+    const previous = cameraBeforeStep[field];
+    const delta = flight[field] - previous;
+    const distance = field === 'heading' ? Math.atan2(Math.sin(delta), Math.cos(delta)) : delta;
+    renderCamera[field] = previous + distance * alpha;
+  }
+  return renderCamera;
+}
+
 function drawFrame(time, moving) {
   // Absorb small compositor timing shifts so a nominal 60 Hz display does not miss a whole frame.
   if (!sceneDirty || (nextDrawTime !== undefined && time < nextDrawTime - DRAW_DEADLINE_TOLERANCE_MS)) return;
@@ -5457,7 +5505,7 @@ function drawFrame(time, moving) {
     shell.dataset.graphics = String(drawnQuality);
     graphicsDetail.textContent = `Auto · ${QUALITY_NAMES[drawnQuality]}`;
   }
-  renderer.render(flight, pilot?.ship, remotePilots, room.active);
+  renderer.render(cameraForFrame(moving), pilot?.ship, remotePilots, room.active);
   updateCockpitOpacity();
   const renderTime = performance.now() - drawStart;
   const deadline = nextDrawTime ?? time;
@@ -5477,21 +5525,31 @@ function frame(time) {
   }
   const delta = previousTime === undefined ? 0 : (time - previousTime) / 1000;
   previousTime = time;
+  const relay = room.poseRelay;
   const input = room.active ? readRoomInput() : controls.read();
   const activeInput = !flight.crashState && Object.values(input).some(value => value !== 0);
   const wasMoving = sceneIsMoving();
   if (room.active) updateRoomFlight(delta);
-  if (!room.active || room.poseRelay) {
+  if (!room.active || relay) {
     flightTime += Math.min(delta, 0.1);
     // Local flight controls are independent of drawing and network updates.
     while (flightTime + 1e-9 >= FLIGHT_STEP) {
-      simulate(input, room.poseRelay);
+      if (relay) {
+        cameraFlight = flight;
+        for (const field of CAMERA_FIELDS) cameraBeforeStep[field] = flight[field];
+      }
+      simulate(input, relay);
+      if (relay) {
+        // Interpolate the view only. A respawn replaces the ship and its camera together.
+        cameraChanges = cameraFlight === flight && CAMERA_FIELDS.some(field => cameraBeforeStep[field] !== flight[field]);
+      }
       flightTime = Math.max(0, flightTime - FLIGHT_STEP);
       if (wasMoving || activeInput) sceneDirty = true;
     }
   }
   updateMenuVisibility(delta);
   const moving = sceneIsMoving();
+  sceneDirty ||= relay && cameraChanges;
   if (!moving && !activeInput && previousDrawTime !== undefined) {
     previousDrawTime = undefined;
     graphics.reset();
@@ -5511,8 +5569,10 @@ function frame(time) {
 function closeMenus() {
   settingsMenu.hidden = true;
   userMenu.hidden = true;
+  roomMenu.hidden = true;
   settingsToggle.setAttribute('aria-expanded', 'false');
   userToggle.setAttribute('aria-expanded', 'false');
+  if (room.active) roomToggle.setAttribute('aria-expanded', 'false');
   accountMenu.clearPassword();
 }
 
@@ -5642,10 +5702,22 @@ function updatePlayerName() {
   }
 }
 
+function updateRoomMenuButton() {
+  roomMenu.hidden = true;
+  roomToggle.setAttribute('aria-controls', room.active ? 'multiplayer-menu' : 'multiplayer-dialog');
+  if (room.active) {
+    roomToggle.removeAttribute('aria-haspopup');
+    roomToggle.setAttribute('aria-expanded', 'false');
+  } else {
+    roomToggle.setAttribute('aria-haspopup', 'dialog');
+    roomToggle.removeAttribute('aria-expanded');
+  }
+}
+
 function exitRoom(message) {
-  if (roomMatch) dismissedInvitationCode = roomHudCode.textContent;
+  if (roomMatch) dismissedInvitationCode = roomMenuCode.textContent;
   room.leave();
-  roomHud.hidden = true;
+  updateRoomMenuButton();
   showRoomMatch(null);
   remotePilots = [];
   roomMoving = false;
@@ -5811,7 +5883,7 @@ async function checkRoomConnection() {
   }
   if (room.active) {
     roomAvailable = false;
-    setRoomMessage('You are already in a room. Close this window and use Leave room before joining another.', 'joined');
+    setRoomMessage('You are already in a room. Use Leave room in the Multiplayer menu before joining another.', 'joined');
     setRoomControls();
     return;
   }
@@ -5918,7 +5990,7 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
     updateRoomFlight(0);
     updateReadouts();
     updatePilot();
-    roomHud.hidden = false;
+    updateRoomMenuButton();
     setQuickInvitation(null);
     invitationController?.abort();
     window.clearTimeout(invitationTimer);
@@ -5950,7 +6022,10 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
   }
 }
 
-document.querySelector('#multiplayer-toggle').addEventListener('click', () => void openRoomDialog(true));
+roomToggle.addEventListener('click', () => {
+  if (room.active) toggleMenu(roomMenu, roomToggle);
+  else void openRoomDialog(true);
+});
 roomCode.addEventListener('input', () => { autoJoinWaiting = false; });
 roomQuick.addEventListener('click', () => {
   const invitation = quickInvitation;
