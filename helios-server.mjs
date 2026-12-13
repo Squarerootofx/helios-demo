@@ -570,19 +570,22 @@ function spawnShip(slot) {
   return ship;
 }
 
-function publicShip(ship) {
+function publicShip(ship, omitHistory = false) {
   const result = {};
   for (const key of SHIP_FIELDS) result[key] = ship[key];
-  result.clearedRings = [...ship.clearedRings];
-  result.collectedRunes = [...ship.collectedRunes];
+  if (!omitHistory) {
+    result.clearedRings = [...ship.clearedRings];
+    result.collectedRunes = [...ship.collectedRunes];
+  }
   result.touchingRings = [...ship.touchingRings];
   return result;
 }
 
-function snapshot(room) {
+function snapshot(room, revision, omitHistory = false) {
   return {
     code: room.code,
-    players: [...room.players.values()].map(player => ({ id: player.id, name: player.name, ship: publicShip(player.ship) })),
+    transportVersion: 2, revision,
+    players: [...room.players.values()].map(player => ({ id: player.id, name: player.name, ship: publicShip(player.ship, omitHistory) })),
   };
 }
 
@@ -624,6 +627,21 @@ function createMultiplayerService({
   let pendingRequests = 0;
   let previousTime = performance.now();
   let accumulated = 0;
+  let snapshotRevision = 0;
+
+  function roomSnapshot(room, viewer, ack = 0, allowCompact = false) {
+    const revision = ++snapshotRevision;
+    // These histories only grow and survive respawns. Size or membership
+    // changes require a new full snapshot, acknowledged before omission.
+    const signature = [...room.players.values()].map(player =>
+      `${player.id}:${player.ship.clearedRings.size}:${player.ship.collectedRunes.size}`,
+    ).join('|');
+    if (signature !== viewer.historySignature) {
+      viewer.historySignature = signature;
+      viewer.historyRevision = revision;
+    }
+    return snapshot(room, revision, allowCompact && ack >= viewer.historyRevision);
+  }
 
   function removePlayer(session) {
     sessions.delete(session.player.token);
@@ -688,6 +706,7 @@ function createMultiplayerService({
       id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot,
       ship: spawnShip(slot), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
+      lastSequence: 0, historySignature: '', historyRevision: 0,
     };
     room.players.set(player.id, player);
     sessions.set(player.token, { room, player });
@@ -767,7 +786,7 @@ function createMultiplayerService({
         const room = { code, createdAt: now, players: new Map() };
         rooms.set(code, room);
         const player = newPlayer(room, name, now);
-        sendJson(response, 200, { token: player.token, playerId: player.id, ...snapshot(room) });
+        sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
       } else if (action === 'join') {
         checkKeys(body, ['code', 'name']);
         const name = playerName(body.name);
@@ -776,15 +795,23 @@ function createMultiplayerService({
         if (!room) throw new RequestError(404, 'Room not found or expired.');
         if (room.players.size >= ROOM_CAPACITY) throw new RequestError(409, 'This room is full (six pilots).');
         const player = newPlayer(room, name, now);
-        sendJson(response, 200, { token: player.token, playerId: player.id, ...snapshot(room) });
+        sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
       } else if (action === 'sync') {
-        checkKeys(body, ['token', 'input']);
+        const sequenced = Object.hasOwn(body, 'sequence');
+        checkKeys(body, sequenced ? ['token', 'input', 'sequence', 'ack'] : ['token', 'input']);
+        if (sequenced && (!Number.isSafeInteger(body.sequence) || body.sequence < 1
+          || !Number.isSafeInteger(body.ack) || body.ack < 0)) {
+          throw new RequestError(400, 'Invalid update sequence.');
+        }
         const input = playerInput(body.input);
         const { room, player } = sessionFor(body.token, now);
-        player.input = input;
-        player.lastInput = now;
+        if (!sequenced || body.sequence > player.lastSequence) {
+          player.input = input;
+          player.lastInput = now;
+          if (sequenced) player.lastSequence = body.sequence;
+        }
         player.lastSeen = now;
-        sendJson(response, 200, snapshot(room));
+        sendJson(response, 200, roomSnapshot(room, player, body.ack, sequenced));
       } else {
         checkKeys(body, ['token']);
         const session = sessionFor(body.token, now);

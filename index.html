@@ -1171,6 +1171,11 @@ input {
   filter: drop-shadow(0 0 10px #050b12a8);
 }
 
+.site-shell[data-graphics="0"] .frame-side,
+.site-shell[data-graphics="1"] .frame-side {
+  filter: none;
+}
+
 .frame-side-left {
   left: 0;
   clip-path: polygon(0 0, 100% 0, 70% 85%, 100% 100%, 0 100%);
@@ -2253,7 +2258,7 @@ input {
                 <span class="row-action">Open</span>
               </button>
               <div class="graphics-status">
-                <div class="graphics-heading"><strong>Graphics</strong><span id="graphics-detail">Auto · Medium</span></div>
+                <div class="graphics-heading"><strong>Graphics</strong><span id="graphics-detail">Auto · Low</span></div>
                 <p>Detail adapts for smooth flight.</p>
               </div>
             </section>
@@ -3173,13 +3178,26 @@ function makeTerrainChunk(chunkX, chunkZ, step) {
       });
     }
   }
-  return { x: originX + CHUNK_SIZE / 2, z: originZ + CHUNK_SIZE / 2, low, high, cells };
+  return {
+    x: originX + CHUNK_SIZE / 2, z: originZ + CHUNK_SIZE / 2, low, high, cells,
+    radius: Math.hypot(CHUNK_SIZE / Math.SQRT2, (high - low) / 2),
+  };
 }
 
-function createRenderer(canvas) {
+function createRenderer(canvas, initialLevel = 2) {
   const context = canvas.getContext('2d', { alpha: false });
   const terrainChunks = new Map();
-  let qualityLevel = 2;
+  const roadVertices = new Map();
+  const roadGeometry = new Map();
+  const runeCache = new Map();
+  const visibilityCache = new WeakMap();
+  let eyeVersion = 0;
+  let eyeX;
+  let eyeY;
+  let eyeZ;
+  let stillEye = false;
+  let vignette = null;
+  let qualityLevel = Number.isFinite(initialLevel) ? clamp(Math.round(initialLevel), 0, QUALITY_TIERS.length - 1) : 2;
   let quality = QUALITY_TIERS[qualityLevel];
   let terrainRange = quality.range;
   let roadRange = quality.road;
@@ -3205,6 +3223,19 @@ function createRenderer(canvas) {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     resolutionDirty = false;
+    // A static edge shade is a reusable image, not a fresh full-screen radial
+    // gradient raster on every flight frame. Keep a fallback for older engines.
+    vignette = null;
+    if (typeof OffscreenCanvas !== 'undefined' && canvas.width && canvas.height) {
+      vignette = new OffscreenCanvas(canvas.width, canvas.height);
+      const paint = vignette.getContext('2d');
+      paint.setTransform(ratio, 0, 0, ratio, 0, 0);
+      const shade = paint.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
+      shade.addColorStop(0, 'rgba(0,8,16,0)');
+      shade.addColorStop(1, 'rgba(0,8,16,0.55)');
+      paint.fillStyle = shade;
+      paint.fillRect(0, 0, width, height);
+    }
   }
 
   function setQuality(level) {
@@ -3235,6 +3266,13 @@ function createRenderer(canvas) {
     const terrainFadeStart = terrainRange * 0.74;
     const rivalRange = Math.min(15500, gateRange);
     frameNumber += 1;
+    stillEye = ship.x === eyeX && ship.altitude === eyeY && ship.z === eyeZ;
+    if (!stillEye) {
+      eyeX = ship.x;
+      eyeY = ship.altitude;
+      eyeZ = ship.z;
+      eyeVersion += 1;
+    }
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     const fovScale = Math.tan(BASE_FOV * Math.PI / 360) / Math.tan(ship.cameraFov * Math.PI / 360);
     const focal = Math.max(width * 0.67, height * 0.85) * fovScale;
@@ -3245,25 +3283,23 @@ function createRenderer(canvas) {
     const sinPitch = Math.sin(ship.pitch);
     const cosPitch = Math.cos(ship.pitch);
 
-    function cameraPoint(x, y, z) {
+    function cameraPoint(x, y, z, target = {}) {
       const dx = x - ship.x;
       const dz = z - ship.z;
       const side = dx * cosYaw - dz * sinYaw;
       const forward = dx * sinYaw + dz * cosYaw;
       const vertical = y - ship.altitude;
-      return {
-        side,
-        up: vertical * cosPitch - forward * sinPitch,
-        depth: forward * cosPitch + vertical * sinPitch,
-      };
+      target.side = side;
+      target.up = vertical * cosPitch - forward * sinPitch;
+      target.depth = forward * cosPitch + vertical * sinPitch;
+      return target;
     }
 
-    function perspective({ side, up, depth }) {
-      return {
-        x: width * 0.5 + side * focal / depth,
-        y: middleY - up * focal / depth,
-        depth,
-      };
+    function perspective({ side, up, depth }, target = {}) {
+      target.x = width * 0.5 + side * focal / depth;
+      target.y = middleY - up * focal / depth;
+      target.depth = depth;
+      return target;
     }
 
     function project(x, y, z) {
@@ -3272,9 +3308,18 @@ function createRenderer(canvas) {
     }
 
     function polygon(points, fill) {
-      if (points.some(point => !point)) return false;
-      if (points.every(p => p.x < -width * 0.3) || points.every(p => p.x > width * 1.3)
-        || points.every(p => p.y < -height * 0.4) || points.every(p => p.y > height * 1.4)) return false;
+      let left = true;
+      let right = true;
+      let above = true;
+      let below = true;
+      for (const point of points) {
+        if (!point) return false;
+        left &&= point.x < -width * 0.3;
+        right &&= point.x > width * 1.3;
+        above &&= point.y < -height * 0.4;
+        below &&= point.y > height * 1.4;
+      }
+      if (left || right || above || below) return false;
       context.beginPath();
       context.moveTo(points[0].x, points[0].y);
       for (let i = 1; i < points.length; i += 1) context.lineTo(points[i].x, points[i].y);
@@ -3350,8 +3395,9 @@ function createRenderer(canvas) {
       for (let column = firstX; column <= lastX; column += 1) {
         const midX = (column + 0.5) * CHUNK_SIZE;
         const midZ = (row + 0.5) * CHUNK_SIZE;
-        const distance = Math.hypot(midX - ship.x, midZ - ship.z);
-        if (distance > terrainRange + CHUNK_SIZE) continue;
+        const dx = midX - ship.x;
+        const dz = midZ - ship.z;
+        if (dx * dx + dz * dz > (terrainRange + CHUNK_SIZE) ** 2) continue;
         const key = `${column},${row}`;
         let chunk = terrainChunks.get(key);
         if (!chunk) {
@@ -3361,18 +3407,24 @@ function createRenderer(canvas) {
           chunk = makeTerrainChunk(column, row, quality.step);
           terrainChunks.set(key, chunk);
         }
-        const view = cameraPoint(chunk.x, (chunk.low + chunk.high) / 2, chunk.z);
-        const radius = Math.hypot(CHUNK_SIZE / Math.SQRT2, (chunk.high - chunk.low) / 2);
+        const view = chunk.camera = cameraPoint(chunk.x, (chunk.low + chunk.high) / 2, chunk.z, chunk.camera);
+        const radius = chunk.radius;
         const farDepth = view.depth + radius;
         if (farDepth < NEAR_PLANE || Math.abs(view.side) - radius > farDepth * sideLimit
           || Math.abs(view.up) - radius > farDepth * upLimit) continue;
         for (const cell of chunk.cells) {
-          const view = cameraPoint(cell.x, cell.y, cell.z);
+          const view = cell.camera = cameraPoint(cell.x, cell.y, cell.z, cell.camera);
           const farDepth = view.depth + cell.radius;
           if (farDepth < NEAR_PLANE || Math.abs(view.side) - cell.radius > farDepth * sideLimit
             || Math.abs(view.up) - cell.radius > farDepth * upLimit) continue;
-          const distance = Math.hypot(cell.x - ship.x, cell.z - ship.z);
-          if (distance < terrainRange) surface.push({ cell, depth: view.depth, distance });
+          const dx = cell.x - ship.x;
+          const dz = cell.z - ship.z;
+          const distanceSquared = dx * dx + dz * dz;
+          if (distanceSquared < terrainRange * terrainRange) {
+            cell.depth = view.depth;
+            cell.distance = Math.sqrt(distanceSquared);
+            surface.push(cell);
+          }
         }
       }
     }
@@ -3388,8 +3440,8 @@ function createRenderer(canvas) {
       for (const corner of corners) {
         if (corner.frame !== frameNumber) {
           corner.frame = frameNumber;
-          corner.camera = cameraPoint(corner.x, corner.y, corner.z);
-          corner.screen = corner.camera.depth >= NEAR_PLANE ? perspective(corner.camera) : null;
+          corner.camera = cameraPoint(corner.x, corner.y, corner.z, corner.camera);
+          corner.screen = corner.camera.depth >= NEAR_PLANE ? perspective(corner.camera, corner.screen || undefined) : null;
         }
         if (corner.screen) visibleCorners += 1;
       }
@@ -3410,7 +3462,8 @@ function createRenderer(canvas) {
       return clipped;
     }
 
-    for (const { cell, distance } of surface) {
+    for (const cell of surface) {
+      const distance = cell.distance;
       const haze = Math.max(0, (distance - terrainFadeStart) / (terrainRange - terrainFadeStart));
       const points = projectTerrain(cell.corners);
       if (points.length < 3) continue;
@@ -3422,27 +3475,74 @@ function createRenderer(canvas) {
     // Roads use world positions and surface height, so turns and strafing move
     // the track in perspective. Visibility samples hide it behind hills.
     function roadVertex(z, lateral, lift = 3) {
-      const derivative = (trackX(z + 1) - trackX(z - 1)) / 2;
-      const normalX = 1 / Math.sqrt(1 + derivative * derivative);
-      const x = trackX(z) + lateral * normalX;
-      const adjustedZ = z - lateral * derivative * normalX;
-      const y = terrainHeight(x, adjustedZ) + lift;
-      return { x, y, z: adjustedZ, screen: project(x, y, adjustedZ) };
+      const key = `${z},${lateral},${lift}`;
+      let point = roadVertices.get(key);
+      if (!point) {
+        const derivative = (trackX(z + 1) - trackX(z - 1)) / 2;
+        const normalX = 1 / Math.sqrt(1 + derivative * derivative);
+        const x = trackX(z) + lateral * normalX;
+        const adjustedZ = z - lateral * derivative * normalX;
+        point = { x, y: terrainHeight(x, adjustedZ) + lift, z: adjustedZ, station: z };
+        roadVertices.set(key, point);
+      }
+      return point;
     }
 
-    function visible(point) {
-      if (!point.screen || point.screen.depth > Math.max(roadRange, gateRange, rivalRange)) return false;
+    function projectRoadPoint(point) {
+      if (point.frame !== frameNumber) {
+        point.frame = frameNumber;
+        point.camera = cameraPoint(point.x, point.y, point.z, point.camera);
+        point.screen = point.camera.depth >= NEAR_PLANE ? perspective(point.camera, point.screen || undefined) : null;
+      }
+      return point;
+    }
+
+    function roadSegment(z, step) {
+      const key = `${step},${z}`;
+      let segment = roadGeometry.get(key);
+      if (segment) return segment;
+      const patch = points => ({ points, screen: new Array(points.length) });
+      segment = {
+        z, centre: roadVertex(z + step / 2, 0),
+        body: patch([roadVertex(z, -88), roadVertex(z, 88), roadVertex(z + step, 88), roadVertex(z + step, -88)]),
+        edges: [-1, 1].map(side => patch([
+          roadVertex(z, side * 80, 4), roadVertex(z, side * 84, 4),
+          roadVertex(z + step, side * 84, 4), roadVertex(z + step, side * 80, 4),
+        ])),
+        dash: Math.abs(Math.floor(z / 80) % 2) === 0 ? patch([
+          roadVertex(z + 10, -3, 5), roadVertex(z + 10, 3, 5),
+          roadVertex(z + 65, 3, 5), roadVertex(z + 65, -3, 5),
+        ]) : null,
+      };
+      roadGeometry.set(key, segment);
+      return segment;
+    }
+
+    function projectRoadPatch(patch) {
+      for (let i = 0; i < patch.points.length; i += 1) patch.screen[i] = projectRoadPoint(patch.points[i]).screen;
+      return patch.screen;
+    }
+
+    function visible(point, screen = point.screen) {
+      if (!screen || screen.depth > Math.max(roadRange, gateRange, rivalRange)) return false;
+      const samples = Math.max(18, Math.ceil(screen.depth / 1400));
+      const cached = stillEye ? visibilityCache.get(point) : null;
+      if (cached && cached.eye === eyeVersion && cached.samples === samples && cached.x === point.x && cached.y === point.y && cached.z === point.z) return cached.visible;
       // Keep the existing near-field occlusion accuracy even on light tiers;
       // extend sampling modestly only for the furthest high-quality objects.
-      const samples = Math.max(18, Math.ceil(point.screen.depth / 1400));
+      let clear = true;
       for (let sample = 1; sample <= samples; sample += 1) {
         const t = sample / (samples + 1);
         const x = mix(ship.x, point.x, t);
         const z = mix(ship.z, point.z, t);
         const y = mix(ship.altitude, point.y, t);
-        if (terrainHeight(x, z) > y + 8) return false;
+        if (terrainHeight(x, z) > y + 8) {
+          clear = false;
+          break;
+        }
       }
-      return true;
+      if (stillEye) visibilityCache.set(point, { eye: eyeVersion, samples, x: point.x, y: point.y, z: point.z, visible: clear });
+      return clear;
     }
 
     const roadSegments = [];
@@ -3450,39 +3550,21 @@ function createRenderer(canvas) {
     const first = Math.floor((ship.z - roadRange) / roadStep) * roadStep;
     const last = ship.z + roadRange;
     for (let z = first; z < last; z += roadStep) {
-      const centre = roadVertex(z + roadStep / 2, 0);
+      const segment = roadSegment(z, roadStep);
+      const centre = projectRoadPoint(segment.centre);
       if (!centre.screen || centre.screen.x < -width * 0.4 || centre.screen.x > width * 1.4 || !visible(centre)) continue;
-      const left = roadVertex(z, -88);
-      const right = roadVertex(z, 88);
-      const nextLeft = roadVertex(z + roadStep, -88);
-      const nextRight = roadVertex(z + roadStep, 88);
-      roadSegments.push({ z, depth: centre.screen.depth, corners: [left.screen, right.screen, nextRight.screen, nextLeft.screen] });
+      segment.depth = centre.screen.depth;
+      roadSegments.push(segment);
     }
     roadSegments.sort((a, b) => b.depth - a.depth);
 
     for (const segment of roadSegments) {
       const fog = clamp(Math.pow(segment.depth / (roadRange + 1000), 0.8), 0, 0.96);
       context.globalAlpha = clamp((roadRange - segment.depth) / Math.min(2500, roadRange * 0.25), 0, 1);
-      polygon(segment.corners, color([43, 51, 59], fog));
-      for (const side of [-1, 1]) {
-        const inner = side * 80;
-        const outer = side * 84;
-        polygon([
-          roadVertex(segment.z, inner, 4).screen,
-          roadVertex(segment.z, outer, 4).screen,
-          roadVertex(segment.z + roadStep, outer, 4).screen,
-          roadVertex(segment.z + roadStep, inner, 4).screen,
-        ], color([115, 222, 204], fog));
-      }
+      polygon(projectRoadPatch(segment.body), color([43, 51, 59], fog));
+      for (const edge of segment.edges) polygon(projectRoadPatch(edge), color([115, 222, 204], fog));
       // A dash every other section gives a clear visual cue for forward speed.
-      if (Math.abs(Math.floor(segment.z / 80) % 2) === 0) {
-        polygon([
-          roadVertex(segment.z + 10, -3, 5).screen,
-          roadVertex(segment.z + 10, 3, 5).screen,
-          roadVertex(segment.z + 65, 3, 5).screen,
-          roadVertex(segment.z + 65, -3, 5).screen,
-        ], color([232, 185, 120], fog));
-      }
+      if (segment.dash) polygon(projectRoadPatch(segment.dash), color([232, 185, 120], fog));
     }
     context.globalAlpha = 1;
 
@@ -3499,12 +3581,20 @@ function createRenderer(canvas) {
       if (!screen || screen.depth > gateRange) return;
       const margin = gate.radius * focal / screen.depth * 3 + 32;
       if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) return;
-      if (!visible({ ...gate, screen })) return;
+      if (!visible(gate, screen)) return;
       gates.push({ gate, index, isRune, screen });
     }
     for (let index = firstGate; index <= lastGate; index += 1) {
       addGate(ringAt(index), index, false);
-      if (index % 2 === 0 && !ship.collectedRunes.has(index / 2)) addGate(runeAt(index / 2), index / 2, true);
+      if (index % 2 === 0 && !ship.collectedRunes.has(index / 2)) {
+        const runeIndex = index / 2;
+        let rune = runeCache.get(runeIndex);
+        if (!rune) {
+          rune = runeAt(runeIndex);
+          runeCache.set(runeIndex, rune);
+        }
+        addGate(rune, runeIndex, true);
+      }
     }
 
     function drawCraft(craft, screen, label, human) {
@@ -3667,12 +3757,21 @@ function createRenderer(canvas) {
       context.restore();
     }
 
-    const shade = context.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
-    shade.addColorStop(0, 'rgba(0,8,16,0)');
-    shade.addColorStop(1, 'rgba(0,8,16,0.55)');
-    context.fillStyle = shade;
-    context.fillRect(-width, -height, width * 3, height * 3);
     context.restore();
+    if (vignette) context.drawImage(vignette, 0, 0, width, height);
+    else {
+      const shade = context.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
+      shade.addColorStop(0, 'rgba(0,8,16,0)');
+      shade.addColorStop(1, 'rgba(0,8,16,0.55)');
+      context.fillStyle = shade;
+      context.fillRect(0, 0, width, height);
+    }
+    if (frameNumber % 120 === 0) {
+      const keep = roadRange + 2000;
+      for (const [key, segment] of roadGeometry) if (Math.abs(segment.z - ship.z) > keep) roadGeometry.delete(key);
+      for (const [key, point] of roadVertices) if (Math.abs(point.station - ship.z) > keep) roadVertices.delete(key);
+      for (const [index, rune] of runeCache) if (Math.abs(rune.z - ship.z) > keep) runeCache.delete(index);
+    }
   }
 
   resize();
@@ -3744,12 +3843,12 @@ const adaptiveGraphics = (() => {
 const QUALITY_NAMES = ['Minimum', 'Low', 'Medium', 'High', 'Ultra'];
 const FRAME_INTERVAL = 1000 / 60;
 
-const SAMPLE_MS = 650;
-const UPGRADE_MS = 5200;
-const DOWNGRADE_COOLDOWN_MS = 13000;
+const SAMPLE_MS = 400;
+const UPGRADE_MS = 8000;
+const DOWNGRADE_COOLDOWN_MS = 20000;
 
-function createAdaptiveGraphics(initialLevel) {
-  let level = initialLevel;
+function createAdaptiveGraphics(initialLevel = 2) {
+  let level = Number.isFinite(initialLevel) ? Math.max(0, Math.min(QUALITY_NAMES.length - 1, Math.round(initialLevel))) : 2;
   let elapsed = 0;
   let measuredElapsed = 0;
   let measuredFps = null;
@@ -3775,24 +3874,38 @@ function createAdaptiveGraphics(initialLevel) {
   }
 
   function observe(interval, renderTime) {
+    if (!Number.isFinite(interval) || interval <= 0) return false;
     // Bound the influence of a one-off interruption without hiding sustained stalls.
     elapsed += Math.min(interval, 250);
     measuredElapsed += interval;
     frames += 1;
-    renderTotal += renderTime;
-    if (interval > 34) slowFrames += 1;
+    renderTotal += Number.isFinite(renderTime) ? Math.max(0, renderTime) : 0;
+    if (interval > 40) slowFrames += 1;
+    // Rescue a genuinely stalled startup before a full sample window. Three
+    // frames prevent one cold shader/cache frame from forcing an early drop.
+    if (level > 0 && elapsed >= 200 && frames >= 3 && (frames * 1000 / elapsed < 24 || renderTotal / frames > 40)) {
+      const severe = frames * 1000 / elapsed < 18 || renderTotal / frames > 65;
+      measuredFps = Math.round(frames * 1000 / measuredElapsed);
+      level = Math.max(0, level - (severe ? 2 : 1));
+      cooldown = DOWNGRADE_COOLDOWN_MS;
+      resetTrend();
+      return true;
+    }
     if (elapsed < SAMPLE_MS) return false;
 
     const fps = frames * 1000 / elapsed;
     measuredFps = Math.round(frames * 1000 / measuredElapsed);
     const slowRatio = slowFrames / frames;
+    const averageRender = renderTotal / frames;
     cooldown = Math.max(0, cooldown - elapsed);
-    lowWindows = fps < 40 ? lowWindows + 1 : 0;
-    const canRaise = fps >= 54 && slowRatio < 0.1 && renderTotal / frames <= 12 && cooldown === 0;
+    lowWindows = fps < 38 ? lowWindows + 1 : 0;
+    // A display capped at40–50fps with cheap renders is already in the target
+    // range. Only spend more detail after sustained near60fps headroom.
+    const canRaise = fps >= 57 && slowRatio < 0.05 && averageRender <= 7 && cooldown === 0;
     headroom = canRaise ? headroom + elapsed : 0;
     resetSamples();
 
-    if (level > 0 && (fps < 31 || slowRatio > 0.45 || lowWindows >= 2)) {
+    if (level > 0 && (fps < 35 || slowRatio > 0.4 || lowWindows >= 2 || (fps < 52 && averageRender > 18))) {
       level -= 1;
       cooldown = DOWNGRADE_COOLDOWN_MS;
     } else if (level < QUALITY_NAMES.length - 1 && headroom >= UPGRADE_MS) {
@@ -3985,6 +4098,7 @@ return {createAccountMenu};
 
 const multiplayer = (() => {
 const POLL_MS = 50;
+const MAX_IN_FLIGHT = 4;
 const REQUEST_TIMEOUT_MS = 3500;
 const PUBLIC_STATUS_TIMEOUT_MS = 12000;
 const MULTIPLAYER_API_ORIGIN = "https://helios-multiplayer.onrender.com";
@@ -4067,7 +4181,9 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
     let changed = players.size !== snapshot.players.length;
     let needsFrame = changed;
     for (const { id, name, ship } of snapshot.players) {
-      for (const key of RING_LISTS) ship[key] = new Set(ship[key]);
+      // Version 2 omits unchanged histories only after we acknowledge them.
+      const previous = players.get(id)?.target;
+      for (const key of RING_LISTS) ship[key] = ship[key] === undefined ? previous?.[key] || new Set() : new Set(ship[key]);
       let player = players.get(id);
       if (!player || Math.hypot(player.ship.x - ship.x, player.ship.z - ship.z, player.ship.altitude - ship.altitude) > 900) {
         player = { id, name, ship: { ...ship }, target: ship };
@@ -4077,32 +4193,53 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
         const old = player.target;
         needsFrame ||= ['score', 'hull', 'speed', 'damageFlash', 'boundaryContact', ...TRANSFORMS].some(key => old[key] !== ship[key]);
         changed ||= old.crashState !== ship.crashState || RING_LISTS.some(key =>
-          old[key].size !== ship[key].size || [...ship[key]].some(value => !old[key].has(value)),
+          old[key] !== ship[key] && (old[key].size !== ship[key].size || [...ship[key]].some(value => !old[key].has(value))),
         );
         player.target = ship;
       }
     }
     const live = new Set(snapshot.players.map(player => player.id));
     for (const id of players.keys()) if (!live.has(id)) players.delete(id);
-    onSnapshot?.(snapshot, changed, needsFrame);
+    onSnapshot?.(snapshot, changed, needsFrame || changed);
   }
 
   function reset() {
     clearTimeout(timer);
+    session?.controller.abort();
     session = null;
     players = new Map();
+  }
+
+  function scheduleSync(current) {
+    if (current !== session) return;
+    clearTimeout(timer);
+    const limit = !document.hidden && current.transportVersion === 2 ? MAX_IN_FLIGHT : 1;
+    if (current.pending >= limit) return;
+    const delay = Math.max(0, current.nextSync - performance.now(), current.retryAfter - performance.now());
+    timer = setTimeout(() => void sync(current), delay);
   }
 
   async function sync(current) {
     if (current !== session) return;
     const began = performance.now();
-    let delay = document.hidden ? 1000 : POLL_MS;
+    current.nextSync = began + (document.hidden ? 1000 : POLL_MS);
+    current.pending += 1;
+    const sequence = ++current.sequence;
     try {
       const input = document.hidden ? NEUTRAL : readInput();
-      const snapshot = await call('sync', { token: current.token, input });
+      const body = { token: current.token, input };
+      if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
+      const response = call('sync', body, { signal: current.controller.signal });
+      // Fill a bounded pipeline instead of waiting an entire round trip before
+      // sending fresh input. Legacy servers remain strictly sequential.
+      scheduleSync(current);
+      const snapshot = await response;
       if (current !== session) return;
-      accept(snapshot);
       current.lastResponse = performance.now();
+      if (current.transportVersion !== 2 || snapshot.revision > current.lastRevision) {
+        accept(snapshot);
+        if (current.transportVersion === 2) current.lastRevision = snapshot.revision;
+      }
     } catch (error) {
       if (current !== session) return;
       if ([401, 403, 404, 410].includes(error.status) || performance.now() - current.lastResponse > 7000) {
@@ -4110,9 +4247,11 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
         onDisconnect?.('Connection to the room was lost. Join again with its code.');
         return;
       }
-      delay = 500;
+      current.retryAfter = performance.now() + 500;
+    } finally {
+      current.pending -= 1;
+      scheduleSync(current);
     }
-    timer = setTimeout(() => void sync(current), Math.max(0, delay - (performance.now() - began)));
   }
 
   async function enter(action, body) {
@@ -4120,10 +4259,16 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
     opening = true;
     try {
       const { token, playerId, ...snapshot } = await call(action, body);
-      session = { token, playerId, lastResponse: performance.now() };
+      const now = performance.now();
+      session = {
+        token, playerId, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
+        pending: 0, sequence: 0, controller: new AbortController(),
+        transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
+        lastRevision: snapshot.revision || 0,
+      };
       accept(snapshot);
       const current = session;
-      timer = setTimeout(() => void sync(current), POLL_MS);
+      scheduleSync(current);
     } finally {
       opening = false;
     }
@@ -4137,7 +4282,7 @@ function createMultiplayer({ readInput, onSnapshot, onDisconnect, request = glob
   }
 
   function sample(delta) {
-    const blend = 1 - Math.exp(-24 * Math.min(delta, 0.1));
+    const blend = 1 - Math.exp(-35 * Math.min(delta, 0.1));
     let changing = false;
     for (const player of players.values()) {
       for (const key of TRANSFORMS) {
@@ -4225,16 +4370,19 @@ const roomLocalHelp = document.querySelector('#multiplayer-local-help');
 const roomHud = document.querySelector('#multiplayer-hud');
 const roomHudCode = document.querySelector('#multiplayer-room-code');
 const roomCount = document.querySelector('#multiplayer-count');
-const renderer = createRenderer(canvas);
-const graphics = createAdaptiveGraphics(2);
+const graphics = createAdaptiveGraphics(1);
+const renderer = createRenderer(canvas, graphics.level);
 const FLIGHT_STEP = 1 / 60;
+const DRAW_DEADLINE_TOLERANCE_MS = 2;
 const TRAINING_DURATION = 180000;
 let drawnQuality = graphics.level;
+shell.dataset.graphics = String(drawnQuality);
 let flight = createFlightState();
 let pilot = null;
 let remotePilots = [];
 let roomMoving = false;
 let roomAvailable = false;
+let roomServerReadyUntil = 0;
 let roomBusy = false;
 let roomRequestVersion = 0;
 let roomPendingEntry = false;
@@ -4357,22 +4505,32 @@ function updateMenuVisibility(delta) {
   setMenuHidden(isMoving || menuStoppedFor < MENU_REVEAL_DELAY);
 }
 
+function updateText(element, value) {
+  const text = String(value);
+  if (element.textContent !== text) element.textContent = text;
+}
+
 function updateReadouts() {
-  altitudeValue.textContent = (flight.clearance / 1000).toFixed(2);
-  speedValue.textContent = Math.round(flight.speed).toString().padStart(3, '0');
-  headingValue.textContent = Math.round(flight.heading * 180 / Math.PI % 360).toString().padStart(3, '0');
-  if (flight.crashState) flightStatus.textContent = flight.crashState === 'falling' ? 'FALLING' : 'WRECKED';
-  else if (flight.damageFlash > 0) flightStatus.textContent = flight.hullWarning;
-  else if (flight.boundaryContact) flightStatus.textContent = 'FLIGHT LIMIT';
-  else flightStatus.textContent = flight.clearance < 85 ? 'LOW ALTITUDE' : flight.speed < 1 ? 'HOVER' : flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
-  throttleFill.style.transform = 'scaleX(' + flight.speed / MAX_SPEED + ')';
-  hullMeter.value = flight.hull;
-  hullValue.textContent = Math.ceil(flight.hull);
-  scoreValue.textContent = String(flight.score).padStart(6, '0');
-  streakValue.textContent = flight.streak;
+  updateText(altitudeValue, (flight.clearance / 1000).toFixed(2));
+  updateText(speedValue, String(Math.round(flight.speed)).padStart(3, '0'));
+  updateText(headingValue, String(Math.round(flight.heading * 180 / Math.PI % 360)).padStart(3, '0'));
+  let status;
+  if (flight.crashState) status = flight.crashState === 'falling' ? 'FALLING' : 'WRECKED';
+  else if (flight.damageFlash > 0) status = flight.hullWarning;
+  else if (flight.boundaryContact) status = 'FLIGHT LIMIT';
+  else if (flight.clearance < 85) status = 'LOW ALTITUDE';
+  else if (flight.speed < 1) status = 'HOVER';
+  else status = flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
+  updateText(flightStatus, status);
+  const throttleTransform = `scaleX(${(flight.speed / MAX_SPEED).toFixed(4)})`;
+  if (throttleFill.style.transform !== throttleTransform) throttleFill.style.transform = throttleTransform;
+  if (hullMeter.value !== flight.hull) hullMeter.value = flight.hull;
+  updateText(hullValue, Math.ceil(flight.hull));
+  updateText(scoreValue, String(flight.score).padStart(6, '0'));
+  updateText(streakValue, flight.streak);
   const boost = Math.round(flight.slipstreamBoost);
   slipstreamIndicator.hidden = boost === 0;
-  if (boost > 0) slipstreamGain.textContent = `+${boost} m/s`;
+  if (boost > 0) updateText(slipstreamGain, `+${boost} m/s`);
 }
 
 function updateCockpitOpacity() {
@@ -4453,12 +4611,13 @@ function updateRoomFlight(delta) {
 }
 
 function drawFrame(time, moving) {
-  // Keep up with slower displays and cap drawing on high-refresh displays.
-  if (!sceneDirty || (nextDrawTime !== undefined && time < nextDrawTime - 0.5)) return;
+  // Absorb small compositor timing shifts so a nominal 60 Hz display does not miss a whole frame.
+  if (!sceneDirty || (nextDrawTime !== undefined && time < nextDrawTime - DRAW_DEADLINE_TOLERANCE_MS)) return;
   const drawStart = performance.now();
   if (drawnQuality !== graphics.level) {
     drawnQuality = graphics.level;
     renderer.setQuality(drawnQuality);
+    shell.dataset.graphics = String(drawnQuality);
     graphicsDetail.textContent = `Auto · ${QUALITY_NAMES[drawnQuality]}`;
   }
   renderer.render(flight, pilot?.ship, remotePilots);
@@ -4701,20 +4860,23 @@ function setRoomMessage(message, state) {
 }
 
 async function lookupRoomServer(version) {
+  if (room.apiOrigin && performance.now() < roomServerReadyUntil) return { available: true };
   roomCheckController?.abort();
   const controller = new AbortController();
   roomCheckController = controller;
   try {
-    return await room.status({
+    const status = await room.status({
       signal: controller.signal,
-      onProgress({ elapsed, maxWait }) {
+      onProgress({ elapsed }) {
         if (!roomRequestIsCurrent(version)) return;
         const seconds = Math.floor(elapsed / 1000);
         setRoomMessage(seconds > 0
-          ? `Waiting for multiplayer to start (${seconds}s elapsed, up to ${Math.ceil(maxWait / 1000)}s). Close to cancel.`
-          : 'Connecting to online multiplayer. A sleeping server can take up to 75 seconds to start.', 'busy');
+          ? `Waiting for multiplayer to start (${seconds}s elapsed). Close to cancel.`
+          : 'Connecting to multiplayer. After being idle, the server may take about a minute to start.', 'busy');
       },
     });
+    if (room.apiOrigin && status.available) roomServerReadyUntil = performance.now() + 15000;
+    return status;
   } finally {
     if (roomCheckController === controller) roomCheckController = null;
   }
@@ -4844,6 +5006,7 @@ async function enterRoom(code) {
   } catch (error) {
     if (!roomRequestIsCurrent(version)) return;
     const serverRejected = error.status && error.status < 500 && error.status !== 429;
+    if (!serverRejected) roomServerReadyUntil = 0;
     roomAvailable = Boolean(serverRejected);
     setRoomMessage(serverRejected ? error.message : 'Could not reach online multiplayer. Please retry the connection.',
       serverRejected ? 'error' : 'offline');
@@ -4933,6 +5096,17 @@ function resizeGame() {
 window.addEventListener('resize', resizeGame);
 updateReadouts();
 scheduleFrame();
+
+if (room.apiOrigin && globalThis.location?.protocol === 'https:') {
+  // Start a sleeping service while the player looks around. This is one request
+  // per page visit; the lobby owns any retries after the player opens it.
+  window.setTimeout(() => {
+    if (document.hidden || roomDialog.open || room.active) return;
+    void room.status({ maxWaitMs: 7000, retryDelayMs: 7000 }).then(status => {
+      if (status.available) roomServerReadyUntil = performance.now() + 15000;
+    }).catch(() => {});
+  }, 350);
+}
 
 })();
 </script>
