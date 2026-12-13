@@ -7,6 +7,8 @@ const BASE_FOV = 74;
 const GATE_SPACING = 1100;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
+const MULTIPLAYER_RING_COUNT = 20;
+const MULTIPLAYER_RING_SCALE = 3;
 const FLIGHT_EXTENT_X = 20000;
 const FLIGHT_EXTENT_Z = 100000;
 const LOW_SPEED_ACCELERATION = 300;
@@ -16,6 +18,7 @@ const LATERAL_SPEED = 330;
 const SHIP_RADIUS = 12;
 const GROUND_CLEARANCE = 18;
 const RING_DAMAGE = 5;
+const TUBE_IMPACT_DAMAGE = 5;
 const GROUND_IMPACT_DAMAGE = 15;
 const IMPACT_SPEED_FACTOR = 0.8;
 const REPAIR_AMOUNT = 5;
@@ -101,15 +104,20 @@ function trackObject(station, offset, height) {
 }
 
 const ringCache = new Map();
+const multiplayerRingCache = new Map();
+const tubeSections = new Map();
+const lastMultiplayerRing = Math.floor((FLIGHT_EXTENT_Z - MAX_RING_RADIUS * MULTIPLAYER_RING_SCALE - 240) / GATE_SPACING);
 
-function ringAt(index) {
-  const cached = ringCache.get(index);
+function ringAt(index, multiplayer = false) {
+  const cache = multiplayer ? multiplayerRingCache : ringCache;
+  const cached = cache.get(index);
   if (cached) return cached;
   const station = index * GATE_SPACING;
+  const scale = multiplayer ? MULTIPLAYER_RING_SCALE : 1;
   const ring = {
     ...trackObject(station, Math.sin(station / 1450) * 210, 465 + Math.sin(station / 880) * 215),
-    radius: 3 * (125 + Math.cos(station / 1030) * 17),
-    tube: 13,
+    radius: 3 * (125 + Math.cos(station / 1030) * 17) * scale,
+    tube: 13 * scale,
   };
   // Keep the whole enlarged opening clear of the surrounding ground.
   const samples = 20;
@@ -119,15 +127,62 @@ function ringAt(index) {
     const ground = terrainHeight(ring.x + ring.rightX * offset, ring.z + ring.rightZ * offset);
     ring.y = Math.max(ring.y, ground + Math.sin(angle) * ring.radius + 65);
   }
-  if (ringCache.size === 256) ringCache.delete(ringCache.keys().next().value);
-  ringCache.set(index, ring);
+  if (cache.size === 256) cache.delete(cache.keys().next().value);
+  cache.set(index, ring);
   return ring;
 }
 
-function runeAt(index) {
+function multiplayerRingWindow(z) {
+  // Leave enough room for the largest tilted ring at the perimeter, then shift
+  // the window inward near either end so players still have 20 candidates.
+  const last = lastMultiplayerRing;
+  const from = clamp(Math.ceil(z / GATE_SPACING) - MULTIPLAYER_RING_COUNT / 2, -last, last - MULTIPLAYER_RING_COUNT + 1);
+  return { from, to: from + MULTIPLAYER_RING_COUNT - 1 };
+}
+
+function tubeSection(index) {
+  let section = tubeSections.get(index);
+  if (section) return section;
+  const start = ringAt(index, true);
+  const end = ringAt(index + 1, true);
+  const x = end.x - start.x;
+  const y = end.y - start.y;
+  const z = end.z - start.z;
+  const radius = start.radius - start.tube - SHIP_RADIUS;
+  const taper = end.radius - end.tube - SHIP_RADIUS - radius;
+  section = { start, x, y, z, radius, taper, span: x * x + y * y + z * z - taper * taper };
+  tubeSections.set(index, section);
+  return section;
+}
+
+function tubeClearance(x, y, z) {
+  const station = Math.floor(z / GATE_SPACING);
+  let clearance = -Infinity;
+  const from = clamp(station - 2, -lastMultiplayerRing, lastMultiplayerRing - 1);
+  const to = clamp(station + 2, -lastMultiplayerRing, lastMultiplayerRing - 1);
+  for (let index = from; index <= to; index += 1) {
+    const span = tubeSection(index);
+    const dx = x - span.start.x;
+    const dy = y - span.start.y;
+    const dz = z - span.start.z;
+    // The closest section minimizes squared distance minus squared local radius.
+    // Adjacent sections overlap, so corner joints have no gaps.
+    const t = clamp((dx * span.x + dy * span.y + dz * span.z + span.radius * span.taper) / span.span, 0, 1);
+    const offsetX = dx - t * span.x;
+    const offsetY = dy - t * span.y;
+    const offsetZ = dz - t * span.z;
+    const radius = span.radius + t * span.taper;
+    clearance = Math.max(clearance, radius - Math.sqrt(offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ));
+  }
+  return clearance;
+}
+
+function runeAt(index, multiplayer = false) {
   const station = (index * 2 + 0.5) * GATE_SPACING;
   const offset = Math.abs(index % 2) === 0 ? 120 : -120;
-  return { ...trackObject(station, offset, 395 + Math.sin(index * 1.4) * 85), radius: 65 };
+  const rune = { ...trackObject(station, offset, 395 + Math.sin(index * 1.4) * 85), radius: 65 };
+  if (multiplayer) rune.y = (ringAt(index * 2, true).y + ringAt(index * 2 + 1, true).y) / 2 - 260;
+  return rune;
 }
 
 function isCourseObjectInBounds(gate) {
@@ -135,17 +190,19 @@ function isCourseObjectInBounds(gate) {
   return Math.abs(gate.z) + reach <= FLIGHT_EXTENT_Z;
 }
 
-function createFlightState() {
+function createFlightState(multiplayer = false) {
+  const x = trackX(-500);
+  const ground = terrainHeight(x, -500);
+  const altitude = multiplayer ? (ringAt(-1, true).y + ringAt(0, true).y) / 2 : ground + 420;
   return {
-    x: trackX(-500), z: -500,
-    altitude: terrainHeight(trackX(-500), -500) + 420,
+    x, z: -500, altitude,
     speed: 0, heading: 0.51, pitch: 0, bank: 0, lateralSpeed: 0,
     slipstreamBoost: 0,
     cameraFov: BASE_FOV,
-    clearance: 420, trackOffset: 0,
+    clearance: altitude - ground, trackOffset: 0,
     hull: MAX_HULL, damageFlash: 0, hullWarning: '',
     impactX: 0, impactY: -1,
-    groundContact: false, boundaryContact: false, touchingRings: new Set(),
+    groundContact: false, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
     clearedRings: new Set(), collectedRunes: new Set(),
     score: 0, streak: 0, pointsAwarded: 0, repaired: 0,
     crashState: '', fallSpeed: 0,
@@ -205,6 +262,40 @@ function clipMotionAtGround(state, previous, clearance) {
   return false;
 }
 
+function clipMotionAtTube(state, previous) {
+  const dx = state.x - previous.x;
+  const dy = state.altitude - previous.y;
+  const dz = state.z - previous.z;
+  const distance = Math.hypot(dx, dy, dz);
+  const initialClearance = tubeClearance(previous.x, previous.y, previous.z);
+  if (distance === 0 || initialClearance >= distance) return null;
+  // If a ship starts outside, permit movement back into the playable corridor.
+  const minimumClearance = Math.min(0, initialClearance);
+  const clearsTube = t => tubeClearance(previous.x + dx * t, previous.y + dy * t, previous.z + dz * t) >= minimumClearance;
+  const samples = Math.ceil(distance / 20);
+  for (let sample = 1; sample <= samples; sample += 1) {
+    let hit = sample / samples;
+    if (clearsTube(hit)) continue;
+    let safe = (sample - 1) / samples;
+    for (let step = 0; step < 8; step += 1) {
+      const midpoint = (safe + hit) / 2;
+      if (clearsTube(midpoint)) safe = midpoint;
+      else hit = midpoint;
+    }
+    state.x = previous.x + dx * safe;
+    state.altitude = previous.y + dy * safe;
+    state.z = previous.z + dz * safe;
+    const side = dx * Math.cos(state.heading) - dz * Math.sin(state.heading);
+    const up = dy * Math.cos(state.pitch)
+      - (dx * Math.sin(state.heading) + dz * Math.cos(state.heading)) * Math.sin(state.pitch);
+    const impactX = side * Math.cos(state.bank) + up * Math.sin(state.bank);
+    const impactY = up * Math.cos(state.bank) - side * Math.sin(state.bank);
+    const length = Math.hypot(impactX, impactY);
+    return length > distance * 0.02 ? { x: impactX / length, y: impactY / length } : { x: 0, y: 0 };
+  }
+  return null;
+}
+
 function updateFall(state, dt) {
   if (state.crashState === 'wrecked') return;
   const previous = { x: state.x, y: state.altitude, z: state.z };
@@ -230,10 +321,11 @@ function updateFall(state, dt) {
   state.clearance = state.altitude - terrainHeight(state.x, state.z);
 }
 
-function updateRings(state, previous) {
-  const reach = MAX_RING_RADIUS + SHIP_RADIUS + 230;
-  const from = Math.ceil((Math.min(previous.z, state.z) - reach) / GATE_SPACING);
-  const to = Math.floor((Math.max(previous.z, state.z) + reach) / GATE_SPACING);
+function updateRings(state, previous, multiplayer) {
+  const reach = MAX_RING_RADIUS * (multiplayer ? MULTIPLAYER_RING_SCALE : 1) + SHIP_RADIUS + 230;
+  const window = multiplayer ? multiplayerRingWindow(state.z) : { from: -Infinity, to: Infinity };
+  const from = Math.max(window.from, Math.ceil((Math.min(previous.z, state.z) - reach) / GATE_SPACING));
+  const to = Math.min(window.to, Math.floor((Math.max(previous.z, state.z) + reach) / GATE_SPACING));
   const touching = new Set();
   const pathX = state.x - previous.x;
   const pathY = state.altitude - previous.y;
@@ -241,7 +333,7 @@ function updateRings(state, previous) {
   const samples = Math.max(1, Math.ceil(Math.hypot(pathX, pathY, pathZ) / 8));
 
   for (let index = from; index <= to; index += 1) {
-    const ring = ringAt(index);
+    const ring = ringAt(index, multiplayer);
     if (!isCourseObjectInBounds(ring)) continue;
     const dx = previous.x - ring.x;
     const dy = previous.y - ring.y;
@@ -294,7 +386,7 @@ function updateRings(state, previous) {
   state.touchingRings = touching;
 }
 
-function updateRunes(state, previous) {
+function updateRunes(state, previous, multiplayer) {
   if (state.hull >= MAX_HULL) return;
   const spacing = GATE_SPACING * 2;
   const from = Math.floor((Math.min(previous.z, state.z) - GATE_SPACING * 0.5) / spacing);
@@ -305,7 +397,7 @@ function updateRunes(state, previous) {
   const lengthSquared = dx * dx + dy * dy + dz * dz;
   for (let index = from; index <= to; index += 1) {
     if (state.collectedRunes.has(index)) continue;
-    const rune = runeAt(index);
+    const rune = runeAt(index, multiplayer);
     if (!isCourseObjectInBounds(rune)) continue;
     const x = rune.x - previous.x;
     const y = rune.y - previous.y;
@@ -341,7 +433,7 @@ function wakeStrength(ship, leader) {
     * smoothStep(80, 170, leader.speed);
 }
 
-function updateFlight(state, input, delta, leader = null) {
+function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
   state.damageFlash = Math.max(0, state.damageFlash - dt);
@@ -350,6 +442,7 @@ function updateFlight(state, input, delta, leader = null) {
   if (state.crashState) {
     state.slipstreamBoost = 0;
     state.boundaryContact = false;
+    state.tubeContact = false;
     updateFall(state, dt);
     return;
   }
@@ -378,8 +471,10 @@ function updateFlight(state, input, delta, leader = null) {
   const travel = moveHorizontally(state, forwardSpeed, dt);
   state.altitude = Math.min(state.altitude + Math.sin(state.pitch) * state.speed * dt * travel, 4200);
   // Clip blocked movement at the surface without pushing the craft upward.
-  const hitGround = dt > 0 && clipMotionAtGround(state, previous, GROUND_CLEARANCE);
-  const hitBoundary = travel < 1 && !hitGround;
+  const groundClipped = dt > 0 && clipMotionAtGround(state, previous, GROUND_CLEARANCE);
+  const tubeImpact = multiplayer && dt > 0 ? clipMotionAtTube(state, previous) : null;
+  const hitGround = groundClipped && !tubeImpact;
+  const hitBoundary = travel < 1 && !hitGround && !tubeImpact;
   const atBoundary = Math.abs(state.x) === FLIGHT_EXTENT_X || Math.abs(state.z) === FLIGHT_EXTENT_Z;
   state.boundaryContact = hitBoundary || (state.boundaryContact && atBoundary);
   if (hitBoundary) {
@@ -406,12 +501,25 @@ function updateFlight(state, input, delta, leader = null) {
       state.slipstreamBoost = Math.min(state.slipstreamBoost, state.speed);
     }
   }
+  const wasTouchingTube = state.tubeContact;
+  state.tubeContact = Boolean(tubeImpact) || (multiplayer && wasTouchingTube
+    && tubeClearance(state.x, state.altitude, state.z) < 1);
+  if (tubeImpact && wasTouchingTube) {
+    state.speed = Math.max(0, Math.min(state.speed, previousSpeed - BRAKING * dt));
+    const sideLimit = Math.max(0, Math.abs(previousLateralSpeed) - BRAKING * dt);
+    state.lateralSpeed = clamp(state.lateralSpeed, -sideLimit, sideLimit);
+    state.slipstreamBoost = Math.min(state.slipstreamBoost, state.speed);
+  }
   state.groundContact = hitGround || (state.groundContact && state.clearance < GROUND_CLEARANCE + 1);
   state.trackOffset = Math.abs(state.x - trackX(state.z));
   const targetBank = -input.yaw * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
-  if (dt > 0 && !state.crashState) updateRings(state, previous);
-  if (dt > 0 && !state.crashState) updateRunes(state, previous);
+  const hullBeforeRings = state.hull;
+  if (dt > 0 && !state.crashState) updateRings(state, previous, multiplayer);
+  if (tubeImpact && !wasTouchingTube && state.hull === hullBeforeRings) {
+    damage(state, TUBE_IMPACT_DAMAGE, 'TUBE IMPACT', tubeImpact.x, tubeImpact.y);
+  }
+  if (dt > 0 && !state.crashState) updateRunes(state, previous, multiplayer);
 }
 
 // Multiplayer service:
@@ -426,17 +534,18 @@ const ROOM_LIFETIME = 30 * 60 * 1000;
 const PLAYER_TIMEOUT = 45 * 1000;
 const INPUT_TIMEOUT = 500;
 const RESPAWN_DELAY = 3000;
+const QUICK_COUNTDOWN_MS = 3000;
 const MAX_BODY_BYTES = 4096;
 const MAX_PENDING_REQUESTS = 64;
 const MAX_HISTORY_ITEMS = 8192;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const WRITE_ACTIONS = new Set(['create', 'join', 'sync', 'leave']);
+const WRITE_ACTIONS = new Set(['create', 'join', 'quick-start', 'quick-join', 'sync', 'leave']);
 const INPUT_AXES = ['throttle', 'strafe', 'yaw', 'pitch'];
 const NEUTRAL_INPUT = Object.freeze({ throttle: 0, strafe: 0, yaw: 0, pitch: 0 });
 const SHIP_FIELDS = [
   'x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'speed', 'lateralSpeed',
   'cameraFov', 'clearance', 'trackOffset', 'hull', 'damageFlash', 'impactX',
-  'impactY', 'hullWarning', 'crashState', 'score', 'streak', 'slipstreamBoost', 'boundaryContact',
+  'impactY', 'hullWarning', 'crashState', 'score', 'streak', 'slipstreamBoost', 'boundaryContact', 'tubeContact',
 ];
 
 class RequestError extends Error {
@@ -560,7 +669,7 @@ function checkOrigin(request, publicOrigin, webOrigin) {
 }
 
 function spawnShip(slot) {
-  const ship = createFlightState();
+  const ship = createFlightState(true);
   const lateral = ((slot % 3) - 1) * 75;
   const ahead = Math.floor(slot / 3) * 135;
   ship.x += Math.cos(ship.heading) * lateral + Math.sin(ship.heading) * ahead;
@@ -585,6 +694,11 @@ function snapshot(room, revision, omitHistory = false) {
   return {
     code: room.code,
     transportVersion: 2, revision,
+    match: room.quick ? {
+      phase: room.quick.phase,
+      remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - performance.now())) : 0,
+      pilots: [...room.quick.pilots.values()].map(({ id, name, status }) => ({ id, name, status })),
+    } : null,
     players: [...room.players.values()].map(player => ({ id: player.id, name: player.name, ship: publicShip(player.ship, omitHistory) })),
   };
 }
@@ -628,8 +742,83 @@ function createMultiplayerService({
   let previousTime = performance.now();
   let accumulated = 0;
   let snapshotRevision = 0;
+  let advertisedQuickCode = null;
+
+  function retireQuickInvitation(room) {
+    if (advertisedQuickCode === room.code) advertisedQuickCode = null;
+  }
+
+  function advanceQuick(room, now) {
+    const match = room.quick;
+    if (!match) return;
+    if (match.phase === 'countdown') {
+      if (room.players.size < 2) {
+        match.phase = 'waiting';
+        match.startsAt = null;
+      } else if (now >= match.startsAt) {
+        match.phase = 'racing';
+        match.startedAt = now;
+        for (const player of room.players.values()) {
+          player.input = NEUTRAL_INPUT;
+          player.lastInput = now;
+        }
+      }
+    }
+    if (match.phase === 'racing' && ![...match.pilots.values()].some(pilot => pilot.status === 'active')) {
+      match.phase = 'finished';
+      retireQuickInvitation(room);
+    }
+  }
+
+  function advertisedQuickRoom(now) {
+    const room = rooms.get(advertisedQuickCode);
+    if (!room?.quick) return null;
+    advanceQuick(room, now);
+    if (room.quick.phase === 'finished' || room.quick.pilots.size >= ROOM_CAPACITY) {
+      retireQuickInvitation(room);
+      return null;
+    }
+    return room;
+  }
+
+  function quickInvitation(now) {
+    const room = advertisedQuickRoom(now);
+    if (!room) return null;
+    const host = room.players.get(room.quick.hostId) || [...room.players.values()].find(player => room.quick.pilots.get(player.id)?.status === 'active');
+    return {
+      code: room.code, hostName: host?.name || room.quick.hostName,
+      playerCount: room.players.size, phase: room.quick.phase,
+      remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - now)) : 0,
+    };
+  }
+
+  function newRoom(now, quick = false) {
+    if (rooms.size >= MAX_ROOMS) throw new RequestError(503, 'All rooms are occupied. Try again shortly.');
+    let code;
+    do {
+      code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+    } while (rooms.has(code));
+    const room = { code, createdAt: now, players: new Map() };
+    if (quick) {
+      room.quick = { phase: 'waiting', startsAt: null, startedAt: null, pilots: new Map(), hostId: null, hostName: '' };
+      advertisedQuickCode = code;
+    }
+    rooms.set(code, room);
+    return room;
+  }
+
+  function joinableRoom(code, quickOnly = false) {
+    if (typeof code !== 'string' || !/^[A-Z2-9]{6}$/.test(code.trim().toUpperCase())) throw new RequestError(400, 'Enter a six-character room code.');
+    const room = rooms.get(code.trim().toUpperCase());
+    if (!room || (quickOnly && !room.quick)) throw new RequestError(404, 'Room not found or expired.');
+    if (room.quick?.phase === 'finished') throw new RequestError(409, 'This quick game has finished. Start a new quick game.');
+    const count = room.quick ? room.quick.pilots.size : room.players.size;
+    if (count >= ROOM_CAPACITY) throw new RequestError(409, 'This room is full (six pilots).');
+    return room;
+  }
 
   function roomSnapshot(room, viewer, ack = 0, allowCompact = false) {
+    advanceQuick(room, performance.now());
     const revision = ++snapshotRevision;
     // These histories only grow and survive respawns. Size or membership
     // changes require a new full snapshot, acknowledged before omission.
@@ -643,10 +832,25 @@ function createMultiplayerService({
     return snapshot(room, revision, allowCompact && ack >= viewer.historyRevision);
   }
 
-  function removePlayer(session) {
+  function removePlayer(session, now = performance.now()) {
+    const { room, player } = session;
+    advanceQuick(room, now);
     sessions.delete(session.player.token);
-    session.room.players.delete(session.player.id);
-    if (session.room.players.size === 0) rooms.delete(session.room.code);
+    room.players.delete(player.id);
+    if (room.quick) {
+      const match = room.quick;
+      if (match.startedAt === null) match.pilots.delete(player.id);
+      else {
+        const pilot = match.pilots.get(player.id);
+        if (pilot && pilot.status !== 'eliminated') pilot.status = 'disconnected';
+      }
+      if (match.hostId === player.id && match.startedAt === null) match.hostId = room.players.keys().next().value || null;
+      advanceQuick(room, now);
+    }
+    if (room.players.size === 0) {
+      retireQuickInvitation(room);
+      rooms.delete(room.code);
+    }
   }
 
   function expire(now) {
@@ -654,10 +858,11 @@ function createMultiplayerService({
       if (now - room.createdAt >= ROOM_LIFETIME) {
         for (const player of room.players.values()) sessions.delete(player.token);
         rooms.delete(room.code);
+        retireQuickInvitation(room);
         continue;
       }
       for (const player of room.players.values()) {
-        if (now - player.lastSeen >= PLAYER_TIMEOUT) removePlayer({ room, player });
+        if (now - player.lastSeen >= PLAYER_TIMEOUT) removePlayer({ room, player }, now);
       }
     }
   }
@@ -671,9 +876,17 @@ function createMultiplayerService({
     previousTime = now;
     while (accumulated + 1e-9 >= STEP) {
       for (const room of rooms.values()) {
-        const ships = [...room.players.values()].map(player => ({ id: player.id, state: { ...player.ship } }));
-        for (const player of room.players.values()) {
+        advanceQuick(room, now);
+        if (room.quick && room.quick.phase !== 'racing') continue;
+        const activePlayers = [...room.players.values()].filter(player => !room.quick || room.quick.pilots.get(player.id)?.status === 'active');
+        const ships = activePlayers.map(player => ({ id: player.id, state: { ...player.ship } }));
+        for (const player of activePlayers) {
           if (player.ship.crashState === 'wrecked') {
+            if (room.quick) {
+              room.quick.pilots.get(player.id).status = 'eliminated';
+              player.input = NEUTRAL_INPUT;
+              continue;
+            }
             player.wreckedAt ??= now;
             if (now - player.wreckedAt >= RESPAWN_DELAY) {
               const oldShip = player.ship;
@@ -687,9 +900,14 @@ function createMultiplayerService({
           }
           const input = now - player.lastInput <= INPUT_TIMEOUT ? player.input : NEUTRAL_INPUT;
           const ownPrevious = ships.find(ship => ship.id === player.id);
-          updateFlight(player.ship, input, STEP, slipstreamLeader(ownPrevious, ships));
-          if (player.ship.clearedRings.size > MAX_HISTORY_ITEMS || player.ship.collectedRunes.size > MAX_HISTORY_ITEMS) removePlayer({ room, player });
+          updateFlight(player.ship, input, STEP, slipstreamLeader(ownPrevious, ships), true);
+          if (room.quick && player.ship.crashState === 'wrecked') {
+            room.quick.pilots.get(player.id).status = 'eliminated';
+            player.input = NEUTRAL_INPUT;
+          }
+          if (player.ship.clearedRings.size > MAX_HISTORY_ITEMS || player.ship.collectedRunes.size > MAX_HISTORY_ITEMS) removePlayer({ room, player }, now);
         }
+        advanceQuick(room, now);
       }
       accumulated = Math.max(0, accumulated - STEP);
     }
@@ -699,7 +917,7 @@ function createMultiplayerService({
   timer.unref();
 
   function newPlayer(room, name, now) {
-    const usedSlots = new Set([...room.players.values()].map(player => player.slot));
+    const usedSlots = new Set([...(room.quick?.pilots.values() || room.players.values())].map(player => player.slot));
     let slot = 0;
     while (usedSlots.has(slot)) slot += 1;
     const player = {
@@ -710,6 +928,18 @@ function createMultiplayerService({
     };
     room.players.set(player.id, player);
     sessions.set(player.token, { room, player });
+    if (room.quick) {
+      const match = room.quick;
+      match.pilots.set(player.id, { id: player.id, name, status: 'active', slot });
+      if (!match.hostId) { match.hostId = player.id; match.hostName = name; }
+      if (match.phase === 'waiting' && room.players.size >= 2) {
+        match.phase = 'countdown';
+        match.startsAt = now + QUICK_COUNTDOWN_MS;
+      }
+      // A full match is permanently retired from public advertising, even if
+      // someone later leaves. A new lobby can then be hosted without cycling.
+      if (match.pilots.size >= ROOM_CAPACITY) retireQuickInvitation(room);
+    }
     return player;
   }
 
@@ -751,7 +981,19 @@ function createMultiplayerService({
       return true;
     }
     if (action === 'status' && request.method === 'GET') {
-      sendJson(response, 200, { available: true, flightBounds: true });
+      sendJson(response, 200, { available: true, flightBounds: true, quickMultiplayer: true, flightTube: true });
+      return true;
+    }
+    if (action === 'quick') {
+      request.resume();
+      if (request.method !== 'GET') {
+        response.setHeader('Allow', 'GET');
+        sendJson(response, 405, { error: 'Use GET to check quick game invitations.' });
+      } else {
+        const now = performance.now();
+        expire(now);
+        sendJson(response, 200, { invitation: quickInvitation(now) });
+      }
       return true;
     }
     if (!WRITE_ACTIONS.has(action)) {
@@ -778,22 +1020,36 @@ function createMultiplayerService({
       if (action === 'create') {
         checkKeys(body, ['name']);
         const name = playerName(body.name);
-        if (rooms.size >= MAX_ROOMS) throw new RequestError(503, 'All rooms are occupied. Try again shortly.');
-        let code;
-        do {
-          code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
-        } while (rooms.has(code));
-        const room = { code, createdAt: now, players: new Map() };
-        rooms.set(code, room);
+        const room = newRoom(now);
         const player = newPlayer(room, name, now);
         sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
       } else if (action === 'join') {
         checkKeys(body, ['code', 'name']);
         const name = playerName(body.name);
-        if (typeof body.code !== 'string' || !/^[A-Z2-9]{6}$/.test(body.code.trim().toUpperCase())) throw new RequestError(400, 'Enter a six-character room code.');
-        const room = rooms.get(body.code.trim().toUpperCase());
-        if (!room) throw new RequestError(404, 'Room not found or expired.');
-        if (room.players.size >= ROOM_CAPACITY) throw new RequestError(409, 'This room is full (six pilots).');
+        const room = joinableRoom(body.code);
+        const player = newPlayer(room, name, now);
+        sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
+      } else if (action === 'quick-start') {
+        const expectsRoom = Object.hasOwn(body, 'code');
+        checkKeys(body, expectsRoom ? ['name', 'code'] : ['name']);
+        const name = playerName(body.name);
+        if (expectsRoom && (typeof body.code !== 'string' || !/^[A-Z2-9]{6}$/.test(body.code.trim().toUpperCase()))) {
+          throw new RequestError(400, 'Enter a six-character room code.');
+        }
+        let room = advertisedQuickRoom(now);
+        if (expectsRoom && (!room || room.code !== body.code.trim().toUpperCase() || room.players.size !== 1)) {
+          throw new RequestError(409, 'This quick game invitation has changed. Check for a new invitation.');
+        }
+        if (room && (room.quick.phase !== 'waiting' || room.players.size >= 2)) {
+          throw new RequestError(409, 'A quick game is already starting. Accept its invitation to join.');
+        }
+        room ||= newRoom(now, true);
+        const player = newPlayer(room, name, now);
+        sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
+      } else if (action === 'quick-join') {
+        checkKeys(body, ['name', 'code']);
+        const name = playerName(body.name);
+        const room = joinableRoom(body.code, true);
         const player = newPlayer(room, name, now);
         sendJson(response, 200, { token: player.token, playerId: player.id, ...roomSnapshot(room, player) });
       } else if (action === 'sync') {
@@ -805,8 +1061,9 @@ function createMultiplayerService({
         }
         const input = playerInput(body.input);
         const { room, player } = sessionFor(body.token, now);
+        advanceQuick(room, now);
         if (!sequenced || body.sequence > player.lastSequence) {
-          player.input = input;
+          player.input = !room.quick || (room.quick.phase === 'racing' && room.quick.pilots.get(player.id)?.status === 'active') ? input : NEUTRAL_INPUT;
           player.lastInput = now;
           if (sequenced) player.lastSequence = body.sequence;
         }
@@ -815,7 +1072,7 @@ function createMultiplayerService({
       } else {
         checkKeys(body, ['token']);
         const session = sessionFor(body.token, now);
-        removePlayer(session);
+        removePlayer(session, now);
         sendJson(response, 200, { left: true });
       }
     } catch (error) {
@@ -835,6 +1092,7 @@ function createMultiplayerService({
       clearInterval(timer);
       rooms.clear();
       sessions.clear();
+      advertisedQuickCode = null;
     },
   };
 }
