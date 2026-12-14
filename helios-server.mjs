@@ -6,10 +6,12 @@ const MAX_SPEED = 4000;
 const BASE_FOV = 74;
 const GATE_SPACING = 1100;
 const MULTIPLAYER_GATE_SPACING = GATE_SPACING * 3;
+const MULTIPLAYER_FINISH_INDEX = 19;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
 const MULTIPLAYER_RING_COUNT = 20;
-const MULTIPLAYER_RING_SCALE = 3;
+const MULTIPLAYER_RING_SCALE = 1.5;
+const MULTIPLAYER_RING_TUBE = 39;
 const FLIGHT_EXTENT_X = 20000;
 const FLIGHT_EXTENT_Z = 100000;
 const LOW_SPEED_ACCELERATION = 300;
@@ -123,19 +125,45 @@ function ringAt(index, multiplayer = false) {
   const ring = {
     ...trackObject(station, Math.sin(station / 1450) * 210, 465 + Math.sin(station / 880) * 215),
     radius: 3 * (125 + Math.cos(sizeStation / 1030) * 17) * scale,
-    tube: 13 * scale,
+    tube: multiplayer ? MULTIPLAYER_RING_TUBE : 13,
   };
-  // Keep the whole enlarged opening clear of the surrounding ground.
+  // Preserve the course centreline while shrinking the multiplayer opening.
+  const clearanceRadius = multiplayer ? ring.radius * 2 : ring.radius;
   const samples = 20;
   for (let i = 0; i <= samples; i += 1) {
     const angle = Math.PI * i / samples;
-    const offset = Math.cos(angle) * ring.radius;
+    const offset = Math.cos(angle) * clearanceRadius;
     const ground = terrainHeight(ring.x + ring.rightX * offset, ring.z + ring.rightZ * offset);
-    ring.y = Math.max(ring.y, ground + Math.sin(angle) * ring.radius + 65);
+    ring.y = Math.max(ring.y, ground + Math.sin(angle) * clearanceRadius + 65);
   }
   if (cache.size === 256) cache.delete(cache.keys().next().value);
   cache.set(index, ring);
   return ring;
+}
+
+function crossesMultiplayerFinish(previous, current) {
+  if (previous.crashState || current.crashState) return false;
+  const ring = ringAt(MULTIPLAYER_FINISH_INDEX, true);
+  const startX = previous.x - ring.x;
+  const startZ = previous.z - ring.z;
+  const endX = current.x - ring.x;
+  const endZ = current.z - ring.z;
+  const start = ring.rightX * startZ - ring.rightZ * startX;
+  const end = ring.rightX * endZ - ring.rightZ * endX;
+  if (!(start < 0 && end >= 0)) return false;
+  const fraction = -start / (end - start);
+  const x = startX + (endX - startX) * fraction;
+  const z = startZ + (endZ - startZ) * fraction;
+  const alt = previous.altitude + (current.altitude - previous.altitude) * fraction;
+  return Math.hypot(ring.rightX * x + ring.rightZ * z, alt - ring.y) < ring.radius - ring.tube - SHIP_RADIUS;
+}
+
+function multiplayerRaceProgress(ship) {
+  const finish = ringAt(MULTIPLAYER_FINISH_INDEX, true);
+  // Near the finish, measure against the same tilted plane used for crossing.
+  const planeWeight = smoothStep(finish.z - MULTIPLAYER_GATE_SPACING, finish.z - MULTIPLAYER_GATE_SPACING / 2, ship.z);
+  const station = ship.z - planeWeight * (ship.x - finish.x) * finish.rightZ / finish.rightX;
+  return Math.round(clamp(station + 500, 0, finish.z + 500));
 }
 
 function multiplayerRingWindow(z) {
@@ -628,6 +656,9 @@ const POSE_LIMITS = {
   speed: [0, 4000], lateralSpeed: [-330, 330],
 };
 const POSE_FIELDS = [...Object.keys(POSE_LIMITS), 'crashState'];
+const FINISH_POSITION_FIELDS = ['x', 'z', 'altitude'];
+// One local physics step covers at most 67 m at top speed, plus drift and bounce.
+const MAX_FINISH_STEP = 100;
 const SHIP_FIELDS = [
   'x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'speed', 'lateralSpeed',
   'cameraFov', 'clearance', 'trackOffset', 'hull', 'damageFlash', 'impactX',
@@ -746,6 +777,21 @@ function playerPose(value) {
   return pose;
 }
 
+function finishPosition(value, destination) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid finish position.');
+  checkKeys(value, FINISH_POSITION_FIELDS);
+  for (const field of FINISH_POSITION_FIELDS) {
+    const [min, max] = POSE_LIMITS[field];
+    if (!Number.isFinite(value[field]) || value[field] < min || value[field] > max) {
+      throw new RequestError(400, 'Finish position is outside the flight area.');
+    }
+  }
+  if (Math.hypot(value.x - destination.x, value.z - destination.z, value.altitude - destination.altitude) > MAX_FINISH_STEP) {
+    throw new RequestError(400, 'Finish segment exceeds one flight step.');
+  }
+  return value;
+}
+
 function entryPoseRelay(body, fields) {
   const enabled = body.poseRelay === true;
   checkKeys(body, enabled ? [...fields, 'poseRelay'] : fields);
@@ -801,6 +847,17 @@ function publicPose(ship) {
   return Object.fromEntries(POSE_FIELDS.map(field => [field, ship[field]]));
 }
 
+function raceStandings(match) {
+  const groups = { finished: 0, active: 1, eliminated: 2, disconnected: 2 };
+  const pilots = [...match.pilots.values()];
+  const ordered = [...pilots].sort((first, second) => groups[first.status] - groups[second.status]
+    || (first.finishPlace ?? 0) - (second.finishPlace ?? 0)
+    || second.progress - first.progress || first.slot - second.slot);
+  return pilots.map(({ id, name, status, progress, finishMs }) => ({
+    id, name, status, progress, finishMs, place: ordered.findIndex(pilot => pilot.id === id) + 1,
+  }));
+}
+
 function snapshot(room, revision, players) {
   return {
     code: room.code,
@@ -808,7 +865,7 @@ function snapshot(room, revision, players) {
     match: room.quick ? {
       phase: room.quick.phase,
       remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - performance.now())) : 0,
-      pilots: [...room.quick.pilots.values()].map(({ id, name, status }) => ({ id, name, status })),
+      pilots: raceStandings(room.quick),
     } : null,
     players,
   };
@@ -881,6 +938,18 @@ function createMultiplayerService({
     }
   }
 
+  function recordQuickProgress(match, pilot, previous, next, now) {
+    if (!pilot || pilot.status !== 'active') return;
+    pilot.progress = multiplayerRaceProgress(next);
+    if (next.crashState === 'wrecked') {
+      pilot.status = 'eliminated';
+    } else if (crossesMultiplayerFinish(previous, next)) {
+      pilot.status = 'finished';
+      pilot.finishMs = Math.max(0, Math.round(now - match.startedAt));
+      pilot.finishPlace = ++match.finishCount;
+    }
+  }
+
   function advertisedQuickRoom(now) {
     const room = rooms.get(advertisedQuickCode);
     if (!room?.quick) return null;
@@ -911,7 +980,7 @@ function createMultiplayerService({
     } while (rooms.has(code));
     const room = { code, createdAt: now, players: new Map() };
     if (quick) {
-      room.quick = { phase: 'waiting', startsAt: null, startedAt: null, pilots: new Map(), hostId: null, hostName: '' };
+      room.quick = { phase: 'waiting', startsAt: null, startedAt: null, pilots: new Map(), hostId: null, hostName: '', finishCount: 0 };
       advertisedQuickCode = code;
     }
     rooms.set(code, room);
@@ -970,7 +1039,7 @@ function createMultiplayerService({
       if (match.startedAt === null) match.pilots.delete(player.id);
       else {
         const pilot = match.pilots.get(player.id);
-        if (pilot && pilot.status !== 'eliminated') pilot.status = 'disconnected';
+        if (pilot?.status === 'active') pilot.status = 'disconnected';
       }
       if (match.hostId === player.id && match.startedAt === null) match.hostId = room.players.keys().next().value || null;
       advanceQuick(room, now);
@@ -1032,10 +1101,9 @@ function createMultiplayerService({
           const ownPrevious = ships.find(ship => ship.id === player.id);
           updateFlight(player.ship, input, STEP, slipstreamLeader(ownPrevious, ships), true);
           player.poseSample = { sequence: ++player.poseSequence, time: now };
-          if (room.quick && player.ship.crashState === 'wrecked') {
-            room.quick.pilots.get(player.id).status = 'eliminated';
-            player.input = NEUTRAL_INPUT;
-          }
+          const pilot = room.quick?.pilots.get(player.id);
+          recordQuickProgress(room.quick, pilot, ownPrevious.state, player.ship, now);
+          if (pilot && pilot.status !== 'active') player.input = NEUTRAL_INPUT;
           if (player.ship.clearedRings.size > MAX_HISTORY_ITEMS || player.ship.collectedRunes.size > MAX_HISTORY_ITEMS) removePlayer({ room, player }, now);
         }
         advanceQuick(room, now);
@@ -1062,7 +1130,7 @@ function createMultiplayerService({
     sessions.set(player.token, { room, player });
     if (room.quick) {
       const match = room.quick;
-      match.pilots.set(player.id, { id: player.id, name, status: 'active', slot });
+      match.pilots.set(player.id, { id: player.id, name, status: 'active', slot, progress: 0, finishMs: null });
       if (!match.hostId) { match.hostId = player.id; match.hostName = name; }
       if (match.phase === 'waiting' && room.players.size >= 2) {
         match.phase = 'countdown';
@@ -1079,6 +1147,7 @@ function createMultiplayerService({
     sendJson(response, 200, {
       token: player.token, playerId: player.id,
       ...(player.poseRelay && { poseRelay: true, poseTimeline: true }),
+      ...(player.poseRelay && room.quick && { finishSegment: true }),
       ...roomSnapshot(room, player, 0, false, true),
     });
   }
@@ -1194,7 +1263,10 @@ function createMultiplayerService({
         const content = relay ? 'pose' : 'input';
         const timed = relay && Object.hasOwn(body, 'sampleTime');
         const keys = sequenced ? ['token', content, 'sequence', 'ack'] : ['token', content];
-        checkKeys(body, timed ? [...keys, 'sampleTime', 'motionBlocked'] : keys);
+        if (timed) keys.push('sampleTime', 'motionBlocked');
+        const hasFinish = timed && Object.hasOwn(body, 'finishFrom');
+        if (hasFinish) keys.push('finishFrom');
+        checkKeys(body, keys);
         if (sequenced && (!Number.isSafeInteger(body.sequence) || body.sequence < 1
           || !Number.isSafeInteger(body.ack) || body.ack < 0)) {
           throw new RequestError(400, 'Invalid update sequence.');
@@ -1203,6 +1275,7 @@ function createMultiplayerService({
           throw new RequestError(400, 'Invalid pose sample.');
         }
         const update = relay ? playerPose(body.pose) : playerInput(body.input);
+        const finishFrom = hasFinish ? finishPosition(body.finishFrom, update) : null;
         const { room, player } = sessionFor(body.token, now);
         if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
         advanceQuick(room, now);
@@ -1211,10 +1284,11 @@ function createMultiplayerService({
           const canFly = !room.quick || (room.quick.phase === 'racing' && pilot?.status === 'active');
           if (relay) {
             if (canFly) {
+              // A reported exact step avoids missing curved motion between two polls.
+              recordQuickProgress(room.quick, pilot, finishFrom || player.ship, update, now);
               Object.assign(player.ship, update);
               player.poseBlocked = timed && body.motionBlocked;
               player.poseSample = { sequence: body.sequence, time: timed ? body.sampleTime : now };
-              if (pilot && update.crashState === 'wrecked') pilot.status = 'eliminated';
             }
           } else {
             player.input = canFly ? update : NEUTRAL_INPUT;
