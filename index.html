@@ -48,12 +48,19 @@ input {
 
 .site-shell {
   --menu-height: 68px;
+  --hud-top: calc(var(--menu-height) + 12px);
+  --hud-left: clamp(78px, 9vw, 154px);
+  --mirror-height: clamp(38px, 7.2dvh, 72px);
   position: relative;
   width: 100%;
   height: 100%;
   min-height: 100dvh;
   background: var(--page);
   color: var(--text);
+}
+
+.site-shell.is-moving {
+  --hud-top: max(12px, env(safe-area-inset-top));
 }
 
 .topbar {
@@ -608,10 +615,6 @@ input {
   opacity: 0.8;
 }
 
-#multiplayer-roster:not([hidden]) ~ .flight-readout {
-  right: calc(clamp(104px, 22vw, 168px) + 32px);
-}
-
 .site-shell.is-moving .multiplayer-invite {
   top: max(12px, env(safe-area-inset-top));
 }
@@ -735,11 +738,6 @@ input {
     padding: 8px;
   }
 
-  #multiplayer-roster:not([hidden]) ~ .flight-readout {
-    top: max(27%, calc(var(--menu-height) + 108px));
-    right: 136px;
-    width: 112px;
-  }
 }
 
 .ai-panel {
@@ -1184,7 +1182,6 @@ input {
   height: 100%;
 }
 
-.flight-status,
 .fps-readout,
 .flight-readout,
 .flight-reticle,
@@ -1194,7 +1191,7 @@ input {
 }
 
 .fps-readout {
-  top: calc(var(--menu-height) + 12px);
+  top: var(--hud-top);
   right: max(12px, env(safe-area-inset-right));
   z-index: 4;
   min-width: 56px;
@@ -1208,86 +1205,102 @@ input {
   text-align: center;
 }
 
-.site-shell.is-moving .fps-readout {
-  top: max(12px, env(safe-area-inset-top));
-}
-
-.flight-status {
-  top: calc(var(--menu-height) + 14px);
-  left: clamp(78px, 9vw, 154px);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: #b4c7d1;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.15em;
-  text-shadow: 0 1px 6px #07121c;
-}
-
-.status-light {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #8ef2c0;
-  box-shadow: 0 0 10px #6affbc;
-}
-
-.status-divider {
-  color: #607482;
-}
-
 .flight-readout {
-  top: max(23%, calc(var(--menu-height) + 15px));
-  right: 13%;
-  z-index: 1;
-  width: 178px;
+  right: max(clamp(12px, 2vw, 32px), env(safe-area-inset-right));
+  bottom: max(28%, 194px);
+  z-index: 3;
+  display: grid;
+  gap: 6px;
+  width: clamp(128px, 16vw, 176px);
+  padding: 8px 10px;
+  border: 1px solid #68939169;
+  border-radius: 6px;
+  background: #0c1a23dc;
   color: #e5f0f2;
-  text-shadow: 0 2px 8px #07121c;
-}
-
-.readout-kicker {
-  margin: 0 0 6px;
-  color: #a9c4ce;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-}
-
-.flight-readout h1 {
-  margin: 0;
-  font-size: 25px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-}
-
-.readout-rule {
-  height: 1px;
-  margin: 13px 0 10px;
-  background: linear-gradient(90deg, #b7d7db9c, transparent);
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
 
 .telemetry-row {
   display: flex;
   justify-content: space-between;
-  margin: 8px 0;
+  align-items: baseline;
+  gap: 4px;
   color: #aac0c9;
   font-size: 8px;
   font-weight: 700;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.05em;
 }
 
 .telemetry-row strong {
   color: #ecf5f4;
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
 .telemetry-row small {
   color: #9fb7be;
   font-size: 7px;
+}
+
+.rear-view-display {
+  position: absolute;
+  top: var(--hud-top);
+  left: 50%;
+  z-index: 4;
+  width: clamp(96px, 26vw, 360px);
+  height: var(--mirror-height);
+  overflow: hidden;
+  border: 2px solid #718a96;
+  border-radius: 7px;
+  background: #111e27;
+  box-shadow: 0 3px 12px #071018b8;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#rear-view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: scaleX(-1);
+}
+
+.rear-view-display > span {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  padding: 2px 4px;
+  border-radius: 2px;
+  background: #0c1b24df;
+  color: #beddd7;
+  font: 700 7px/1.2 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.target-lock {
+  position: absolute;
+  top: calc(var(--hud-top) + var(--mirror-height) + 5px);
+  left: 50%;
+  z-index: 4;
+  max-width: clamp(94px, 26vw, 240px);
+  overflow: hidden;
+  padding: 3px 7px;
+  border: 1px solid #6a989675;
+  border-radius: 4px;
+  background: #0c1b24e6;
+  color: #c1d5dc;
+  font: 700 9px/1.2 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.05em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.target-lock.is-locked {
+  border-color: #ffc385b3;
+  color: #ffd9a3;
 }
 
 .flight-reticle {
@@ -1500,31 +1513,7 @@ input {
   left: 25%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-}
-
-.console-cluster {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #7f909e;
-  font-size: 7px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-
-.console-cluster i {
-  width: 7px;
-  height: 7px;
-  border: 1px solid #62717b;
-  border-radius: 50%;
-  background: #26343e;
-}
-
-.console-cluster i:first-child {
-  border-color: #80e6c1;
-  background: #55bf9b;
-  box-shadow: 0 0 8px #55bf9b99;
+  justify-content: center;
 }
 
 .console-display {
@@ -1567,6 +1556,70 @@ input {
 
 .flight-control-right {
   right: clamp(16px, 3.7vw, 76px);
+}
+
+.gun-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.gun-button {
+  position: absolute;
+  bottom: max(6.8%, 54px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 9px;
+  border: 1px solid #edaa7c9e;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #4b2b25, #241c21);
+  color: #ffdbb6;
+  box-shadow: inset 0 1px 0 #ffc79637, 0 2px 4px #0007;
+  font: 700 10px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.08em;
+  transform: translateX(-50%);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.gun-left {
+  left: 28%;
+}
+
+.gun-right {
+  left: 72%;
+}
+
+.gun-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.gun-button:enabled:hover,
+.gun-button:enabled:active {
+  border-color: #ffc68d;
+  background: linear-gradient(180deg, #8b4830, #45252a);
+}
+
+.gun-button:focus-visible {
+  outline: 2px solid #ffd4ac;
+  outline-offset: 3px;
+}
+
+.gun-button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .control-caption,
@@ -1827,7 +1880,6 @@ input {
   .flight-control-right { right: 15px; }
   .control-caption { font-size: 6px; margin-bottom: 7px; }
   .control-footer { font-size: 6px; margin-top: 7px; }
-  .cockpit-console .console-cluster { display: none; }
   .cockpit-console .console-controls { right: 35%; left: 35%; justify-content: center; }
   .cockpit-console .console-display { flex-direction: column; gap: 3px; }
   .cockpit-console .console-topline { top: 30%; justify-content: center; }
@@ -1838,7 +1890,7 @@ input {
   .flight-control { --control-size: 106px; bottom: 12px; }
   .control-caption { margin-bottom: 6px; font-size: 6px; }
   .control-footer { margin-top: 6px; font-size: 6px; }
-  .flight-readout { top: max(16%, calc(var(--menu-height) + 15px)); }
+  .flight-readout { bottom: 140px; }
 }
 
 .toast {
@@ -1897,20 +1949,8 @@ input {
     padding: 0 10px;
   }
 
-  .flight-status {
-    left: 72px;
-    gap: 6px;
-    font-size: 7px;
-  }
-
   .flight-readout {
-    top: max(19%, calc(var(--menu-height) + 15px));
-    right: 11%;
-    width: 130px;
-  }
-
-  .flight-readout h1 {
-    font-size: 20px;
+    bottom: 158px;
   }
 
   .flight-reticle {
@@ -1954,20 +1994,6 @@ input {
     left: 13%;
   }
 
-  .console-cluster {
-    gap: 3px;
-    font-size: 6px;
-  }
-
-  .console-cluster i {
-    width: 5px;
-    height: 5px;
-  }
-
-  .console-cluster span {
-    display: none;
-  }
-
   .console-display {
     gap: 5px;
     padding: 7px;
@@ -1987,6 +2013,7 @@ input {
 /* Flight score, hull integrity, and impact feedback. */
 .score-hud,
 .hull-status,
+.target-warning,
 .damage-rim,
 .crash-alert {
   position: absolute;
@@ -1994,8 +2021,8 @@ input {
 }
 
 .score-hud {
-  top: calc(var(--menu-height) + 40px);
-  left: clamp(78px, 9vw, 154px);
+  top: var(--hud-top);
+  left: var(--hud-left);
   z-index: 3;
   display: grid;
   justify-items: start;
@@ -2022,8 +2049,8 @@ input {
 
 .training-clock {
   position: absolute;
-  top: calc(var(--menu-height) + 116px);
-  left: clamp(78px, 9vw, 154px);
+  top: calc(var(--hud-top) + 71px);
+  left: var(--hud-left);
   z-index: 3;
   display: grid;
   justify-items: center;
@@ -2222,6 +2249,23 @@ input {
   background: linear-gradient(90deg, #518f8c, #a3efd0);
 }
 
+.target-warning {
+  inset: 0;
+  z-index: 5;
+  display: none;
+  box-shadow: inset 0 0 0 3px #ffac64, inset 0 0 28px 4px #ff9c556b;
+}
+
+.site-shell.is-targeted .target-warning {
+  display: block;
+  animation: target-warning-pulse 900ms ease-in-out infinite alternate;
+}
+
+@keyframes target-warning-pulse {
+  from { opacity: 0.2; }
+  to { opacity: 1; }
+}
+
 .damage-rim {
   --damage-width: clamp(44px, 11vmin, 110px);
   inset: 0;
@@ -2311,11 +2355,6 @@ input {
   transform: translate(-50%, 0);
 }
 
-.site-shell.is-crashed .status-light {
-  background: #ff917b;
-  box-shadow: 0 0 10px #f16b59;
-}
-
 .site-shell.is-crashed .flight-reticle {
   opacity: 0.18;
 }
@@ -2323,7 +2362,11 @@ input {
 .site-shell.is-finish-view .cockpit-frame,
 .site-shell.is-finish-view .flight-reticle,
 .site-shell.is-finish-view .slipstream-indicator,
-.site-shell.is-finish-view .damage-rim {
+.site-shell.is-finish-view .damage-rim,
+.site-shell.is-finish-view .rear-view-display,
+.site-shell.is-finish-view .target-lock,
+.site-shell.is-finish-view .target-warning,
+.site-shell.is-finish-view .gun-controls {
   display: none;
 }
 
@@ -2333,6 +2376,22 @@ input {
 }
 
 @media (max-width: 700px) {
+  .site-shell {
+    --hud-left: max(22px, env(safe-area-inset-left));
+  }
+
+  .gun-button {
+    bottom: max(8%, 48px);
+  }
+
+  .gun-left {
+    left: max(164px, 28%);
+  }
+
+  .gun-right {
+    left: min(calc(100% - 164px), 72%);
+  }
+
   .hull-status {
     width: clamp(88px, 24vw, 155px);
     bottom: 12px;
@@ -2348,9 +2407,36 @@ input {
 }
 
 @media (max-width: 480px) {
+  .site-shell {
+    --hud-left: max(14px, env(safe-area-inset-left));
+  }
+
+  .site-shell .multiplayer-roster {
+    width: 100px;
+  }
+
+  .flight-readout {
+    bottom: 198px;
+  }
+
+  .gun-button {
+    bottom: 146px;
+    min-width: 56px;
+    gap: 4px;
+    padding: 0 5px;
+    font-size: 9px;
+  }
+
+  .gun-left {
+    left: 33%;
+  }
+
+  .gun-right {
+    left: 67%;
+  }
+
   .training-clock {
-    top: calc(var(--menu-height) + 104px);
-    left: 72px;
+    top: calc(var(--hud-top) + 63px);
   }
 
   .training-result-card {
@@ -2387,7 +2473,6 @@ input {
   }
 
   .score-hud {
-    left: 74px;
     gap: 4px;
   }
 
@@ -2409,6 +2494,21 @@ input {
 @media (max-width: 380px) {
   .flight-control {
     --control-size: 96px;
+  }
+
+  .gun-button {
+    bottom: 130px;
+  }
+
+  .flight-readout {
+    bottom: 182px;
+  }
+}
+
+@media (max-height: 450px) and (min-width: 481px) {
+  .flight-readout {
+    right: max(174px, 24vw);
+    bottom: 136px;
   }
 }
 
@@ -2432,6 +2532,10 @@ input {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .site-shell.is-targeted .target-warning {
+    animation: none;
+  }
+
   .damage-rim,
   .crash-alert,
   .frame-top,
@@ -2561,7 +2665,12 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose; left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose; left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose. In multiplayer, press Space or F to fire both lasers."></canvas>
+        <section class="rear-view-display" aria-label="Rear view">
+          <canvas id="rear-view" aria-hidden="true"></canvas>
+          <span aria-hidden="true">REAR VIEW</span>
+        </section>
+        <div class="target-lock" id="target-lock" role="status" aria-atomic="true" hidden>SEARCHING</div>
         <div class="fps-readout" title="Actual rendered frames per second. A dash means no active rendering.">
           <span id="fps-value">—</span> <span>FPS</span>
         </div>
@@ -2577,7 +2686,6 @@ input {
         <div class="multiplayer-countdown" id="multiplayer-countdown" role="status" aria-live="polite" aria-atomic="true" hidden>
           <strong id="multiplayer-countdown-text">Waiting for another pilot</strong>
         </div>
-        <div class="flight-status"><span class="status-light"></span><span>FLIGHT SIMULATION</span><span class="status-divider">/</span><span>SYSTEMS ONLINE</span></div>
         <section class="score-hud" aria-label="Flight score">
           <span class="score-caption">YOUR SCORE</span>
           <strong class="score-number" id="score-value">000000</strong>
@@ -2596,9 +2704,6 @@ input {
           <button class="ai-dismiss" id="ai-dismiss" type="button">Dismiss AI</button>
         </section>
         <section class="flight-readout" aria-label="Flight telemetry">
-          <p class="readout-kicker" id="flight-mode">SURFACE FLIGHT</p>
-          <h1>Vesper&nbsp; IV</h1>
-          <div class="readout-rule"></div>
           <div class="telemetry-row"><span id="clearance-label">ALTITUDE</span><strong><span id="altitude-value">1.2</span> <small>KM</small></strong></div>
           <div class="telemetry-row"><span>AIR SPEED</span><strong><span id="speed-value">084</span> <small>M/S</small></strong></div>
           <div class="telemetry-row"><span>HULL TEMP</span><strong>−32 <small>°C</small></strong></div>
@@ -2617,9 +2722,7 @@ input {
           <div class="cockpit-console">
             <div class="console-topline"><span>HELIOS EXPLORER</span><span>MK-IV&nbsp; / &nbsp;SURFACE CRAFT</span></div>
             <div class="console-controls">
-              <div class="console-cluster"><i></i><i></i><i></i><span>THRUST</span></div>
               <div class="console-display"><span>VECTOR</span><strong><span id="heading-value">032</span>&deg;</strong><span id="flight-state">STABLE</span></div>
-              <div class="console-cluster console-cluster-right"><i></i><i></i><i></i><span>SHIELDS</span></div>
             </div>
           </div>
           <div class="console-edge"></div>
@@ -2643,10 +2746,21 @@ input {
           </div>
           <div class="control-footer" id="look-help"><span>ARROWS / DRAG</span><span class="alternate-keys">I J K L</span></div>
         </section>
+        <div class="gun-controls" id="gun-controls" role="group" aria-label="Laser controls" hidden>
+          <button class="gun-button gun-left" id="gun-left" type="button" data-fire aria-label="Fire both lasers from the left panel" aria-keyshortcuts="Space F" title="Fire both lasers (Space or F)" disabled>
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
+            <span>FIRE</span>
+          </button>
+          <button class="gun-button gun-right" id="gun-right" type="button" data-fire aria-label="Fire both lasers from the right panel" aria-keyshortcuts="Space F" title="Fire both lasers (Space or F)" disabled>
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
+            <span>FIRE</span>
+          </button>
+        </div>
         <section class="hull-status" aria-label="Hull integrity">
           <div class="hull-heading"><span>HULL</span><strong><span id="hull-value">100</span>%</strong></div>
           <progress id="hull-meter" max="100" value="100" aria-label="Hull integrity">100%</progress>
         </section>
+        <div class="target-warning" aria-hidden="true"></div>
         <div class="damage-rim" aria-hidden="true"></div>
         <section class="training-finish" id="training-finish" role="dialog" aria-modal="true" aria-labelledby="training-finish-title" aria-describedby="training-score-label training-final-score" hidden>
           <div class="training-result-card">
@@ -2716,6 +2830,8 @@ const HIGH_SPEED_ACCELERATION = 150;
 const THRUST_ROLLOFF_SPEED = 1100;
 const BRAKING = 600;
 const LATERAL_SPEED = 330;
+const STRAFE_RESPONSE = 5;
+const MULTIPLAYER_STRAFE_RESPONSE = 19;
 const SHIP_RADIUS = 12;
 const GROUND_CLEARANCE = 18;
 const RING_DAMAGE = 5;
@@ -2987,16 +3103,22 @@ function createFlightState(multiplayer = false) {
   };
 }
 
-function damage(state, amount, warning, impactX = 0, impactY = -1) {
+function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = true) {
   state.hull = Math.max(0, state.hull - amount);
-  state.speed *= IMPACT_SPEED_FACTOR;
-  state.lateralSpeed *= IMPACT_SPEED_FACTOR;
-  state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
+  if (slowsShip) {
+    state.speed *= IMPACT_SPEED_FACTOR;
+    state.lateralSpeed *= IMPACT_SPEED_FACTOR;
+    state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
+  }
   state.damageFlash = 0.42;
   state.hullWarning = warning;
   state.impactX = impactX;
   state.impactY = impactY;
   if (state.hull === 0) state.crashState = 'falling';
+}
+
+function applyLaserHit(state, impactX, impactY) {
+  if (!state.crashState) damage(state, 10, 'LASER HIT', impactX, impactY, false);
 }
 
 function moveHorizontally(state, forwardSpeed, dt, multiplayer = false) {
@@ -3331,9 +3453,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   state.speed = drivenSpeed + state.slipstreamBoost;
   state.heading = (state.heading + input.yaw * 0.65 * dt + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt, -MAX_PITCH, MAX_PITCH);
-  // Three times the former maximum drift gives the left stick a useful,
-  // proportional sideways response at full deflection.
-  state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-5 * dt));
+  // In the tube a dodge starts and reverses faster, with the same top drift speed.
+  const strafeResponse = multiplayer ? MULTIPLAYER_STRAFE_RESPONSE : STRAFE_RESPONSE;
+  state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-strafeResponse * dt));
   if (multiplayer && state.tubeContact) {
     // The steering and drift controls can point outwards again on the very
     // next tick. Keep the escape angle until the craft clears the contact.
@@ -3394,7 +3516,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -3649,6 +3771,11 @@ const TUBE_NEAR_PLANE = 0.75;
 const TUBE_CAMERA_CLEARANCE = 48;
 const SHIP_MODEL_SCALE = 2;
 const FINISH_TINT = '#ffd275';
+const LASER_CORE = '#fff2d4';
+const LASER_EDGE = '#ff7957';
+const LASER_TRAIL_MS = 42;
+const REAR_RANGE = 4200;
+const REAR_FRAME_INTERVAL = 1000 / 15;
 const TUBE_FOG = [32, 26, 33];
 const TUBE_MESH = [
   { step: 550, sides: 20 }, { step: 412.5, sides: 24 }, { step: 330, sides: 28 },
@@ -3833,8 +3960,9 @@ function makeTerrainChunk(chunkX, chunkZ, step) {
   };
 }
 
-function createRenderer(canvas, initialLevel = 2) {
+function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView = false } = {}) {
   const context = canvas.getContext('2d', { alpha: false });
+  const rearRenderer = rearCanvas ? createRenderer(rearCanvas, 0, { rearView: true }) : null;
   const terrainChunks = new Map();
   const tubeSlices = new Map();
   const roadVertices = new Map();
@@ -3855,10 +3983,12 @@ function createRenderer(canvas, initialLevel = 2) {
   let repeatedBackground = 0;
   let qualityLevel = Number.isFinite(initialLevel) ? clamp(Math.round(initialLevel), 0, QUALITY_TIERS.length - 1) : 2;
   let quality = QUALITY_TIERS[qualityLevel];
-  let terrainRange = quality.range;
-  let roadRange = quality.road;
-  let gateRange = quality.gates;
+  let terrainRange = rearView ? REAR_RANGE : quality.range;
+  let roadRange = rearView ? REAR_RANGE : quality.road;
+  let gateRange = rearView ? REAR_RANGE : quality.gates;
   let lastRenderTime = 0;
+  let lastRearTime = -Infinity;
+  let lastRearMultiplayer;
   let frameNumber = 0;
   let width = 0;
   let height = 0;
@@ -3872,6 +4002,8 @@ function createRenderer(canvas, initialLevel = 2) {
   }));
 
   function resize() {
+    rearRenderer?.resize();
+    lastRearTime = -Infinity;
     backgroundBitmap = null;
     backgroundKey = '';
     const bounds = canvas.getBoundingClientRect();
@@ -3915,25 +4047,36 @@ function createRenderer(canvas, initialLevel = 2) {
     return qualityLevel;
   }
 
-  function render(ship, rival = null, remotePilots = [], multiplayer = false, { finishGate = false, ownCraft = null, opponentGaps } = {}) {
+  function render(ship, rival = null, remotePilots = [], multiplayer = false, {
+    finishGate = false, ownCraft = null, opponentGaps, laserShots = [], lockedTargetId = null, serverTime,
+  } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
     const localShip = ship;
     if (multiplayer) ship = tubeCamera(localShip);
     const showFinishGate = multiplayer && finishGate;
     const now = performance.now();
+    if (rearRenderer && (lastRearMultiplayer !== multiplayer || now - lastRearTime >= REAR_FRAME_INTERVAL)) {
+      lastRearTime = now;
+      lastRearMultiplayer = multiplayer;
+      rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
+        bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer, { laserShots, serverTime });
+    }
     const blend = frameNumber === 0 ? 1 : 1 - Math.exp(-6 * clamp((now - lastRenderTime) / 1000, 0, 0.1));
     lastRenderTime = now;
-    terrainRange = mix(terrainRange, quality.range, blend);
-    roadRange = mix(roadRange, quality.road, blend);
-    gateRange = mix(gateRange, quality.gates, blend);
+    const terrainTarget = rearView ? REAR_RANGE : quality.range;
+    const roadTarget = rearView ? REAR_RANGE : quality.road;
+    const gateTarget = rearView ? REAR_RANGE : quality.gates;
+    terrainRange = mix(terrainRange, terrainTarget, blend);
+    roadRange = mix(roadRange, roadTarget, blend);
+    gateRange = mix(gateRange, gateTarget, blend);
     // End sub-pixel easing tails so an otherwise static view can be cached.
-    if (Math.abs(terrainRange - quality.range) < 1) terrainRange = quality.range;
-    if (Math.abs(roadRange - quality.road) < 1) roadRange = quality.road;
-    if (Math.abs(gateRange - quality.gates) < 1) gateRange = quality.gates;
+    if (Math.abs(terrainRange - terrainTarget) < 1) terrainRange = terrainTarget;
+    if (Math.abs(roadRange - roadTarget) < 1) roadRange = roadTarget;
+    if (Math.abs(gateRange - gateTarget) < 1) gateRange = gateTarget;
     const terrainFadeStart = terrainRange * 0.74;
     const rivalRange = Math.min(15500, gateRange);
-    const gateDrawRange = multiplayer ? 12000 : gateRange;
+    const gateDrawRange = multiplayer && !rearView ? 12000 : gateRange;
     const runeCache = multiplayer ? multiplayerRuneCache : soloRuneCache;
     frameNumber += 1;
     if (eyeMultiplayer !== multiplayer) terrainChunks.clear();
@@ -3947,8 +4090,8 @@ function createRenderer(canvas, initialLevel = 2) {
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     const fovScale = Math.tan(BASE_FOV * Math.PI / 360) / Math.tan(ship.cameraFov * Math.PI / 360);
-    const focal = Math.max(width * 0.67, height * 0.85) * fovScale;
-    const middleY = height * 0.45;
+    const focal = Math.max(width * (rearView ? 0.52 : 0.67), height * 0.85) * fovScale;
+    const middleY = height * (rearView ? 0.5 : 0.45);
     const horizon = middleY + Math.tan(ship.pitch) * focal;
     const sinYaw = Math.sin(ship.heading);
     const cosYaw = Math.cos(ship.heading);
@@ -3988,6 +4131,13 @@ function createRenderer(canvas, initialLevel = 2) {
     function project(x, y, z) {
       const view = cameraPoint(x, y, z);
       return view.depth < NEAR_PLANE ? null : perspective(view);
+    }
+
+    function rolledPoint(side, up, depth) {
+      return {
+        x: width / 2 + focal * (side * cosRoll + up * sinRoll) / depth,
+        y: middleY + focal * (side * sinRoll - up * cosRoll) / depth,
+      };
     }
 
     function polygon(points, fill, testBounds = true) {
@@ -4158,7 +4308,7 @@ function createRenderer(canvas, initialLevel = 2) {
 
     function drawTube() {
       const { step, sides } = TUBE_MESH[qualityLevel];
-      const distance = Math.max(7200, terrainRange);
+      const distance = rearView ? REAR_RANGE : Math.max(7200, terrainRange);
       const first = Math.max(MULTIPLAYER_TUBE_START_Z, Math.floor((ship.z - distance) / step) * step);
       const last = Math.min(MULTIPLAYER_TUBE_END_Z, Math.ceil((ship.z + distance) / step) * step);
       const faces = [];
@@ -4567,7 +4717,7 @@ function createRenderer(canvas, initialLevel = 2) {
         }
         context.restore();
       }
-      if (label && screen.depth < 10000 && screen.x > 14 && screen.x < width - 14) {
+      if (!rearView && label && screen.depth < 10000 && screen.x > 14 && screen.x < width - 14) {
         const offset = clamp(focal / screen.depth * 20 * SHIP_MODEL_SCALE, 15, 100);
         const tagY = screen.y - offset;
         if (tagY > 16 && tagY < height - 10) {
@@ -4594,13 +4744,20 @@ function createRenderer(canvas, initialLevel = 2) {
       if (screen && screen.depth < rivalRange) {
         const margin = 35 * focal / screen.depth * SHIP_MODEL_SCALE + 28;
         if (screen.x > -margin && screen.x < width + margin && screen.y > -margin && screen.y < height + margin
-          && visible({ x: craft.x, y: craft.altitude, z: craft.z, screen })) gates.push({ craft, label, human, screen });
+          && visible({ x: craft.x, y: craft.altitude, z: craft.z, screen })) {
+          gates.push({ craft, label, human, screen });
+          return true;
+        }
       }
+      return false;
     }
     addCraft(rival, 'AI');
     addCraft(ownCraft, null, true);
+    let lockedCraft;
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
-      if (pilot?.ship && pilot.ship !== localShip) addCraft(pilot.ship, pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), true);
+      if (!pilot?.ship || pilot.ship === localShip) continue;
+      const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), true);
+      if (added && pilot.id === lockedTargetId) lockedCraft = pilot.ship;
     }
     gates.sort((a, b) => b.screen.depth - a.screen.depth);
 
@@ -4783,6 +4940,100 @@ function createRenderer(canvas, initialLevel = 2) {
       context.fillStyle = shade;
       context.fillRect(0, 0, width, height);
     }
+
+    function drawLaserBolt(bolt, elapsed, boltEnd) {
+      const tipTime = Math.min(elapsed, boltEnd) / 1000;
+      const tailTime = Math.max(0, elapsed - LASER_TRAIL_MS) / 1000;
+      if (tipTime < tailTime) return;
+      const tip = cameraPoint(bolt.x + bolt.vx * tipTime, bolt.altitude + bolt.vy * tipTime, bolt.z + bolt.vz * tipTime);
+      const tail = cameraPoint(bolt.x + bolt.vx * tailTime, bolt.altitude + bolt.vy * tailTime, bolt.z + bolt.vz * tailTime);
+      if (tip.depth < NEAR_PLANE && tail.depth < NEAR_PLANE) return;
+      const from = tail.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 0;
+      const to = tip.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 1;
+      const view = t => ({ side: mix(tail.side, tip.side, t), up: mix(tail.up, tip.up, t), depth: mix(tail.depth, tip.depth, t) });
+      const projectView = point => rolledPoint(point.side, point.up, point.depth);
+      const visibleBolt = point => visibleTubeView(point.side, point.up, point.depth);
+      const first = projectView(view(from));
+      const last = projectView(view(to));
+      if (!clipStrokeSegment(first.x, first.y, last.x, last.y, -8, -8, width + 8, height + 8, strokeClip)) return;
+
+      function strokeSpan(fromT, toT) {
+        const a = projectView(view(fromT));
+        const b = projectView(view(toT));
+        if (!clipStrokeSegment(a.x, a.y, b.x, b.y, -8, -8, width + 8, height + 8, strokeClip)) return;
+        context.moveTo(strokeClip[0], strokeClip[1]);
+        context.lineTo(strokeClip[2], strokeClip[3]);
+      }
+
+      function traceSpan(fromT, toT, firstVisible, lastVisible) {
+        if (!firstVisible && !lastVisible) return;
+        if (firstVisible && lastVisible) {
+          strokeSpan(fromT, toT);
+          return;
+        }
+        let clear = firstVisible ? fromT : toT;
+        let hidden = firstVisible ? toT : fromT;
+        for (let i = 0; i < 3; i += 1) {
+          const middle = (clear + hidden) / 2;
+          if (visibleBolt(view(middle))) clear = middle;
+          else hidden = middle;
+        }
+        strokeSpan(firstVisible ? fromT : clear, firstVisible ? clear : toT);
+      }
+
+      const middle = (from + to) / 2;
+      const firstVisible = visibleBolt(view(from));
+      const middleVisible = visibleBolt(view(middle));
+      const lastVisible = visibleBolt(view(to));
+      if (!firstVisible && !middleVisible && !lastVisible) return;
+      context.beginPath();
+      traceSpan(from, middle, firstVisible, middleVisible);
+      traceSpan(middle, to, middleVisible, lastVisible);
+      context.lineWidth = rearView ? 2 : 3.5;
+      context.strokeStyle = LASER_EDGE;
+      context.stroke();
+      context.lineWidth = rearView ? 0.9 : 1.5;
+      context.strokeStyle = LASER_CORE;
+      context.stroke();
+      if (to === 1 && lastVisible && last.x >= 0 && last.x < width && last.y >= 0 && last.y < height) {
+        context.fillStyle = LASER_CORE;
+        context.beginPath();
+        context.arc(last.x, last.y, clamp(focal * 2 / tip.depth, 0.8, rearView ? 2 : 4), 0, TAU);
+        context.fill();
+      }
+    }
+
+    if (multiplayer && laserShots.length && Number.isFinite(serverTime)) {
+      context.save();
+      context.lineCap = 'round';
+      for (const shot of laserShots) {
+        const elapsed = serverTime - shot.startTime;
+        if (elapsed < 0 || serverTime > shot.endTime + LASER_TRAIL_MS) continue;
+        for (const bolt of shot.bolts) drawLaserBolt(bolt, elapsed, (bolt.endTime ?? shot.endTime) - shot.startTime);
+      }
+      context.restore();
+    }
+
+    if (lockedCraft && visibleTubePoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z)) {
+      const { side, up, depth } = cameraPoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z);
+      const { x, y } = rolledPoint(side, up, depth);
+      const half = clamp(focal * 50 / depth + 7, 12, 76);
+      const arm = clamp(half * 0.48, 5, 15);
+      context.save();
+      context.strokeStyle = '#ffd278';
+      context.lineWidth = 1.5;
+      context.beginPath();
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          context.moveTo(x + sx * (half - arm), y + sy * half);
+          context.lineTo(x + sx * half, y + sy * half);
+          context.lineTo(x + sx * half, y + sy * (half - arm));
+        }
+      }
+      context.stroke();
+      context.restore();
+    }
+
     if (frameNumber % 120 === 0) {
       const keep = roadRange + 2000;
       for (const [key, segment] of roadGeometry) if (Math.abs(segment.z - ship.z) > keep) roadGeometry.delete(key);
@@ -5128,6 +5379,7 @@ const VISUAL_BUFFER_SIZE = 32;
 const PEER_BUFFER_MS = 125;
 const MAX_PEER_JITTER_MS = 350;
 const MAX_PEER_CLOCK_ADJUST_MS_PER_SECOND = 50;
+const LASER_PLAYBACK_BUFFER_MS = 65;
 
 function trajectoryPose(history, time, transforms = TRANSFORMS) {
   const latest = history[history.length - 1];
@@ -5172,7 +5424,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onDisconnect, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onDisconnect, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -5242,6 +5494,26 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       await waitForRetry(Math.min(Math.max(0, retryDelayMs), remaining), signal);
     } while (performance.now() < deadline);
     throw lastError || new Error('The multiplayer server is still unavailable. Please try again.');
+  }
+
+  function receiveCombat(current, combat, sentAt, receivedAt) {
+    if (!current.laserCombat || !combat || !Number.isFinite(combat.time) || combat.time <= current.combatTime) return;
+    // A low-latency round trip reduces clock error when the connection jitters.
+    // Limit subsequent corrections so a bolt never moves backwards on screen.
+    const rtt = receivedAt - sentAt;
+    const offset = (sentAt + receivedAt) / 2 - combat.time;
+    if (!Number.isFinite(current.combatOffset)) current.combatOffset = offset;
+    else if (rtt <= current.bestCombatRtt + 20) {
+      const correction = Math.max(1, (combat.time - current.combatTime) * 0.1);
+      current.combatOffset += Math.max(-correction, Math.min(correction, offset - current.combatOffset));
+    }
+    current.bestCombatRtt = Math.min(rtt, current.bestCombatRtt + 0.15);
+    current.combatTime = combat.time;
+    current.combat = combat;
+    for (const hit of combat.hits) {
+      if (hit.id > current.laserAck) current.pendingHits.set(hit.id, hit);
+    }
+    onCombat?.();
   }
 
   function accept(snapshot, sentAt = performance.now()) {
@@ -5325,6 +5597,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         changed = true;
       }
     }
+    receiveCombat(session, snapshot.combat, sentAt, receivedAt);
     onSnapshot?.(snapshot, changed, needsFrame || changed);
   }
 
@@ -5363,7 +5636,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         };
         if (current.poseTimeline) {
           body.sampleTime = began;
-          body.motionBlocked = Boolean(document.hidden || ship.groundContact || ship.tubeContact || ship.boundaryContact || ship.damageFlash > 0);
+          const collisionFlash = ship.damageFlash > 0 && ship.hullWarning !== 'LASER HIT';
+          body.motionBlocked = Boolean(document.hidden || ship.groundContact || ship.tubeContact || ship.boundaryContact || collisionFlash);
           const finishFrom = current.finishSegment && readFinishFrom?.();
           if (finishFrom) body.finishFrom = finishFrom;
         }
@@ -5371,6 +5645,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         body.input = document.hidden ? NEUTRAL : readInput();
       }
       if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
+      if (current.laserCombat && current.laserAck > 0) body.laserAck = current.laserAck;
       const response = call('sync', body, { signal: current.controller.signal });
       // Fill a bounded pipeline instead of waiting an entire round trip before
       // sending fresh input. Legacy servers remain strictly sequential.
@@ -5402,12 +5677,18 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     try {
       const began = performance.now();
       let entry;
-      try {
-        entry = await call(action, readPose ? { ...body, poseRelay: true } : body);
-      } catch (error) {
-        if (!readPose || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
-        // The previous deployment rejects the capability field before creating a room or pilot.
-        entry = await call(action, body);
+      const candidates = [];
+      if (readPose && onCombat) candidates.push({ ...body, poseRelay: true, laserCombat: true });
+      if (readPose) candidates.push({ ...body, poseRelay: true });
+      candidates.push(body);
+      for (const candidate of candidates) {
+        try {
+          entry = await call(action, candidate);
+          break;
+        } catch (error) {
+          // Older deployments reject capability fields before starting or joining a room.
+          if (candidate === body || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
+        }
       }
       const { token, playerId, ...snapshot } = entry;
       const poseRelay = Boolean(readPose && snapshot.poseRelay === true);
@@ -5419,6 +5700,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         lastRevision: snapshot.revision || 0,
         poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
         finishSegment: snapshot.finishSegment === true,
+        laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
+        combat: null, combatTime: -Infinity, combatOffset: NaN, bestCombatRtt: Infinity, combatDisplayTime: -Infinity,
+        laserAck: 0, pendingHits: new Map(), shotSequence: 0, firing: false,
         spawn: poseRelay ? snapshot.players.find(player => player.id === playerId).ship : undefined,
         rtt: 0, gap: 50, lastSampleTime: null, ownDelay: 0, remoteDelay: 75,
       };
@@ -5435,6 +5719,41 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     const { token } = session;
     reset();
     void call('leave', { token }).catch(() => {});
+  }
+
+  async function fire() {
+    const current = session;
+    if (!current?.laserCombat || current.firing) return false;
+    current.firing = true;
+    const sentAt = performance.now();
+    try {
+      const result = await call('fire', { token: current.token, sequence: ++current.shotSequence }, {
+        signal: current.controller.signal,
+      });
+      if (current !== session) return false;
+      receiveCombat(current, result.combat, sentAt, performance.now());
+      return result.fired;
+    } finally {
+      current.firing = false;
+    }
+  }
+
+  function takeLaserHits() {
+    if (!session?.pendingHits.size) return [];
+    const hits = [...session.pendingHits.values()].sort((a, b) => a.id - b.id);
+    session.laserAck = hits.at(-1).id;
+    session.pendingHits.clear();
+    return hits;
+  }
+
+  function combatDisplayTime() {
+    if (!session?.combat) return undefined;
+    // Keep a brief visual buffer so a nearby shot can be drawn even if it
+    // reaches a ship before the next room update arrives.
+    const buffer = Math.max(LASER_PLAYBACK_BUFFER_MS, Math.min(150, session.bestCombatRtt / 2 + 30));
+    const latest = performance.now() - session.combatOffset - buffer;
+    session.combatDisplayTime = Math.max(session.combatDisplayTime, latest);
+    return session.combatDisplayTime;
   }
 
   function sample(delta) {
@@ -5484,6 +5803,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
   return {
     get active() { return Boolean(session); },
     get poseRelay() { return Boolean(session?.poseRelay); },
+    get laserCombat() { return Boolean(session?.laserCombat); },
+    get combat() { return session?.combat; },
+    get combatTime() { return combatDisplayTime(); },
     get apiOrigin() { return origin; },
     get playerId() { return session?.playerId || null; },
     status,
@@ -5494,7 +5816,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     quickJoin: (code, name) => enter('quick-join', { name, code }),
     create: name => enter('create', { name }),
     join: (code, name) => enter('join', { code, name }),
-    leave, sample,
+    leave, sample, fire, takeLaserHits,
   };
 }
 
@@ -5503,13 +5825,17 @@ return {MULTIPLAYER_API_ORIGIN, createMultiplayer};
 
 (() => {
 const { createFlightControls } = gameControls;
-const { BASE_FOV, clamp, createFlightState, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, updateFlight, MAX_SPEED } = gameFlight;
+const { applyLaserHit, BASE_FOV, clamp, createFlightState, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, updateFlight, MAX_SPEED } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
 const { createAccountMenu } = accounts;
 const { createMultiplayer } = multiplayer;
 const canvas = document.querySelector('#game');
+const rearCanvas = document.querySelector('#rear-view');
+const gunControls = document.querySelector('#gun-controls');
+const gunButtons = [document.querySelector('#gun-left'), document.querySelector('#gun-right')];
+const targetLock = document.querySelector('#target-lock');
 const cockpitFrame = document.querySelector('.cockpit-frame');
 const damageRim = document.querySelector('.damage-rim');
 const shell = document.querySelector('.site-shell');
@@ -5519,7 +5845,6 @@ const userToggle = document.querySelector('#user-toggle');
 const settingsMenu = document.querySelector('#settings-menu');
 const userMenu = document.querySelector('#user-menu');
 const toast = document.querySelector('#toast');
-const flightMode = document.querySelector('#flight-mode');
 const clearanceLabel = document.querySelector('#clearance-label');
 const altitudeValue = document.querySelector('#altitude-value');
 const speedValue = document.querySelector('#speed-value');
@@ -5570,13 +5895,14 @@ const roomCountdownText = document.querySelector('#multiplayer-countdown-text');
 const roomRoster = document.querySelector('#multiplayer-roster');
 const roomRosterList = document.querySelector('#multiplayer-roster-list');
 const graphics = createAdaptiveGraphics(1);
-const renderer = createRenderer(canvas, graphics.level);
+const renderer = createRenderer(canvas, graphics.level, { rearCanvas });
 const FLIGHT_STEP = 1 / 60;
 const CAMERA_FIELDS = ['x', 'altitude', 'z', 'heading', 'pitch', 'bank', 'cameraFov'];
 const DRAW_DEADLINE_TOLERANCE_MS = 2;
 const TRAINING_DURATION = 180000;
 const ROOM_RESPAWN_SECONDS = 3;
 const FINISH_FLYBY_SECONDS = 2.5;
+const LASER_TAIL_MS = 42;
 const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 let drawnQuality = graphics.level;
 shell.dataset.graphics = String(drawnQuality);
@@ -5588,6 +5914,8 @@ let cameraChanges = false;
 let pilot = null;
 let remotePilots = [];
 let roomMoving = false;
+let lastLockId = null;
+let laserWasOnScreen = false;
 let roomSpawn = null;
 let roomWreckedFor = 0;
 let finishView = null;
@@ -5705,6 +6033,19 @@ const room = createMultiplayer({
   readInput: readRoomInput,
   readPose: () => flight,
   readFinishFrom: () => finishView?.from,
+  onCombat() {
+    const combat = room.combat;
+    const lockId = combat?.lock?.id ?? null;
+    const previousCrashState = flight.crashState;
+    const hits = room.takeLaserHits();
+    for (const { impactX, impactY } of hits) applyLaserHit(flight, impactX, impactY);
+    if (hits.length) updateDamageDisplay(previousCrashState);
+    const displayTime = room.combatTime;
+    if (lockId !== lastLockId || combat?.shots.some(shot => shot.endTime + LASER_TAIL_MS > displayTime)
+      || laserWasOnScreen || hits.length) redraw();
+    lastLockId = lockId;
+    shell.classList.toggle('is-targeted', Boolean(combat?.targeted) && !flight.crashState && !finishView);
+  },
   onSnapshot(snapshot, changed, needsFrame) {
     if (roomMenuCode.textContent !== snapshot.code) roomMenuCode.textContent = snapshot.code;
     const count = `${snapshot.players.length} / 6`;
@@ -5715,6 +6056,21 @@ const room = createMultiplayer({
   },
   onDisconnect: exitRoom,
 });
+
+function gunsReady() {
+  const pilotStatus = roomPilot()?.status;
+  return room.laserCombat && !roomDialog.open && !flight.crashState && !finishView
+    && (!roomMatch || (roomMatch.phase === 'racing' && pilotStatus === 'active'));
+}
+
+function fireLasers() {
+  if (!gunsReady()) return;
+  void room.fire().catch(error => {
+    if (room.active && error.name !== 'AbortError') showToast('Could not fire. Check the room connection.');
+  });
+}
+
+for (const button of gunButtons) button?.addEventListener('click', fireLasers);
 
 function setMenuHidden(hidden) {
   if (hidden === menuIsHidden) return;
@@ -5825,7 +6181,6 @@ function showRoomMatch(match) {
 }
 
 function updateReadouts() {
-  updateText(flightMode, room.active ? 'TUBE FLIGHT' : 'SURFACE FLIGHT');
   updateText(clearanceLabel, room.active ? 'WALL CLEARANCE' : 'ALTITUDE');
   updateText(altitudeValue, (flight.clearance / 1000).toFixed(2));
   updateText(speedValue, String(Math.round(flight.speed)).padStart(3, '0'));
@@ -5849,6 +6204,20 @@ function updateReadouts() {
   const boost = Math.round(flight.slipstreamBoost);
   slipstreamIndicator.hidden = boost === 0;
   if (boost > 0) updateText(slipstreamGain, `+${boost} m/s`);
+  updateCombatReadout();
+}
+
+function updateCombatReadout() {
+  if (!gunControls || !targetLock) return;
+  gunControls.hidden = !room.laserCombat;
+  const ready = Boolean(gunsReady());
+  for (const button of gunButtons) button.disabled = !ready;
+  const lock = ready && room.combat?.lock;
+  const pilot = lock && remotePilots.find(pilot => pilot.id === lock.id);
+  targetLock.hidden = !ready;
+  targetLock.classList.toggle('is-locked', Boolean(lock));
+  updateText(targetLock, lock ? `LOCKED · ${pilot?.name || 'PILOT'}` : 'NO TARGET');
+  if (!ready) shell.classList.toggle('is-targeted', false);
 }
 
 function updateCockpitOpacity() {
@@ -5901,7 +6270,10 @@ function aiIsFlying() {
 }
 
 function sceneIsMoving() {
-  if (finishView) return finishView.elapsed < FINISH_FLYBY_SECONDS || roomMoving;
+  const serverTime = room.combatTime;
+  const lasersMoving = room.combat?.shots.some(shot => shot.endTime + LASER_TAIL_MS > serverTime);
+  if (finishView) return finishView.elapsed < FINISH_FLYBY_SECONDS || roomMoving || lasersMoving;
+  if (lasersMoving) return true;
   if (room.active && !room.poseRelay) return roomMoving;
   if (flight.crashState === 'wrecked') return roomMoving || (room.poseRelay && !roomMatch) || aiIsFlying();
   return flight.crashState === 'falling' || Math.abs(flight.speed) > 0.001
@@ -6034,11 +6406,17 @@ function drawFrame(time, moving) {
     shell.dataset.graphics = String(drawnQuality);
     graphicsDetail.textContent = `Auto · ${QUALITY_NAMES[drawnQuality]}`;
   }
+  const laserShots = room.combat?.shots;
+  const serverTime = room.combatTime;
   renderer.render(finishView?.camera ?? cameraForFrame(moving), pilot?.ship, remotePilots, room.active, {
     finishGate: Number.isFinite(roomPilot()?.progress),
     ownCraft: finishView && finishView.elapsed < FINISH_FLYBY_SECONDS ? finishView.craft : null,
     opponentGaps,
+    laserShots,
+    serverTime,
+    lockedTargetId: !finishView && !flight.crashState ? room.combat?.lock?.id : null,
   });
+  laserWasOnScreen = Boolean(laserShots?.some(shot => shot.endTime + LASER_TAIL_MS > serverTime));
   updateCockpitOpacity();
   const renderTime = performance.now() - drawStart;
   const deadline = nextDrawTime ?? time;
@@ -6084,6 +6462,7 @@ function frame(time) {
   }
   updateMenuVisibility(delta);
   const moving = sceneIsMoving();
+  if (laserWasOnScreen && !moving) sceneDirty = true;
   sceneDirty ||= relay && !finishView && cameraChanges;
   if (!moving && !activeInput && previousDrawTime !== undefined) {
     previousDrawTime = undefined;
@@ -6252,6 +6631,9 @@ function updateRoomMenuButton() {
 function exitRoom(message) {
   if (roomMatch) dismissedInvitationCode = roomMenuCode.textContent;
   room.leave();
+  lastLockId = null;
+  laserWasOnScreen = false;
+  shell.classList.toggle('is-targeted', false);
   updateRoomMenuButton();
   finishView = null;
   shell.classList.toggle('is-finish-view', false);
@@ -6617,6 +6999,12 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Escape') closeMenus();
+  const fireKey = event.code === 'KeyF' || (event.code === 'Space' && !event.target.closest('button, a'));
+  if (fireKey && !event.repeat && !event.defaultPrevented && !event.ctrlKey && !event.altKey && !event.metaKey
+    && gunsReady() && !event.target.closest('input, textarea, select, [contenteditable]')) {
+    event.preventDefault();
+    fireLasers();
+  }
 });
 document.addEventListener('visibilitychange', () => {
   resetClock();

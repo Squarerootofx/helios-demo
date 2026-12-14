@@ -23,6 +23,8 @@ const HIGH_SPEED_ACCELERATION = 150;
 const THRUST_ROLLOFF_SPEED = 1100;
 const BRAKING = 600;
 const LATERAL_SPEED = 330;
+const STRAFE_RESPONSE = 5;
+const MULTIPLAYER_STRAFE_RESPONSE = 19;
 const SHIP_RADIUS = 12;
 const GROUND_CLEARANCE = 18;
 const RING_DAMAGE = 5;
@@ -294,16 +296,22 @@ function createFlightState(multiplayer = false) {
   };
 }
 
-function damage(state, amount, warning, impactX = 0, impactY = -1) {
+function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = true) {
   state.hull = Math.max(0, state.hull - amount);
-  state.speed *= IMPACT_SPEED_FACTOR;
-  state.lateralSpeed *= IMPACT_SPEED_FACTOR;
-  state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
+  if (slowsShip) {
+    state.speed *= IMPACT_SPEED_FACTOR;
+    state.lateralSpeed *= IMPACT_SPEED_FACTOR;
+    state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
+  }
   state.damageFlash = 0.42;
   state.hullWarning = warning;
   state.impactX = impactX;
   state.impactY = impactY;
   if (state.hull === 0) state.crashState = 'falling';
+}
+
+function applyLaserHit(state, impactX, impactY) {
+  if (!state.crashState) damage(state, 10, 'LASER HIT', impactX, impactY, false);
 }
 
 function moveHorizontally(state, forwardSpeed, dt, multiplayer = false) {
@@ -638,9 +646,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   state.speed = drivenSpeed + state.slipstreamBoost;
   state.heading = (state.heading + input.yaw * 0.65 * dt + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt, -MAX_PITCH, MAX_PITCH);
-  // Three times the former maximum drift gives the left stick a useful,
-  // proportional sideways response at full deflection.
-  state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-5 * dt));
+  // In the tube a dodge starts and reverses faster, with the same top drift speed.
+  const strafeResponse = multiplayer ? MULTIPLAYER_STRAFE_RESPONSE : STRAFE_RESPONSE;
+  state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-strafeResponse * dt));
   if (multiplayer && state.tubeContact) {
     // The steering and drift controls can point outwards again on the very
     // next tick. Keep the escape angle until the craft clears the contact.
@@ -718,7 +726,15 @@ const MAX_BODY_BYTES = 4096;
 const MAX_PENDING_REQUESTS = 64;
 const MAX_HISTORY_ITEMS = 8192;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const WRITE_ACTIONS = new Set(['create', 'join', 'quick-start', 'quick-join', 'sync', 'leave']);
+const WRITE_ACTIONS = new Set(['create', 'join', 'quick-start', 'quick-join', 'sync', 'fire', 'leave']);
+const LOCK_RANGE = 2000;
+const LOCK_FACING = Math.cos(Math.PI / 5);
+const LASER_SPEED = 6500;
+const LASER_LIFETIME_MS = 880;
+const LASER_TRAIL_HISTORY_MS = 180;
+const LASER_COOLDOWN_MS = 400;
+const LASER_HIT_RADIUS = 22;
+const MAX_QUEUED_HITS = 64;
 const INPUT_AXES = ['throttle', 'strafe', 'yaw', 'pitch'];
 const NEUTRAL_INPUT = Object.freeze({ throttle: 0, strafe: 0, yaw: 0, pitch: 0 });
 const POSE_LIMITS = {
@@ -863,10 +879,13 @@ function finishPosition(value, destination) {
   return value;
 }
 
-function entryPoseRelay(body, fields) {
-  const enabled = body.poseRelay === true;
-  checkKeys(body, enabled ? [...fields, 'poseRelay'] : fields);
-  return enabled;
+function entryCapabilities(body, fields) {
+  const poseRelay = body.poseRelay === true;
+  const laserCombat = body.laserCombat === true;
+  if (poseRelay) fields.push('poseRelay');
+  if (laserCombat) fields.push('laserCombat');
+  checkKeys(body, fields);
+  return { poseRelay, laserCombat };
 }
 
 function parseOrigin(value, name, protocols = ['http:', 'https:']) {
@@ -918,16 +937,17 @@ function raceStandings(match) {
   }));
 }
 
-function snapshot(room, revision, players) {
+function snapshot(room, revision, players, viewer, now) {
   return {
     code: room.code,
     transportVersion: 2, revision,
     match: room.quick ? {
       phase: room.quick.phase,
-      remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - performance.now())) : 0,
+      remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - now)) : 0,
       pilots: raceStandings(room.quick),
     } : null,
     players,
+    ...(viewer.laserCombat && { combat: combatSnapshot(room, viewer, now) }),
   };
 }
 
@@ -958,6 +978,204 @@ function slipstreamLeader(ship, ships) {
   return nearest;
 }
 
+function shipVelocity(ship) {
+  const forward = ship.speed * Math.cos(ship.pitch);
+  return {
+    x: Math.sin(ship.heading) * forward + Math.cos(ship.heading) * ship.lateralSpeed,
+    y: Math.sin(ship.pitch) * ship.speed,
+    z: Math.cos(ship.heading) * forward - Math.sin(ship.heading) * ship.lateralSpeed,
+  };
+}
+
+function playableCombatPilot(room, player) {
+  return player.laserCombat && !player.ship.crashState
+    && (!room.quick || (room.quick.phase === 'racing' && room.quick.pilots.get(player.id)?.status === 'active'));
+}
+
+// Returns the first wall contact along the segment, as a fraction of its length.
+// Large strides in open space avoid checking every metre of clear sightline.
+function laserWallTime(x, y, z, dx, dy, dz) {
+  const length = Math.hypot(dx, dy, dz);
+  let distance = 0;
+  let safe = 0;
+  while (true) {
+    const t = length === 0 ? 0 : distance / length;
+    const clearance = multiplayerTubeClearance(x + dx * t, y + dy * t, z + dz * t);
+    if (clearance <= 0) {
+      let blocked = t;
+      for (let step = 0; step < 7; step += 1) {
+        const middle = (safe + blocked) / 2;
+        if (multiplayerTubeClearance(x + dx * middle, y + dy * middle, z + dz * middle) > 0) safe = middle;
+        else blocked = middle;
+      }
+      return safe;
+    }
+    if (distance >= length) return Infinity;
+    safe = t;
+    distance = Math.min(length, distance + Math.max(2, clearance * 0.8));
+  }
+}
+
+function laserLock(room, player) {
+  if (room.combatLocks.has(player.id)) return room.combatLocks.get(player.id);
+  let lock = null;
+  if (playableCombatPilot(room, player)) {
+    const { x, altitude, z, heading, pitch } = player.ship;
+    const fx = Math.sin(heading) * Math.cos(pitch);
+    const fy = Math.sin(pitch);
+    const fz = Math.cos(heading) * Math.cos(pitch);
+    for (const target of room.players.values()) {
+      if (target === player || !playableCombatPilot(room, target)) continue;
+      const dx = target.ship.x - x;
+      const dy = target.ship.altitude - altitude;
+      const dz = target.ship.z - z;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance <= LASER_HIT_RADIUS || distance > LOCK_RANGE || distance >= (lock?.distance ?? Infinity)) continue;
+      if (dx * fx + dy * fy + dz * fz < distance * LOCK_FACING) continue;
+      if (laserWallTime(x, altitude, z, dx, dy, dz) !== Infinity) continue;
+      lock = { id: target.id, distance };
+    }
+  }
+  room.combatLocks.set(player.id, lock);
+  return lock;
+}
+
+function combatSnapshot(room, viewer, now) {
+  const shots = room.shots.map(({ id, shooterId, startTime, endTime, bolts }) => ({ id, shooterId, startTime, endTime, bolts }));
+  const targeted = playableCombatPilot(room, viewer) && [...room.players.values()]
+    .some(pilot => pilot !== viewer && laserLock(room, pilot)?.id === viewer.id);
+  return { time: now, shots, lock: laserLock(room, viewer), targeted, hits: viewer.laserHits };
+}
+
+function newLaserSalvo(room, player, now) {
+  const { x, altitude, z, heading, pitch, bank } = player.ship;
+  const fx = Math.sin(heading) * Math.cos(pitch);
+  const fy = Math.sin(pitch);
+  const fz = Math.cos(heading) * Math.cos(pitch);
+  const rx = Math.cos(heading) * Math.cos(bank) - Math.sin(heading) * Math.sin(pitch) * Math.sin(bank);
+  const ry = Math.cos(pitch) * Math.sin(bank);
+  const rz = -Math.sin(heading) * Math.cos(bank) - Math.cos(heading) * Math.sin(pitch) * Math.sin(bank);
+  const targetPilot = room.players.get(laserLock(room, player)?.id);
+  const target = targetPilot?.ship;
+  const velocity = target && pilotMotion(targetPilot);
+  const sincePose = targetPilot?.poseRelay ? Math.min(0.075, (now - targetPilot.poseReceivedAt) / 1000) : 0;
+  const endTime = now + LASER_LIFETIME_MS;
+  const bolts = [-1, 1].map(side => {
+    const startX = x + 24 * fx + side * 22 * rx;
+    const startY = altitude + 24 * fy + side * 22 * ry;
+    const startZ = z + 24 * fz + side * 22 * rz;
+    let vx = fx;
+    let vy = fy;
+    let vz = fz;
+    if (target) {
+      // Solve once for the intercept. Later steering can change the target's
+      // path, while the bolts keep their original line and velocity.
+      const dx = target.x + velocity.x * sincePose - startX;
+      const dy = target.altitude + velocity.y * sincePose - startY;
+      const dz = target.z + velocity.z * sincePose - startZ;
+      const speedSquared = LASER_SPEED ** 2 - velocity.x ** 2 - velocity.y ** 2 - velocity.z ** 2;
+      const along = dx * velocity.x + dy * velocity.y + dz * velocity.z;
+      const flightTime = (along + Math.sqrt(along ** 2 + speedSquared * (dx ** 2 + dy ** 2 + dz ** 2))) / speedSquared;
+      const aimX = dx + velocity.x * flightTime;
+      const aimY = dy + velocity.y * flightTime;
+      const aimZ = dz + velocity.z * flightTime;
+      const length = Math.hypot(aimX, aimY, aimZ);
+      if (length > 0) {
+        vx = aimX / length;
+        vy = aimY / length;
+        vz = aimZ / length;
+      }
+    }
+    const muzzleBlocked = laserWallTime(x, altitude, z, startX - x, startY - altitude, startZ - z) !== Infinity;
+    return { x: startX, altitude: startY, z: startZ, vx: vx * LASER_SPEED, vy: vy * LASER_SPEED, vz: vz * LASER_SPEED,
+      endTime: muzzleBlocked ? now : endTime };
+  });
+  return { id: ++room.nextSalvo, shooterId: player.id, startTime: now, endTime: Math.max(...bolts.map(bolt => bolt.endTime)),
+    bolts, checkedAt: now, hits: new Set() };
+}
+
+function hitTime(x, y, z, dx, dy, dz, radius) {
+  const distanceSquared = x * x + y * y + z * z;
+  if (distanceSquared <= radius * radius) return 0;
+  const speedSquared = dx * dx + dy * dy + dz * dz;
+  const along = x * dx + y * dy + z * dz;
+  if (along >= 0 || speedSquared === 0) return Infinity;
+  const root = along * along - speedSquared * (distanceSquared - radius * radius);
+  if (root < 0) return Infinity;
+  const t = (-along - Math.sqrt(root)) / speedSquared;
+  return t <= 1 ? t : Infinity;
+}
+
+function pilotMotion(pilot) {
+  return pilot.poseBlocked || pilot.ship.tubeContact || pilot.ship.boundaryContact || pilot.ship.groundContact
+    ? { x: 0, y: 0, z: 0 } : shipVelocity(pilot.ship);
+}
+
+function registerLaserHit(player, bolt) {
+  const { heading, pitch, bank } = player.ship;
+  const side = -bolt.vx * Math.cos(heading) + bolt.vz * Math.sin(heading);
+  const up = (bolt.vx * Math.sin(heading) + bolt.vz * Math.cos(heading)) * Math.sin(pitch) - bolt.vy * Math.cos(pitch);
+  const size = Math.hypot(side, up);
+  const impactX = size > LASER_SPEED * 0.05 ? (side * Math.cos(bank) + up * Math.sin(bank)) / size : 0;
+  const aft = bolt.vx * Math.sin(heading) * Math.cos(pitch) + bolt.vy * Math.sin(pitch)
+    + bolt.vz * Math.cos(heading) * Math.cos(pitch) > 0;
+  const impactY = size > LASER_SPEED * 0.05 ? (up * Math.cos(bank) - side * Math.sin(bank)) / size : aft ? -1 : 1;
+  if (!player.poseRelay) {
+    applyLaserHit(player.ship, impactX, impactY);
+    return;
+  }
+  if (player.laserHits.length < MAX_QUEUED_HITS) player.laserHits.push({ id: ++player.lastLaserHit, impactX, impactY });
+}
+
+function advanceLasers(room, now) {
+  if (!room.shots.length) return;
+  const live = [];
+  for (const shot of room.shots) {
+    if (now - shot.endTime > LASER_TRAIL_HISTORY_MS) continue;
+    live.push(shot);
+    const begin = shot.checkedAt;
+    if (shot.endTime <= begin || now <= begin) continue;
+    for (const bolt of shot.bolts) {
+      const end = Math.min(now, bolt.endTime);
+      if (end <= begin) continue;
+      const age = (begin - shot.startTime) / 1000;
+      const travelTime = (end - begin) / 1000;
+      const x = bolt.x + bolt.vx * age;
+      const y = bolt.altitude + bolt.vy * age;
+      const z = bolt.z + bolt.vz * age;
+      const dx = bolt.vx * travelTime;
+      const dy = bolt.vy * travelTime;
+      const dz = bolt.vz * travelTime;
+      let first = laserWallTime(x, y, z, dx, dy, dz);
+      let target = null;
+      for (const pilot of room.players.values()) {
+        if (pilot.id === shot.shooterId || !playableCombatPilot(room, pilot)) continue;
+        const ship = pilot.ship;
+        const v = pilotMotion(pilot);
+        // Sweep against motion during this slice. Relay poses can be tens of
+        // milliseconds old, so account for their short gap on the server.
+        const sincePose = pilot.poseRelay ? Math.min(0.075, (end - pilot.poseReceivedAt) / 1000) : (end - now) / 1000;
+        const lead = sincePose - travelTime;
+        const t = hitTime(x - ship.x - v.x * lead, y - ship.altitude - v.y * lead, z - ship.z - v.z * lead,
+          dx - v.x * travelTime, dy - v.y * travelTime, dz - v.z * travelTime, LASER_HIT_RADIUS);
+        if (t < first) {
+          first = t;
+          target = pilot;
+        }
+      }
+      if (first !== Infinity) bolt.endTime = begin + (end - begin) * first;
+      if (target && !shot.hits.has(target.id)) {
+        shot.hits.add(target.id);
+        registerLaserHit(target, bolt);
+        room.combatLocks.clear();
+      }
+    }
+    shot.checkedAt = now;
+    shot.endTime = Math.max(...shot.bolts.map(bolt => bolt.endTime));
+  }
+  room.shots = live;
+}
+
 function createMultiplayerService({
   publicOrigin = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL,
   webOrigin = process.env.MULTIPLAYER_WEB_ORIGIN,
@@ -986,6 +1204,7 @@ function createMultiplayerService({
       } else if (now >= match.startsAt) {
         match.phase = 'racing';
         match.startedAt = now;
+        room.combatLocks.clear();
         for (const player of room.players.values()) {
           player.input = NEUTRAL_INPUT;
           player.lastInput = now;
@@ -994,6 +1213,8 @@ function createMultiplayerService({
     }
     if (match.phase === 'racing' && ![...match.pilots.values()].some(pilot => pilot.status === 'active')) {
       match.phase = 'finished';
+      room.combatLocks.clear();
+      room.shots = [];
       retireQuickInvitation(room);
     }
   }
@@ -1038,7 +1259,7 @@ function createMultiplayerService({
     do {
       code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
     } while (rooms.has(code));
-    const room = { code, createdAt: now, players: new Map() };
+    const room = { code, createdAt: now, players: new Map(), combatLocks: new Map(), shots: [], nextSalvo: 0 };
     if (quick) {
       room.quick = { phase: 'waiting', startsAt: null, startedAt: null, pilots: new Map(), hostId: null, hostName: '', finishCount: 0 };
       advertisedQuickCode = code;
@@ -1058,7 +1279,8 @@ function createMultiplayerService({
   }
 
   function roomSnapshot(room, viewer, ack = 0, allowCompact = false, entering = false) {
-    advanceQuick(room, performance.now());
+    const now = performance.now();
+    advanceQuick(room, now);
     const revision = ++snapshotRevision;
     if (viewer.poseRelay) {
       const players = [...room.players.values()].map(player => {
@@ -1066,14 +1288,15 @@ function createMultiplayerService({
         if (player !== viewer) {
           summary.ship = publicPose(player.ship);
           if (player.poseSample) summary.sample = player.poseSample;
-          if (player.poseBlocked || player.ship.boundaryContact || player.ship.tubeContact || player.ship.groundContact || player.ship.damageFlash > 0) {
+          const impactChangedMotion = player.ship.damageFlash > 0 && player.ship.hullWarning !== 'LASER HIT';
+          if (player.poseBlocked || player.ship.boundaryContact || player.ship.tubeContact || player.ship.groundContact || impactChangedMotion) {
             summary.ship.motionBlocked = true;
           }
         }
         else if (entering) summary.ship = publicShip(player.ship);
         return summary;
       });
-      return snapshot(room, revision, players);
+      return snapshot(room, revision, players, viewer, now);
     }
     // These histories only grow and survive respawns. Size or membership
     // changes require a new full snapshot, acknowledged before omission.
@@ -1086,7 +1309,7 @@ function createMultiplayerService({
     }
     const omitHistory = allowCompact && ack >= viewer.historyRevision;
     const players = [...room.players.values()].map(player => ({ id: player.id, name: player.name, ship: publicShip(player.ship, omitHistory) }));
-    return snapshot(room, revision, players);
+    return snapshot(room, revision, players, viewer, now);
   }
 
   function removePlayer(session, now = performance.now()) {
@@ -1094,6 +1317,7 @@ function createMultiplayerService({
     advanceQuick(room, now);
     sessions.delete(session.player.token);
     room.players.delete(player.id);
+    room.combatLocks.clear();
     if (room.quick) {
       const match = room.quick;
       if (match.startedAt === null) match.pilots.delete(player.id);
@@ -1136,8 +1360,8 @@ function createMultiplayerService({
         advanceQuick(room, now);
         if (room.quick && room.quick.phase !== 'racing') continue;
         const activePlayers = [...room.players.values()].filter(player => !room.quick || room.quick.pilots.get(player.id)?.status === 'active');
-        if (activePlayers.every(player => player.poseRelay)) continue;
-        const ships = activePlayers.map(player => ({ id: player.id, state: { ...player.ship } }));
+        const simulatePhysics = activePlayers.some(player => !player.poseRelay);
+        const ships = simulatePhysics && activePlayers.map(player => ({ id: player.id, state: { ...player.ship } }));
         for (const player of activePlayers) {
           if (player.poseRelay) continue;
           if (player.ship.crashState === 'wrecked') {
@@ -1166,6 +1390,8 @@ function createMultiplayerService({
           if (pilot && pilot.status !== 'active') player.input = NEUTRAL_INPUT;
           if (player.ship.clearedRings.size > MAX_HISTORY_ITEMS || player.ship.collectedRunes.size > MAX_HISTORY_ITEMS) removePlayer({ room, player }, now);
         }
+        if (simulatePhysics) room.combatLocks.clear();
+        advanceLasers(room, now);
         advanceQuick(room, now);
       }
       accumulated = Math.max(0, accumulated - STEP);
@@ -1175,18 +1401,20 @@ function createMultiplayerService({
   const timer = setInterval(tick, 1000 / 60);
   timer.unref();
 
-  function newPlayer(room, name, now, poseRelay) {
+  function newPlayer(room, name, now, { poseRelay, laserCombat }) {
     const usedSlots = new Set([...(room.quick?.pilots.values() || room.players.values())].map(player => player.slot));
     let slot = 0;
     while (usedSlots.has(slot)) slot += 1;
     const player = {
-      id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay,
+      id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay, laserCombat,
       ship: createFlightState(true), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
-      lastSequence: 0, poseSequence: 0, poseSample: null, poseBlocked: false,
+      lastSequence: 0, poseSequence: 0, poseSample: null, poseBlocked: false, poseReceivedAt: now,
+      lastFireSequence: 0, lastFiredAt: -Infinity, lastLaserHit: 0, laserHits: [],
       historySignature: '', historyRevision: 0,
     };
     room.players.set(player.id, player);
+    room.combatLocks.clear();
     sessions.set(player.token, { room, player });
     if (room.quick) {
       const match = room.quick;
@@ -1208,6 +1436,7 @@ function createMultiplayerService({
       token: player.token, playerId: player.id,
       ...(player.poseRelay && { poseRelay: true, poseTimeline: true }),
       ...(player.poseRelay && room.quick && { finishSegment: true }),
+      ...(player.laserCombat && { laserCombat: true }),
       ...roomSnapshot(room, player, 0, false, true),
     });
   }
@@ -1252,7 +1481,7 @@ function createMultiplayerService({
     if (action === 'status' && request.method === 'GET') {
       sendJson(response, 200, {
         available: true, flightBounds: true, quickMultiplayer: true, flightTube: true,
-        poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true,
+        poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
       });
       return true;
     }
@@ -1290,18 +1519,18 @@ function createMultiplayerService({
       const now = performance.now();
       expire(now);
       if (action === 'create') {
-        const poseRelay = entryPoseRelay(body, ['name']);
+        const capabilities = entryCapabilities(body, ['name']);
         const name = playerName(body.name);
         const room = newRoom(now);
-        sendRoomEntry(response, room, newPlayer(room, name, now, poseRelay));
+        sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'join') {
-        const poseRelay = entryPoseRelay(body, ['code', 'name']);
+        const capabilities = entryCapabilities(body, ['code', 'name']);
         const name = playerName(body.name);
         const room = joinableRoom(body.code);
-        sendRoomEntry(response, room, newPlayer(room, name, now, poseRelay));
+        sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'quick-start') {
         const expectsRoom = Object.hasOwn(body, 'code');
-        const poseRelay = entryPoseRelay(body, expectsRoom ? ['name', 'code'] : ['name']);
+        const capabilities = entryCapabilities(body, expectsRoom ? ['name', 'code'] : ['name']);
         const name = playerName(body.name);
         if (expectsRoom && (typeof body.code !== 'string' || !/^[A-Z2-9]{6}$/.test(body.code.trim().toUpperCase()))) {
           throw new RequestError(400, 'Enter a six-character room code.');
@@ -1314,12 +1543,30 @@ function createMultiplayerService({
           throw new RequestError(409, 'A quick game is already starting. Accept its invitation to join.');
         }
         room ||= newRoom(now, true);
-        sendRoomEntry(response, room, newPlayer(room, name, now, poseRelay));
+        sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'quick-join') {
-        const poseRelay = entryPoseRelay(body, ['name', 'code']);
+        const capabilities = entryCapabilities(body, ['name', 'code']);
         const name = playerName(body.name);
         const room = joinableRoom(body.code, true);
-        sendRoomEntry(response, room, newPlayer(room, name, now, poseRelay));
+        sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
+      } else if (action === 'fire') {
+        checkKeys(body, ['token', 'sequence']);
+        if (!Number.isSafeInteger(body.sequence) || body.sequence < 1) throw new RequestError(400, 'Invalid fire sequence.');
+        const { room, player } = sessionFor(body.token, now);
+        if (!player.laserCombat) throw new RequestError(409, 'This pilot has no laser controls.');
+        advanceQuick(room, now);
+        let fired = false;
+        if (body.sequence > player.lastFireSequence) {
+          player.lastFireSequence = body.sequence;
+          if (playableCombatPilot(room, player) && now - player.lastFiredAt >= LASER_COOLDOWN_MS) {
+            player.lastFiredAt = now;
+            const shot = newLaserSalvo(room, player, now);
+            room.shots.push(shot);
+            fired = shot.endTime > shot.startTime;
+          }
+        }
+        player.lastSeen = now;
+        sendJson(response, 200, { fired, combat: combatSnapshot(room, player, now) });
       } else if (action === 'sync') {
         const relay = Object.hasOwn(body, 'pose');
         const sequenced = relay || Object.hasOwn(body, 'sequence');
@@ -1329,6 +1576,8 @@ function createMultiplayerService({
         if (timed) keys.push('sampleTime', 'motionBlocked');
         const hasFinish = timed && Object.hasOwn(body, 'finishFrom');
         if (hasFinish) keys.push('finishFrom');
+        const hasLaserAck = Object.hasOwn(body, 'laserAck');
+        if (hasLaserAck) keys.push('laserAck');
         checkKeys(body, keys);
         if (sequenced && (!Number.isSafeInteger(body.sequence) || body.sequence < 1
           || !Number.isSafeInteger(body.ack) || body.ack < 0)) {
@@ -1341,6 +1590,12 @@ function createMultiplayerService({
         const finishFrom = hasFinish ? finishPosition(body.finishFrom, update) : null;
         const { room, player } = sessionFor(body.token, now);
         if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
+        if (hasLaserAck && (!player.laserCombat || !Number.isSafeInteger(body.laserAck) || body.laserAck < 0 || body.laserAck > player.lastLaserHit)) {
+          throw new RequestError(400, 'Invalid laser hit acknowledgment.');
+        }
+        if (hasLaserAck && body.laserAck > 0 && player.laserHits[0]?.id <= body.laserAck) {
+          player.laserHits = player.laserHits.filter(hit => hit.id > body.laserAck);
+        }
         advanceQuick(room, now);
         if (!sequenced || body.sequence > player.lastSequence) {
           const pilot = room.quick?.pilots.get(player.id);
@@ -1349,9 +1604,14 @@ function createMultiplayerService({
             if (canFly) {
               // A reported exact step avoids missing curved motion between two polls.
               recordQuickProgress(room.quick, pilot, finishFrom || player.ship, update, now);
+              if (update.x !== player.ship.x || update.altitude !== player.ship.altitude || update.z !== player.ship.z
+                || update.heading !== player.ship.heading || update.pitch !== player.ship.pitch || update.crashState !== player.ship.crashState) {
+                room.combatLocks.clear();
+              }
               Object.assign(player.ship, update);
               player.poseBlocked = timed && body.motionBlocked;
               player.poseSample = { sequence: body.sequence, time: timed ? body.sampleTime : now };
+              player.poseReceivedAt = now;
             }
           } else {
             player.input = canFly ? update : NEUTRAL_INPUT;
