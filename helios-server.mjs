@@ -736,8 +736,10 @@ const LASER_COOLDOWN_MS = 400;
 const LASER_HIT_RADIUS = 22;
 const MAX_QUEUED_HITS = 64;
 const PORTAL_DELAY_MS = 1000;
-const PORTAL_INTERVAL_MS = 1000;
+const PORTAL_INTERVAL_MS = 3000;
 const PORTAL_MIN_SPACING = 420;
+const PORTAL_RADIUS_RATIO = 0.1;
+const PORTAL_OFFSET_MARGIN = 24;
 const PORTAL_TRAIL_MS = 3600;
 const PORTAL_MAX_SAMPLE_GAP_MS = 320;
 const PORTAL_MAX_SWEEP = 550;
@@ -1198,21 +1200,58 @@ function portalCenter(z) {
   const after = multiplayerTubeCenterline(z + 8);
   const heading = (Math.atan2(after.x - before.x, after.z - before.z) + Math.PI * 2) % (Math.PI * 2);
   const pitch = Math.atan2(after.y - before.y, Math.hypot(after.x - before.x, after.z - before.z));
-  return { x: center.x, altitude: center.y, z, heading, pitch, radius: center.radius * 0.2 };
+  return { x: center.x, altitude: center.y, z, heading, pitch, radius: center.radius * PORTAL_RADIUS_RATIO };
+}
+
+function scatteredPortal(race, station, passedAt) {
+  const center = portalCenter(station);
+  const index = race.gates.length;
+  // An irregular rotation visits both sides and heights. A per-room phase
+  // and independent radial jitter keep neighboring apertures from lining up.
+  const angle = race.offsetAngle + index * Math.PI * (3 - Math.sqrt(5)) + randomInt(-250, 251) / 1000;
+  const distance = center.radius * randomInt(28, 63) / 10;
+  const horizontal = Math.cos(angle) * distance;
+  const vertical = Math.sin(angle) * distance;
+  const cosYaw = Math.cos(center.heading);
+  const sinYaw = Math.sin(center.heading);
+  const sinPitch = Math.sin(center.pitch);
+  const dx = horizontal * cosYaw - vertical * sinYaw * sinPitch;
+  const dy = vertical * Math.cos(center.pitch);
+  const dz = -horizontal * sinYaw - vertical * cosYaw * sinPitch;
+  let scale = 1;
+  while (multiplayerTubeClearance(center.x + dx * scale, center.altitude + dy * scale, station + dz * scale)
+    < center.radius + PORTAL_OFFSET_MARGIN) scale *= 0.5;
+  return { ...center, x: center.x + dx * scale, altitude: center.altitude + dy * scale, z: station + dz * scale,
+    id: index + 1, station, opensAt: passedAt + PORTAL_DELAY_MS };
 }
 
 function positionDistance(first, second) {
   return Math.hypot(first.x - second.x, first.altitude - second.altitude, first.z - second.z);
 }
 
-function portalPlaneCrossing(portal, from, to) {
+function portalPlaneDepth(portal, point) {
   const fx = Math.sin(portal.heading) * Math.cos(portal.pitch);
   const fy = Math.sin(portal.pitch);
   const fz = Math.cos(portal.heading) * Math.cos(portal.pitch);
-  const start = (from.x - portal.x) * fx + (from.altitude - portal.altitude) * fy + (from.z - portal.z) * fz;
-  const end = (to.x - portal.x) * fx + (to.altitude - portal.altitude) * fy + (to.z - portal.z) * fz;
+  return (point.x - portal.x) * fx + (point.altitude - portal.altitude) * fy + (point.z - portal.z) * fz;
+}
+
+function portalPlaneCrossing(portal, from, to) {
+  const start = portalPlaneDepth(portal, from);
+  const end = portalPlaneDepth(portal, to);
   if (start >= 0 || end < 0) return null;
   return -start / (end - start);
+}
+
+function portalStation(point) {
+  let before = point.z - PORTAL_MIN_SPACING;
+  let after = point.z + PORTAL_MIN_SPACING;
+  for (let step = 0; step < 14; step += 1) {
+    const middle = (before + after) * 0.5;
+    if (portalPlaneDepth(portalCenter(middle), point) >= 0) before = middle;
+    else after = middle;
+  }
+  return (before + after) * 0.5;
 }
 
 function portalPointAt(from, to, t) {
@@ -1277,21 +1316,24 @@ function recordPortalCourse(room, player, previous, next, now) {
   }
   if (pilot?.status !== 'active' || next.crashState || !continuous || racePortalLeader(room)?.id !== player.id) return;
 
-  const firstZ = Math.max(race.lastGateZ + PORTAL_MIN_SPACING,
-    Math.ceil((Math.min(previous.z, next.z) - PORTAL_MIN_SPACING) / PORTAL_MIN_SPACING) * PORTAL_MIN_SPACING);
+  const earliest = Math.max(sampleTime, race.lastGateAt + PORTAL_INTERVAL_MS);
+  if (earliest > now) return;
+  const firstZ = race.lastGateZ + PORTAL_MIN_SPACING;
+  if (next.z <= previous.z || next.z < firstZ - PORTAL_MIN_SPACING) return;
   const finish = ringAt(MULTIPLAYER_FINISH_INDEX, true);
-  const lastZ = Math.min(finish.z - PORTAL_FINISH_CLEARANCE, Math.max(previous.z, next.z) + PORTAL_MIN_SPACING);
-  for (let z = firstZ; z <= lastZ; z += PORTAL_MIN_SPACING) {
-    const gate = portalCenter(z);
-    const fraction = portalPlaneCrossing(gate, previous, next);
-    if (fraction === null) continue;
-    const passedAt = sampleTime + (now - sampleTime) * fraction;
-    if (passedAt - race.lastGateAt < PORTAL_INTERVAL_MS) continue;
-    race.gates.push({ ...gate, id: z / PORTAL_MIN_SPACING, opensAt: passedAt + PORTAL_DELAY_MS });
-    race.lastGateZ = z;
-    race.lastGateAt = passedAt;
-    break;
-  }
+  const startFraction = now === sampleTime ? 0 : (earliest - sampleTime) / (now - sampleTime);
+  const firstPlane = portalCenter(firstZ);
+  const earliestPoint = portalPointAt(previous, next, startFraction);
+  const pastFirstPlane = portalPlaneDepth(firstPlane, earliestPoint) >= 0;
+  const station = pastFirstPlane ? Math.max(firstZ, portalStation(earliestPoint)) : firstZ;
+  if (station >= finish.z - PORTAL_MIN_SPACING) return;
+  const fraction = pastFirstPlane ? startFraction : portalPlaneCrossing(firstPlane, previous, next);
+  if (fraction === null) return;
+  const passedAt = sampleTime + (now - sampleTime) * fraction;
+  if (passedAt + 0.001 < earliest) return;
+  race.gates.push(scatteredPortal(race, station, passedAt));
+  race.lastGateZ = station;
+  race.lastGateAt = passedAt;
 }
 
 function racePortalSnapshot(room, viewer, now) {
@@ -1299,10 +1341,9 @@ function racePortalSnapshot(room, viewer, now) {
   const gates = [];
   if (leaderId) {
     for (const gate of room.quick.portalRace.gates) {
-      if (gate.z > viewer.ship.z + PORTAL_RENDER_DISTANCE) break;
-      if (gate.opensAt > now || gate.z < viewer.ship.z - 4500) continue;
-      const { opensAt, ...geometry } = gate;
-      gates.push(geometry);
+      if (gate.station > viewer.ship.z + PORTAL_RENDER_DISTANCE) break;
+      if (gate.opensAt > now || gate.station < viewer.ship.z - 4500) continue;
+      gates.push(gate);
     }
   }
   return { leaderId, gates, jump: viewer.portalJump };
@@ -1324,8 +1365,8 @@ function portalDestination(room, player, next, now) {
   if (multiplayerRaceProgress(exit) < multiplayerRaceProgress(next) + PORTAL_MIN_GAIN) return null;
 
   for (const gate of room.quick.portalRace.gates) {
-    if (gate.z > Math.max(previous.z, next.z) + PORTAL_MIN_SPACING) break;
-    if (gate.z < Math.min(previous.z, next.z) - PORTAL_MIN_SPACING || gate.opensAt > now || player.usedPortals.has(gate.id)) continue;
+    if (gate.station > Math.max(previous.z, next.z) + PORTAL_MIN_SPACING) break;
+    if (gate.station < Math.min(previous.z, next.z) - PORTAL_MIN_SPACING || gate.opensAt > now || player.usedPortals.has(gate.id)) continue;
     const crossing = portalPlaneCrossing(gate, previous, next);
     if (crossing === null || gate.opensAt > player.poseReceivedAt + (now - player.poseReceivedAt) * crossing
       || positionDistance(gate, portalPointAt(previous, next, crossing)) > gate.radius) continue;
@@ -1427,7 +1468,8 @@ function createMultiplayerService({
     const room = { code, createdAt: now, players: new Map(), combatLocks: new Map(), shots: [], nextSalvo: 0 };
     if (quick) {
       room.quick = { phase: 'waiting', startsAt: null, startedAt: null, pilots: new Map(), hostId: null, hostName: '', finishCount: 0 };
-      room.quick.portalRace = { enabled: false, winner: null, gates: [], lastGateZ: 0, lastGateAt: -Infinity };
+      room.quick.portalRace = { enabled: false, winner: null, gates: [], lastGateZ: 0, lastGateAt: -Infinity,
+        offsetAngle: randomInt(6284) / 1000 };
       advertisedQuickCode = code;
     }
     rooms.set(code, room);
