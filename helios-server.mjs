@@ -7,6 +7,8 @@ const BASE_FOV = 74;
 const GATE_SPACING = 1100;
 const MULTIPLAYER_GATE_SPACING = GATE_SPACING * 3;
 const MULTIPLAYER_FINISH_INDEX = 79;
+const MULTIPLAYER_TUBE_START_Z = -MULTIPLAYER_GATE_SPACING;
+const MULTIPLAYER_TUBE_END_Z = (MULTIPLAYER_FINISH_INDEX + 3) * MULTIPLAYER_GATE_SPACING;
 const MULTIPLAYER_EXTENT_Z = (MULTIPLAYER_FINISH_INDEX + 4) * MULTIPLAYER_GATE_SPACING + 1000;
 const MULTIPLAYER_MIN_ALTITUDE = -1800;
 const MAX_RING_RADIUS = 426;
@@ -14,12 +16,11 @@ const MAX_HULL = 100;
 const MULTIPLAYER_RING_COUNT = 20;
 const MULTIPLAYER_RING_SCALE = 1.5;
 const MULTIPLAYER_RING_TUBE = 39;
-const TRENCH_FLOOR_CLEARANCE = 65;
-const TRENCH_SHOULDER_WIDTH = 650;
 const FLIGHT_EXTENT_X = 20000;
 const FLIGHT_EXTENT_Z = 100000;
-const LOW_SPEED_ACCELERATION = 300;
-const TOP_SPEED_ACCELERATION = 110;
+const LAUNCH_ACCELERATION = 1200;
+const HIGH_SPEED_ACCELERATION = 135;
+const THRUST_ROLLOFF_SPEED = 1100;
 const BRAKING = 600;
 const LATERAL_SPEED = 330;
 const SHIP_RADIUS = 12;
@@ -87,7 +88,7 @@ function craterRelief(x, z) {
   return rim * 255 - bowl * 315;
 }
 
-function surfaceHeight(x, z) {
+function terrainHeight(x, z) {
   const roadX = trackX(z);
   const distance = Math.abs(x - roadX);
   const road = distance < 1080 ? roadElevation(roadX, z) : 0;
@@ -105,38 +106,20 @@ function surfaceHeight(x, z) {
   return road + (surface - road) * shoulder;
 }
 
-function terrainHeight(x, z, multiplayer = false) {
-  const surface = surfaceHeight(x, z);
-  if (!multiplayer || Math.abs(x) > 3800) return surface;
-
-  const station = clamp(Math.floor(z / MULTIPLAYER_GATE_SPACING), -lastMultiplayerRing, lastMultiplayerRing - 1);
-  let section = tubeSection(station);
-  if (z < section.start.z && station > -lastMultiplayerRing) section = tubeSection(station - 1);
-  else if (z > section.start.z + section.z && station < lastMultiplayerRing - 1) section = tubeSection(station + 1);
-  const t = clamp((z - section.start.z) / section.z, 0, 1);
-  const distance = Math.abs(x - (section.start.x + section.x * t));
-  const radius = section.start.radius + section.taper * t;
-  // Leave the complete opening and its rim clear. The slope joins the untouched terrain.
-  const curvature = (1 - t) / section.start.rightX + t / section.end.rightX;
-  const halfWidth = (radius + MULTIPLAYER_RING_TUBE) * curvature + 170;
-  const floor = section.start.y + section.y * t - radius - MULTIPLAYER_RING_TUBE - TRENCH_FLOOR_CLEARANCE;
-  const shoulder = smoothStep(halfWidth, halfWidth + TRENCH_SHOULDER_WIDTH, distance);
-  return Math.min(surface, floor + (surface - floor) * shoulder);
-}
-
 function trackObject(station, offset, height) {
   const slope = (trackX(station + 1) - trackX(station - 1)) / 2;
   const rightX = 1 / Math.hypot(1, slope);
   const rightZ = -slope * rightX;
   const x = trackX(station) + offset * rightX;
   const z = station + offset * rightZ;
-  return { x, y: surfaceHeight(x, z) + height, z, rightX, rightZ };
+  return { x, y: terrainHeight(x, z) + height, z, rightX, rightZ };
 }
 
 const ringCache = new Map();
 const multiplayerRingCache = new Map();
 const tubeSections = new Map();
-const lastMultiplayerRing = Math.floor((MULTIPLAYER_EXTENT_Z - MAX_RING_RADIUS * MULTIPLAYER_RING_SCALE - 240) / MULTIPLAYER_GATE_SPACING);
+const FIRST_TUBE_SECTION = -1;
+const LAST_TUBE_SECTION = MULTIPLAYER_FINISH_INDEX + 2;
 
 function ringAt(index, multiplayer = false) {
   const cache = multiplayer ? multiplayerRingCache : ringCache;
@@ -159,7 +142,7 @@ function ringAt(index, multiplayer = false) {
     for (let i = 0; i <= samples; i += 1) {
       const angle = Math.PI * i / samples;
       const offset = Math.cos(angle) * ring.radius;
-      const ground = surfaceHeight(ring.x + ring.rightX * offset, ring.z + ring.rightZ * offset);
+      const ground = terrainHeight(ring.x + ring.rightX * offset, ring.z + ring.rightZ * offset);
       ring.y = Math.max(ring.y, ground + Math.sin(angle) * ring.radius + 65);
     }
   }
@@ -190,7 +173,7 @@ function multiplayerRaceProgress(ship) {
   // Near the finish, measure against the same tilted plane used for crossing.
   const planeWeight = smoothStep(finish.z - MULTIPLAYER_GATE_SPACING, finish.z - MULTIPLAYER_GATE_SPACING / 2, ship.z);
   const station = ship.z - planeWeight * (ship.x - finish.x) * finish.rightZ / finish.rightX;
-  return Math.round(clamp(station + 500, 0, finish.z + 500));
+  return Math.round(clamp(station, 0, finish.z));
 }
 
 function multiplayerRingWindow(z) {
@@ -215,11 +198,21 @@ function tubeSection(index) {
   return section;
 }
 
+function multiplayerTubeCenterline(z) {
+  const slice = clamp(z, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z);
+  const station = clamp(Math.floor(slice / MULTIPLAYER_GATE_SPACING), FIRST_TUBE_SECTION, LAST_TUBE_SECTION);
+  let section = tubeSection(station);
+  if (slice < section.start.z && station > FIRST_TUBE_SECTION) section = tubeSection(station - 1);
+  else if (slice > section.end.z && station < LAST_TUBE_SECTION) section = tubeSection(station + 1);
+  const t = clamp((slice - section.start.z) / section.z, 0, 1);
+  return { x: section.start.x + section.x * t, y: section.start.y + section.y * t, z: slice, radius: section.radius + section.taper * t };
+}
+
 function tubeClearance(x, y, z, inward = null) {
   const station = Math.floor(z / MULTIPLAYER_GATE_SPACING);
   let clearance = -Infinity;
-  const from = clamp(station - 2, -lastMultiplayerRing, lastMultiplayerRing - 1);
-  const to = clamp(station + 2, -lastMultiplayerRing, lastMultiplayerRing - 1);
+  const from = clamp(station - 2, FIRST_TUBE_SECTION, LAST_TUBE_SECTION);
+  const to = clamp(station + 2, FIRST_TUBE_SECTION, LAST_TUBE_SECTION);
   for (let index = from; index <= to; index += 1) {
     const span = tubeSection(index);
     const dx = x - span.start.x;
@@ -242,7 +235,22 @@ function tubeClearance(x, y, z, inward = null) {
       inward.z = -offsetZ / distance;
     }
   }
+  const startClearance = z - MULTIPLAYER_TUBE_START_Z;
+  const endClearance = MULTIPLAYER_TUBE_END_Z - z;
+  const capClearance = Math.min(startClearance, endClearance);
+  if (capClearance < clearance) {
+    if (inward) {
+      inward.x = 0;
+      inward.y = 0;
+      inward.z = startClearance < endClearance ? 1 : -1;
+    }
+    return capClearance;
+  }
   return clearance;
+}
+
+function multiplayerTubeClearance(x, y, z) {
+  return tubeClearance(x, y, z);
 }
 
 function runeAt(index, multiplayer = false) {
@@ -254,7 +262,7 @@ function runeAt(index, multiplayer = false) {
     const end = ringAt(index * 2 + 1, true);
     rune.x = (start.x + end.x) / 2 + offset;
     rune.z = (start.z + end.z) / 2;
-    rune.y = Math.max((start.y + end.y) / 2 - 260, terrainHeight(rune.x, rune.z, true) + 105);
+    rune.y = (start.y + end.y) / 2 - 260;
   }
   return rune;
 }
@@ -265,19 +273,18 @@ function isCourseObjectInBounds(gate, multiplayer = false) {
 }
 
 function createFlightState(multiplayer = false) {
-  const z = -500;
-  const start = multiplayer ? tubeSection(-1) : null;
-  const t = start ? (z - start.start.z) / start.z : 0;
-  const x = start ? start.start.x + start.x * t : trackX(z);
-  const ground = terrainHeight(x, z, multiplayer);
-  const altitude = start ? start.start.y + start.y * t : ground + 420;
+  const start = multiplayer ? tubeSection(0) : null;
+  const z = start?.start.z ?? -500;
+  const x = start?.start.x ?? trackX(z);
+  const altitude = start?.start.y ?? terrainHeight(x, z) + 420;
+  const clearance = multiplayer ? tubeClearance(x, altitude, z) : 420;
   return {
     x, z, altitude,
     speed: 0, heading: start ? (Math.atan2(start.x, start.z) + 2 * Math.PI) % (2 * Math.PI) : 0.51,
     pitch: start ? Math.atan2(start.y, Math.hypot(start.x, start.z)) : 0, bank: 0, lateralSpeed: 0,
     slipstreamBoost: 0,
     cameraFov: BASE_FOV,
-    clearance: altitude - ground, trackOffset: 0,
+    clearance, trackOffset: 0,
     hull: MAX_HULL, damageFlash: 0, hullWarning: '',
     impactX: 0, impactY: -1,
     groundContact: false, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
@@ -316,13 +323,13 @@ function moveHorizontally(state, forwardSpeed, dt, multiplayer = false) {
   return fraction;
 }
 
-function clipMotionAtGround(state, previous, clearance, multiplayer = false) {
+function clipMotionAtGround(state, previous, clearance) {
   const dx = state.x - previous.x;
   const dy = state.altitude - previous.y;
   const dz = state.z - previous.z;
   const samples = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / 8));
   function clearsGround(t) {
-    return previous.y + dy * t >= terrainHeight(previous.x + dx * t, previous.z + dz * t, multiplayer) + clearance;
+    return previous.y + dy * t >= terrainHeight(previous.x + dx * t, previous.z + dz * t) + clearance;
   }
   for (let sample = 1; sample <= samples; sample += 1) {
     let hit = sample / samples;
@@ -380,9 +387,8 @@ function clipMotionAtTube(state, previous) {
 function pushBackFromTube(state, inward, turn) {
   const x = clamp(state.x + inward.x * TUBE_PUSHBACK, -FLIGHT_EXTENT_X, FLIGHT_EXTENT_X);
   const z = clamp(state.z + inward.z * TUBE_PUSHBACK, -MULTIPLAYER_EXTENT_Z, MULTIPLAYER_EXTENT_Z);
-  const altitude = clamp(state.altitude + inward.y * TUBE_PUSHBACK, terrainHeight(x, z, true) + GROUND_CLEARANCE, 4200);
-  // A nearby terrain slope or ceiling can clip the push. Keep the new point
-  // only when it still moves the ship farther into the tube.
+  const altitude = state.altitude + inward.y * TUBE_PUSHBACK;
+  // At a wall/cap corner, never make penetration worse while separating.
   if (tubeClearance(x, altitude, z) >= tubeClearance(state.x, state.altitude, state.z)) {
     state.x = x;
     state.altitude = altitude;
@@ -457,15 +463,17 @@ function updateFall(state, dt, multiplayer) {
     state.lateralSpeed = 0;
   }
   state.altitude -= state.fallSpeed * dt;
-  if (clipMotionAtGround(state, previous, 7, multiplayer)) {
+  const impact = multiplayer ? clipMotionAtTube(state, previous) : clipMotionAtGround(state, previous, 7);
+  if (impact) {
     state.crashState = 'wrecked';
     state.speed = 0;
     state.lateralSpeed = 0;
     state.damageFlash = 0.42;
-    state.impactX = 0;
-    state.impactY = -1;
+    state.impactX = multiplayer ? impact.x : 0;
+    state.impactY = multiplayer ? impact.y : -1;
   }
-  state.clearance = state.altitude - terrainHeight(state.x, state.z, multiplayer);
+  state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z)
+    : state.altitude - terrainHeight(state.x, state.z);
 }
 
 function updateRings(state, previous, multiplayer) {
@@ -494,7 +502,10 @@ function updateRings(state, previous, multiplayer) {
     const sideStart = ring.rightX * dx + ring.rightZ * dz;
     const sideDelta = ring.rightX * pathX + ring.rightZ * pathZ;
     const radiusAt = (t) => Math.hypot(sideStart + sideDelta * t, dy + pathY * t);
-    const crosses = (planeStart < 0 && planeEnd >= 0) || (planeStart > 0 && planeEnd <= 0);
+    // The first multiplayer ring doubles as the starting grid. Award it when
+    // a craft leaves the plane heading into the course.
+    const startsAtGate = multiplayer && index === 0 && planeStart === 0 && planeEnd > 0;
+    const crosses = startsAtGate || (planeStart < 0 && planeEnd >= 0) || (planeStart > 0 && planeEnd <= 0);
     const crossing = crosses ? -planeStart / planeDelta : null;
     const crossingRadius = crosses ? radiusAt(crossing) : Infinity;
     let rimContact = null;
@@ -614,10 +625,10 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   const previousLateralSpeed = state.lateralSpeed;
   const previousBoost = state.slipstreamBoost;
   const engineSpeed = previousSpeed - previousBoost;
-  const speedRatio = engineSpeed / MAX_SPEED;
-  // Taper available thrust as the ship nears its speed cap.
-  const availableAcceleration = LOW_SPEED_ACCELERATION
-    + (TOP_SPEED_ACCELERATION - LOW_SPEED_ACCELERATION) * speedRatio;
+  // Full thrust launches the ship; available thrust tapers as speed builds.
+  const rolloff = engineSpeed / THRUST_ROLLOFF_SPEED;
+  const availableAcceleration = HIGH_SPEED_ACCELERATION
+    + (LAUNCH_ACCELERATION - HIGH_SPEED_ACCELERATION) / (1 + rolloff * rolloff * rolloff);
   const accelerationRate = input.throttle < 0 ? BRAKING : availableAcceleration;
   const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, 0, MAX_SPEED);
   const targetBoost = input.throttle < 0 || state.groundContact ? 0
@@ -639,10 +650,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   const forwardSpeed = state.speed * Math.cos(state.pitch);
   const travel = moveHorizontally(state, forwardSpeed, dt, multiplayer);
   state.altitude = Math.min(state.altitude + Math.sin(state.pitch) * state.speed * dt * travel, 4200);
-  // Clip blocked movement at the surface without pushing the craft upward.
-  const groundClipped = dt > 0 && clipMotionAtGround(state, previous, GROUND_CLEARANCE, multiplayer);
+  // In multiplayer the tube itself is the terrain, including its floor.
+  const hitGround = !multiplayer && dt > 0 && clipMotionAtGround(state, previous, GROUND_CLEARANCE);
   const tubeImpact = multiplayer && dt > 0 ? clipMotionAtTube(state, previous) : null;
-  const hitGround = groundClipped && !tubeImpact;
   const hitBoundary = travel < 1 && !hitGround && !tubeImpact;
   const atBoundary = Math.abs(state.x) === FLIGHT_EXTENT_X
     || Math.abs(state.z) === (multiplayer ? MULTIPLAYER_EXTENT_Z : FLIGHT_EXTENT_Z);
@@ -654,12 +664,12 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   }
   // Actual acceleration avoids a zoom pulse when holding a key at either limit.
   const acceleration = dt > 0 ? (state.speed - previousSpeed) / dt : 0;
-  const accelerationKick = clamp(acceleration / LOW_SPEED_ACCELERATION, 0, 1) * 4;
+  const accelerationKick = clamp(acceleration / LAUNCH_ACCELERATION, 0, 1) * 4;
   const brakingKick = clamp(-acceleration / BRAKING, 0, 1) * 7;
   const targetFov = BASE_FOV + state.speed / MAX_SPEED * 18 + accelerationKick - brakingKick;
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
-  const ground = terrainHeight(state.x, state.z, multiplayer);
-  state.clearance = state.altitude - ground;
+  state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z)
+    : state.altitude - terrainHeight(state.x, state.z);
   if (hitGround) {
     if (!state.groundContact) {
       damage(state, GROUND_IMPACT_DAMAGE, 'GROUND IMPACT');
@@ -673,8 +683,8 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   }
   const wasTouchingTube = state.tubeContact;
   state.tubeContact = Boolean(tubeImpact) || (multiplayer && wasTouchingTube
-    && tubeClearance(state.x, state.altitude, state.z) < TUBE_RELEASE_CLEARANCE);
-  state.groundContact = hitGround || (state.groundContact && state.clearance < GROUND_CLEARANCE + 1);
+    && state.clearance < TUBE_RELEASE_CLEARANCE);
+  state.groundContact = !multiplayer && (hitGround || (state.groundContact && state.clearance < GROUND_CLEARANCE + 1));
   state.trackOffset = Math.abs(state.x - trackX(state.z));
   const targetBank = -input.yaw * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
@@ -686,7 +696,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   if (dt > 0 && !state.crashState) updateRunes(state, previous, multiplayer);
   if (tubeImpact) {
     pushBackFromTube(state, tubeImpact.inward, !state.crashState);
-    state.clearance = state.altitude - terrainHeight(state.x, state.z, multiplayer);
+    state.clearance = tubeClearance(state.x, state.altitude, state.z);
     state.trackOffset = Math.abs(state.x - trackX(state.z));
   }
 }
@@ -880,17 +890,6 @@ function checkOrigin(request, publicOrigin, webOrigin) {
   } catch {
     throw new RequestError(403, 'Request origin does not match this game website.');
   }
-}
-
-function spawnShip(slot) {
-  const ship = createFlightState(true);
-  const lateral = ((slot % 3) - 1) * 75;
-  const ahead = Math.floor(slot / 3) * 135;
-  ship.x += Math.cos(ship.heading) * lateral + Math.sin(ship.heading) * ahead;
-  ship.z += -Math.sin(ship.heading) * lateral + Math.cos(ship.heading) * ahead;
-  ship.altitude += Math.sin(ship.pitch) * ahead;
-  ship.clearance = ship.altitude - terrainHeight(ship.x, ship.z, true);
-  return ship;
 }
 
 function publicShip(ship, omitHistory = false) {
@@ -1150,7 +1149,7 @@ function createMultiplayerService({
             player.wreckedAt ??= now;
             if (now - player.wreckedAt >= RESPAWN_DELAY) {
               const oldShip = player.ship;
-              player.ship = spawnShip(player.slot);
+              player.ship = createFlightState(true);
               player.ship.score = oldShip.score;
               player.ship.clearedRings = oldShip.clearedRings;
               player.ship.collectedRunes = oldShip.collectedRunes;
@@ -1182,7 +1181,7 @@ function createMultiplayerService({
     while (usedSlots.has(slot)) slot += 1;
     const player = {
       id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay,
-      ship: spawnShip(slot), input: NEUTRAL_INPUT,
+      ship: createFlightState(true), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
       lastSequence: 0, poseSequence: 0, poseSample: null, poseBlocked: false,
       historySignature: '', historyRevision: 0,
@@ -1253,7 +1252,7 @@ function createMultiplayerService({
     if (action === 'status' && request.method === 'GET') {
       sendJson(response, 200, {
         available: true, flightBounds: true, quickMultiplayer: true, flightTube: true,
-        poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1,
+        poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true,
       });
       return true;
     }
