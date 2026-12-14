@@ -738,7 +738,7 @@ const MAX_QUEUED_HITS = 64;
 const PORTAL_DELAY_MS = 1000;
 const PORTAL_INTERVAL_MS = 3000;
 const PORTAL_MIN_SPACING = 420;
-const PORTAL_RADIUS_RATIO = 0.1;
+const PORTAL_RADIUS_RATIO = 0.2;
 const PORTAL_OFFSET_MARGIN = 24;
 const PORTAL_TRAIL_MS = 3600;
 const PORTAL_MAX_SAMPLE_GAP_MS = 320;
@@ -1200,7 +1200,7 @@ function portalCenter(z) {
   const after = multiplayerTubeCenterline(z + 8);
   const heading = (Math.atan2(after.x - before.x, after.z - before.z) + Math.PI * 2) % (Math.PI * 2);
   const pitch = Math.atan2(after.y - before.y, Math.hypot(after.x - before.x, after.z - before.z));
-  return { x: center.x, altitude: center.y, z, heading, pitch, radius: center.radius * PORTAL_RADIUS_RATIO };
+  return { x: center.x, altitude: center.y, z, heading, pitch, radius: center.radius };
 }
 
 function scatteredPortal(race, station, passedAt) {
@@ -1209,7 +1209,8 @@ function scatteredPortal(race, station, passedAt) {
   // An irregular rotation visits both sides and heights. A per-room phase
   // and independent radial jitter keep neighboring apertures from lining up.
   const angle = race.offsetAngle + index * Math.PI * (3 - Math.sqrt(5)) + randomInt(-250, 251) / 1000;
-  const distance = center.radius * randomInt(28, 63) / 10;
+  const distance = center.radius * randomInt(28, 63) / 100;
+  const radius = center.radius * PORTAL_RADIUS_RATIO;
   const horizontal = Math.cos(angle) * distance;
   const vertical = Math.sin(angle) * distance;
   const cosYaw = Math.cos(center.heading);
@@ -1220,9 +1221,9 @@ function scatteredPortal(race, station, passedAt) {
   const dz = -horizontal * sinYaw - vertical * cosYaw * sinPitch;
   let scale = 1;
   while (multiplayerTubeClearance(center.x + dx * scale, center.altitude + dy * scale, station + dz * scale)
-    < center.radius + PORTAL_OFFSET_MARGIN) scale *= 0.5;
+    < radius + PORTAL_OFFSET_MARGIN) scale *= 0.5;
   return { ...center, x: center.x + dx * scale, altitude: center.altitude + dy * scale, z: station + dz * scale,
-    id: index + 1, station, opensAt: passedAt + PORTAL_DELAY_MS };
+    id: index + 1, station, radius, opensAt: passedAt + PORTAL_DELAY_MS };
 }
 
 function positionDistance(first, second) {

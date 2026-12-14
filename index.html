@@ -1586,7 +1586,7 @@ input {
   transform: translateX(-50%);
   cursor: pointer;
   pointer-events: auto;
-  touch-action: manipulation;
+  touch-action: none;
   user-select: none;
 }
 
@@ -1905,6 +1905,7 @@ input {
   box-shadow: 0 10px 30px rgb(0 0 0 / 25%);
   color: var(--text);
   font-size: 12px;
+  pointer-events: none;
 }
 
 .site-shell[data-theme="light"] {
@@ -6187,7 +6188,18 @@ function fireLasers() {
   });
 }
 
-for (const button of gunButtons) button?.addEventListener('click', fireLasers);
+for (const button of gunButtons) {
+  button.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !gunsReady()) return;
+    // A second touch can fire while either stick still owns its own pointer.
+    event.preventDefault();
+    fireLasers();
+  });
+  button.addEventListener('click', event => {
+    // Keyboard and assistive controls activate the button with a click.
+    if (event.detail === 0) fireLasers();
+  });
+}
 
 function setMenuHidden(hidden) {
   if (hidden === menuIsHidden) return;
@@ -7138,7 +7150,9 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Escape') closeMenus();
-  const fireKey = event.code === 'KeyF' || (event.code === 'Space' && !event.target.closest('button, a'));
+  const key = event.key?.toLowerCase();
+  const fireKey = event.code === 'KeyF' || key === 'f'
+    || ((event.code === 'Space' || key === ' ') && !event.target.closest('button, a'));
   if (fireKey && !event.repeat && !event.defaultPrevented && !event.ctrlKey && !event.altKey && !event.metaKey
     && gunsReady() && !event.target.closest('input, textarea, select, [contenteditable]')) {
     event.preventDefault();
