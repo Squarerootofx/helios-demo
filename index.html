@@ -2666,7 +2666,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose; left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose. In multiplayer, press Space or F to fire both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose. Left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose. In multiplayer, double-tap either stick or press Space or F to fire both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -2730,7 +2730,7 @@ input {
         </div>
         <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
           <div class="control-caption"><span class="control-number">01</span> W/S SPEED &middot; A/D MOVE</div>
-          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, D to move right, or drag the left stick" aria-describedby="movement-help" title="W/S: speed up and brake. A/D: move left and right. Drag this stick with mouse or touch for proportional control.">
+          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, D to move right, or drag the left stick. Double-tap to fire in multiplayer." aria-describedby="movement-help" title="Drag to control speed and sideways movement. Double-tap to fire in multiplayer.">
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="control-hub" aria-hidden="true"><i></i></span>
             <span class="stick-thumb" aria-hidden="true"><span></span></span>
@@ -2739,7 +2739,7 @@ input {
         </section>
         <section class="flight-control flight-control-right" aria-label="Ship nose control">
           <div class="control-caption"><span class="control-number">02</span> NOSE / ATTITUDE</div>
-          <div class="control-circle look-pad" id="look-pad" tabindex="0" role="group" aria-label="Use arrow keys or I J K L to steer the ship nose, or drag the right stick" aria-describedby="look-help" title="Up/down arrows: nose up/down. Left/right arrows: turn left/right. I J K L and dragging this stick also work.">
+          <div class="control-circle look-pad" id="look-pad" tabindex="0" role="group" aria-label="Use arrow keys or I J K L to steer the ship nose, or drag the right stick. Double-tap to fire in multiplayer." aria-describedby="look-help" title="Drag to steer the ship nose. Double-tap to fire in multiplayer.">
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="look-marker look-marker-up" aria-hidden="true">N</span>
             <span class="look-marker look-marker-right" aria-hidden="true">+</span>
@@ -3546,8 +3546,60 @@ const keyIdentity = (event) => event.code && event.code !== "Unidentified"
 
 const clamp = (value) => Math.max(-1, Math.min(1, value));
 const isTyping = (element) => element?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+const TAP_DURATION_MS = 180;
+const DOUBLE_TAP_GAP_MS = 280;
+const TAP_TRAVEL_PX = 14;
+const DOUBLE_TAP_DISTANCE_PX = 32;
 
-function createFlightControls(onInput = () => {}) {
+function bindStick(pad, move, release, onDoubleTap) {
+  let press = null;
+  let lastTap = null;
+  const distance = (event, point) => Math.hypot(event.clientX - point.x, event.clientY - point.y);
+
+  pad.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || press) return;
+    event.preventDefault();
+    pad.focus({ preventScroll: true });
+    const now = performance.now();
+    const doubleTap = lastTap && lastTap.type === event.pointerType
+      && now - lastTap.time <= DOUBLE_TAP_GAP_MS && distance(event, lastTap) <= DOUBLE_TAP_DISTANCE_PX;
+    lastTap = null;
+    press = { id: event.pointerId, type: event.pointerType, x: event.clientX, y: event.clientY, time: now, tap: !doubleTap };
+    pad.setPointerCapture(event.pointerId);
+    move(event);
+    if (doubleTap) onDoubleTap();
+  });
+  pad.addEventListener("pointermove", event => {
+    if (event.pointerId !== press?.id) return;
+    if (press.tap && distance(event, press) > TAP_TRAVEL_PX) press.tap = false;
+    move(event);
+  });
+  function end(event) {
+    if (event.pointerId !== press?.id) return;
+    const now = performance.now();
+    if (event.type === 'pointerup' && press.tap && now - press.time <= TAP_DURATION_MS && distance(event, press) <= TAP_TRAVEL_PX) {
+      lastTap = { x: press.x, y: press.y, type: press.type, time: now };
+    }
+    press = null;
+    release();
+  }
+  pad.addEventListener("pointerup", end);
+  pad.addEventListener("pointercancel", end);
+  pad.addEventListener("lostpointercapture", end);
+  pad.addEventListener("contextmenu", event => event.preventDefault());
+
+  return {
+    get active() { return press !== null; },
+    reset() {
+      const id = press?.id;
+      press = null;
+      lastTap = null;
+      if (id !== undefined && pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
+    },
+  };
+}
+
+function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
   const buttons = [...document.querySelectorAll("[data-flight-action]")];
   const movementPad = document.querySelector("#movement-pad");
   const movementThumb = movementPad.querySelector(".stick-thumb");
@@ -3556,10 +3608,8 @@ function createFlightControls(onInput = () => {}) {
   const keys = new Map();
   const heldPointers = new Map();
   const buttonKeys = new Map();
-  let movementPointer = null;
   let movementX = 0;
   let movementY = 0;
-  let lookPointer = null;
   let lookX = 0;
   let lookY = 0;
 
@@ -3592,36 +3642,28 @@ function createFlightControls(onInput = () => {}) {
     const movementMagnitude = Math.max(1, Math.hypot(input.strafe, input.throttle));
     movementThumb.style.setProperty("--stick-x", `${input.strafe / movementMagnitude * movementTravel}px`);
     movementThumb.style.setProperty("--stick-y", `${-input.throttle / movementMagnitude * movementTravel}px`);
-    movementPad.classList.toggle("is-active", movementPointer !== null || input.strafe !== 0 || input.throttle !== 0);
+    movementPad.classList.toggle("is-active", movementStick.active || input.strafe !== 0 || input.throttle !== 0);
     const magnitude = Math.max(1, Math.hypot(input.yaw, input.pitch));
     const travel = lookPad.clientWidth * 0.29;
     thumb.style.setProperty("--stick-x", `${input.yaw / magnitude * travel}px`);
     thumb.style.setProperty("--stick-y", `${-input.pitch / magnitude * travel}px`);
-    lookPad.classList.toggle("is-active", lookPointer !== null || input.yaw !== 0 || input.pitch !== 0);
+    lookPad.classList.toggle("is-active", lookStick.active || input.yaw !== 0 || input.pitch !== 0);
     onInput();
   }
 
   function reset() {
     keys.clear();
     buttonKeys.clear();
-    const oldMovementPointer = movementPointer;
-    movementPointer = null;
+    movementStick.reset();
     movementX = 0;
     movementY = 0;
     const captures = [...heldPointers.entries()];
     heldPointers.clear();
-    const oldLookPointer = lookPointer;
-    lookPointer = null;
+    lookStick.reset();
     lookX = 0;
     lookY = 0;
     for (const [id, { button }] of captures) {
       if (button.hasPointerCapture(id)) button.releasePointerCapture(id);
-    }
-    if (oldMovementPointer !== null && movementPad.hasPointerCapture(oldMovementPointer)) {
-      movementPad.releasePointerCapture(oldMovementPointer);
-    }
-    if (oldLookPointer !== null && lookPad.hasPointerCapture(oldLookPointer)) {
-      lookPad.releasePointerCapture(oldLookPointer);
     }
     renderInputs();
   }
@@ -3643,28 +3685,11 @@ function createFlightControls(onInput = () => {}) {
     renderInputs();
   }
 
-  movementPad.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || movementPointer !== null) return;
-    event.preventDefault();
-    movementPad.focus({ preventScroll: true });
-    movementPointer = event.pointerId;
-    movementPad.setPointerCapture(event.pointerId);
-    setMovement(event);
-  });
-  movementPad.addEventListener("pointermove", (event) => {
-    if (event.pointerId === movementPointer) setMovement(event);
-  });
-  const releaseMovement = (event) => {
-    if (event.pointerId !== movementPointer) return;
-    movementPointer = null;
+  const movementStick = bindStick(movementPad, setMovement, () => {
     movementX = 0;
     movementY = 0;
     renderInputs();
-  };
-  movementPad.addEventListener("pointerup", releaseMovement);
-  movementPad.addEventListener("pointercancel", releaseMovement);
-  movementPad.addEventListener("lostpointercapture", releaseMovement);
-  movementPad.addEventListener("contextmenu", (event) => event.preventDefault());
+  }, onDoubleTap);
 
   for (const button of buttons) {
     const action = button.dataset.flightAction;
@@ -3710,28 +3735,11 @@ function createFlightControls(onInput = () => {}) {
     renderInputs();
   }
 
-  lookPad.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || lookPointer !== null) return;
-    event.preventDefault();
-    lookPad.focus({ preventScroll: true });
-    lookPointer = event.pointerId;
-    lookPad.setPointerCapture(event.pointerId);
-    setLook(event);
-  });
-  lookPad.addEventListener("pointermove", (event) => {
-    if (event.pointerId === lookPointer) setLook(event);
-  });
-  const releaseLook = (event) => {
-    if (event.pointerId !== lookPointer) return;
-    lookPointer = null;
+  const lookStick = bindStick(lookPad, setLook, () => {
     lookX = 0;
     lookY = 0;
     renderInputs();
-  };
-  lookPad.addEventListener("pointerup", releaseLook);
-  lookPad.addEventListener("pointercancel", releaseLook);
-  lookPad.addEventListener("lostpointercapture", releaseLook);
-  lookPad.addEventListener("contextmenu", (event) => event.preventDefault());
+  }, onDoubleTap);
 
   document.addEventListener("keydown", (event) => {
     const action = KEY_ACTIONS[event.code] || LOGICAL_KEY_ACTIONS[event.key?.toLowerCase()];
@@ -6127,7 +6135,7 @@ function updateTrainingClock() {
   trainingTimer = window.setTimeout(updateTrainingClock, remaining - (seconds - 1) * 1000);
 }
 
-const controls = createFlightControls(scheduleFrame);
+const controls = createFlightControls(scheduleFrame, fireLasers);
 function readRoomInput() {
   return roomDialog.open || finishView || (roomMatch && roomMatch.phase !== 'racing')
     ? NEUTRAL_FLIGHT_INPUT : controls.read();
