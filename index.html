@@ -3771,6 +3771,9 @@ const TUBE_NEAR_PLANE = 0.75;
 const TUBE_CAMERA_CLEARANCE = 48;
 const SHIP_MODEL_SCALE = 2;
 const FINISH_TINT = '#ffd275';
+const PORTAL_CORE = '#e2b9ff';
+const PORTAL_HALO = 'rgba(158, 82, 255, 0.65)';
+const NO_PORTALS = [];
 const LASER_CORE = '#fff2d4';
 const LASER_EDGE = '#ff7957';
 const LASER_TRAIL_MS = 42;
@@ -3989,6 +3992,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let lastRenderTime = 0;
   let lastRearTime = -Infinity;
   let lastRearMultiplayer;
+  let lastRearPortals = '';
   let frameNumber = 0;
   let width = 0;
   let height = 0;
@@ -4049,6 +4053,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, ownCraft = null, opponentGaps, laserShots = [], lockedTargetId = null, serverTime,
+    racePortals = NO_PORTALS,
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
@@ -4056,11 +4061,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (multiplayer) ship = tubeCamera(localShip);
     const showFinishGate = multiplayer && finishGate;
     const now = performance.now();
-    if (rearRenderer && (lastRearMultiplayer !== multiplayer || now - lastRearTime >= REAR_FRAME_INTERVAL)) {
-      lastRearTime = now;
-      lastRearMultiplayer = multiplayer;
-      rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
-        bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer, { laserShots, serverTime });
+    if (rearRenderer) {
+      const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => portal.id).join(',') : '';
+      if (lastRearMultiplayer !== multiplayer || lastRearPortals !== portalIds || now - lastRearTime >= REAR_FRAME_INTERVAL) {
+        lastRearTime = now;
+        lastRearMultiplayer = multiplayer;
+        lastRearPortals = portalIds;
+        rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
+          bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer, { laserShots, serverTime, racePortals });
+      }
     }
     const blend = frameNumber === 0 ? 1 : 1 - Math.exp(-6 * clamp((now - lastRenderTime) / 1000, 0, 0.1));
     lastRenderTime = now;
@@ -4638,6 +4647,22 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
     }
 
+    if (multiplayer) {
+      for (const portal of racePortals) {
+        const { x, altitude: y, z, radius, heading, pitch } = portal;
+        if (![x, y, z, radius, heading, pitch].every(Number.isFinite) || radius <= 0) continue;
+        const centre = cameraPoint(x, y, z);
+        if (centre.depth + radius < NEAR_PLANE || centre.depth - radius > gateDrawRange) continue;
+        const screen = perspective({ ...centre, depth: Math.max(NEAR_PLANE, centre.depth) });
+        if (centre.depth > radius + NEAR_PLANE) {
+          const margin = radius * focal / (centre.depth - radius) * 3 + 32;
+          if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) continue;
+        }
+        const gate = { x, y, z, radius, rightX: Math.cos(heading), rightZ: -Math.sin(heading), pitch };
+        gates.push({ gate, screen, centre, isPortal: true });
+      }
+    }
+
     function drawCraft(craft, screen, label, human) {
       const yawSin = Math.sin(craft.heading);
       const yawCos = Math.cos(craft.heading);
@@ -4766,26 +4791,37 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         drawCraft(object.craft, object.screen, object.label, object.human);
         continue;
       }
-      const { gate, index, isRune, screen } = object;
+      const { gate, index, isRune, isPortal, screen } = object;
       const scale = focal / screen.depth;
-      const isFinish = showFinishGate && !isRune && index === MULTIPLAYER_FINISH_INDEX;
-      const passed = !isRune && ship.clearedRings.has(index);
-      const struck = !isRune && ship.touchingRings.has(index);
-      const radius = multiplayer && !isRune ? gate.radius - gate.tube - 26 : gate.radius;
+      const isCourseRing = !isRune && !isPortal;
+      const isFinish = showFinishGate && isCourseRing && index === MULTIPLAYER_FINISH_INDEX;
+      const passed = isCourseRing && ship.clearedRings.has(index);
+      const struck = isCourseRing && ship.touchingRings.has(index);
+      const radius = multiplayer && isCourseRing ? gate.radius - gate.tube - 26 : gate.radius;
       const sides = isRune ? 4 : clamp(Math.ceil(radius * scale * 0.7), quality.ringMin, quality.ringMax);
-      const tint = isFinish ? FINISH_TINT : isRune ? '#adf86a' : struck ? '#ff635f' : passed ? '#677f9f' : '#62ffe2';
-      const normalWidth = Math.max(1.5, Math.min(isRune ? 12 : 24, (isRune ? 6 : gate.tube * 2) * scale));
-      const lineWidth = isRune ? normalWidth : normalWidth / 3;
-      const glow = passed && !isFinish ? 0 : quality.glow * (isRune ? 1.4 : isFinish ? 0.65 : 0.45);
-      const pad = Math.ceil(lineWidth / 2 + glow * 3 + 3);
+      const tint = isPortal ? PORTAL_CORE : isFinish ? FINISH_TINT : isRune ? '#adf86a' : struck ? '#ff635f' : passed ? '#677f9f' : '#62ffe2';
+      const normalWidth = isPortal ? clamp(radius * scale * 0.07, 1.6, 8)
+        : Math.max(1.5, Math.min(isRune ? 12 : 24, (isRune ? 6 : gate.tube * 2) * scale));
+      const lineWidth = isCourseRing ? normalWidth / 3 : normalWidth;
+      const glow = passed && !isFinish ? 0 : quality.glow * (isPortal ? 0.9 : isRune ? 1.4 : isFinish ? 0.65 : 0.45);
+      const pad = Math.ceil(lineWidth * (isPortal ? 1.2 : 0.5) + glow * 3 + 3);
       const units = circlePoints(sides);
-      const centre = cameraPoint(gate.x, gate.y, gate.z);
+      const centre = object.centre ?? cameraPoint(gate.x, gate.y, gate.z);
       const sideBasis = (gate.rightX * cosYaw - gate.rightZ * sinYaw) * radius;
       const forwardBasis = (gate.rightX * sinYaw + gate.rightZ * cosYaw) * radius;
       const upBasis = -forwardBasis * sinPitch;
       const depthBasis = forwardBasis * cosPitch;
-      const verticalUp = radius * cosPitch;
-      const verticalDepth = radius * sinPitch;
+      let verticalSide = 0;
+      let verticalUp = radius * cosPitch;
+      let verticalDepth = radius * sinPitch;
+      if (isPortal) {
+        // The portal's circular plane is perpendicular to the local course tangent.
+        const tilt = Math.sin(gate.pitch) * radius;
+        const top = cameraPoint(gate.x + gate.rightZ * tilt, gate.y + Math.cos(gate.pitch) * radius, gate.z - gate.rightX * tilt);
+        verticalSide = top.side - centre.side;
+        verticalUp = top.up - centre.up;
+        verticalDepth = top.depth - centre.depth;
+      }
       context.save();
       // Clip in final CSS screen coordinates, after camera roll; DPR is applied
       // exactly once by this transform. Other world objects retain their matrix.
@@ -4860,7 +4896,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       for (let step = 0; step <= sides; step += 1) {
         const cosine = units[step * 2];
         const sine = units[step * 2 + 1];
-        const side = centre.side + cosine * sideBasis;
+        const side = centre.side + cosine * sideBasis + sine * verticalSide;
         const up = centre.up + cosine * upBasis + sine * verticalUp;
         const depth = centre.depth + cosine * depthBasis + sine * verticalDepth;
         if (step > 0) {
@@ -4903,6 +4939,14 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.shadowBlur = glow;
       if (segments) {
         if (uncut && segments === sides) context.closePath();
+        if (isPortal) {
+          context.strokeStyle = PORTAL_HALO;
+          context.lineWidth = lineWidth * 2.4;
+          context.stroke();
+          context.strokeStyle = tint;
+          context.lineWidth = lineWidth;
+          context.shadowBlur = 0;
+        }
         context.stroke();
       }
       if (isFinish) drawFinishSign(gate, screen, radius);
@@ -5424,7 +5468,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onDisconnect, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onPortalJump, onDisconnect, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -5556,7 +5600,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       const travelAllowance = Math.max(900, Math.max(ship.speed, previous?.speed || 0) * elapsed * 1.5 + 120);
       const jumped = player && Math.hypot(previous.x - ship.x, previous.z - ship.z, previous.altitude - ship.altitude) > travelAllowance;
       const restarted = previous?.crashState === 'wrecked' && !ship.crashState;
-      const resetPose = player && (sourceTimed ? !player.sourceTimed || jumped || restarted
+      const portalJumpId = sample?.portalJumpId ?? 0;
+      const discontinuity = portalJumpId > (player?.portalJumpId ?? 0)
+        || (portalJumpId === 0 && sample?.discontinuity === true);
+      const resetPose = player && (sourceTimed ? !player.sourceTimed || jumped || restarted || discontinuity
         : (ship.tubeContact && !previous.tubeContact) || (ship.boundaryContact && !previous.boundaryContact)
         || ship.damageFlash > (previous?.damageFlash || 0) + 0.01
         || ship.hull < previous.hull || ship.crashState !== previous.crashState || jumped);
@@ -5564,11 +5611,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         const arrivalOffset = receivedAt - poseTime;
         // A seed is drawn before the first time-stamped update arrives. Keep
         // that displayed pose while blending into the publisher's time line.
-        const displayed = player && sourceTimed && !player.sourceTimed && !jumped && !restarted
+        const displayed = player && sourceTimed && !player.sourceTimed && !jumped && !restarted && !discontinuity
           ? player.ship : { ...ship };
         player = {
           id, name, ship: displayed, target: ship, history: [{ time: poseTime, ship }],
-          sourceTimed, sequence: sample?.sequence, arrivalOffset, jitter: 0, motionTime: -Infinity,
+          sourceTimed, sequence: sample?.sequence, portalJumpId, arrivalOffset, jitter: 0, motionTime: -Infinity,
           playbackOffset: arrivalOffset + PEER_BUFFER_MS, targetOffset: arrivalOffset + PEER_BUFFER_MS,
         };
         players.set(id, player);
@@ -5584,6 +5631,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         if (sourceTimed) {
           recordPeerTiming(player, poseTime, receivedAt, poseTime - previousFrame.time);
           player.sequence = sample.sequence;
+          player.portalJumpId = portalJumpId;
           if (poseChanged) player.motionTime = poseTime;
         }
         player.history.push({ time: sourceTimed ? poseTime : Math.max(poseTime, previousFrame.time + 1), ship });
@@ -5594,6 +5642,19 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     for (const id of players.keys()) {
       if (!live.has(id)) {
         players.delete(id);
+        changed = true;
+      }
+    }
+    const portalState = session.portalEnabled && snapshot.racePortals;
+    if (portalState) {
+      const key = [portalState.leaderId, ...portalState.gates.map(gate => gate.id)].join(',');
+      changed ||= key !== session.portalKey;
+      session.portalKey = key;
+      session.portalGates = portalState.gates;
+      const { jump } = portalState;
+      if (jump && jump.id > session.portalAck) {
+        onPortalJump(jump.pose);
+        session.portalAck = jump.id;
         changed = true;
       }
     }
@@ -5646,6 +5707,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       }
       if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
       if (current.laserCombat && current.laserAck > 0) body.laserAck = current.laserAck;
+      if (current.portalEnabled && current.portalAck > 0) body.portalAck = current.portalAck;
       const response = call('sync', body, { signal: current.controller.signal });
       // Fill a bounded pipeline instead of waiting an entire round trip before
       // sending fresh input. Legacy servers remain strictly sequential.
@@ -5678,6 +5740,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       const began = performance.now();
       let entry;
       const candidates = [];
+      if (readPose && onPortalJump && (action === 'quick-start' || action === 'quick-join')) {
+        candidates.push({ ...body, poseRelay: true, ...(onCombat && { laserCombat: true }), racePortals: true });
+      }
       if (readPose && onCombat) candidates.push({ ...body, poseRelay: true, laserCombat: true });
       if (readPose) candidates.push({ ...body, poseRelay: true });
       candidates.push(body);
@@ -5703,6 +5768,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
         combat: null, combatTime: -Infinity, combatOffset: NaN, bestCombatRtt: Infinity, combatDisplayTime: -Infinity,
         laserAck: 0, pendingHits: new Map(), shotSequence: 0, firing: false,
+        portalEnabled: poseRelay && Boolean(onPortalJump) && Array.isArray(snapshot.racePortals?.gates),
+        portalKey: '', portalGates: [], portalAck: 0,
         spawn: poseRelay ? snapshot.players.find(player => player.id === playerId).ship : undefined,
         rtt: 0, gap: 50, lastSampleTime: null, ownDelay: 0, remoteDelay: 75,
       };
@@ -5806,6 +5873,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     get laserCombat() { return Boolean(session?.laserCombat); },
     get combat() { return session?.combat; },
     get combatTime() { return combatDisplayTime(); },
+    get portalGates() { return session?.portalGates; },
     get apiOrigin() { return origin; },
     get playerId() { return session?.playerId || null; },
     status,
@@ -6035,6 +6103,20 @@ const room = createMultiplayer({
   readInput: readRoomInput,
   readPose: () => flight,
   readFinishFrom: () => finishView?.from,
+  onPortalJump(pose) {
+    Object.assign(flight, pose, {
+      clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z),
+      tubeContact: false, boundaryContact: false, groundContact: false, slipstreamBoost: 0,
+    });
+    flight.touchingRings.clear();
+    cameraFlight = null;
+    cameraChanges = false;
+    flightTime = 0;
+    nextDrawTime = undefined;
+    updateReadouts();
+    showToast('Catch-up portal');
+    redraw();
+  },
   onCombat() {
     const combat = room.combat;
     const lockId = combat?.lock?.id ?? null;
@@ -6436,6 +6518,7 @@ function drawFrame(time, moving) {
     laserShots,
     serverTime,
     lockedTargetId: !finishView && !flight.crashState ? room.combat?.lock?.id : null,
+    racePortals: room.portalGates,
   });
   laserWasOnScreen = Boolean(laserShots?.some(shot => shot.endTime + LASER_TAIL_MS > serverTime));
   updateCockpitOpacity();
