@@ -5902,6 +5902,7 @@ const DRAW_DEADLINE_TOLERANCE_MS = 2;
 const TRAINING_DURATION = 180000;
 const ROOM_RESPAWN_SECONDS = 3;
 const FINISH_FLYBY_SECONDS = 2.5;
+const ROOM_RESULT_MS = 1500;
 const LASER_TAIL_MS = 42;
 const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 let drawnQuality = graphics.level;
@@ -5927,6 +5928,7 @@ let roomPendingEntry = false;
 let roomEntryKind = '';
 let roomCheckController = null;
 let roomMatch = null;
+let roomExitTimer;
 let opponentGaps = new Map();
 let countdownDeadline = 0;
 let countdownTimer;
@@ -6142,6 +6144,7 @@ function showRoomMatch(match) {
     goUntil = previousPhase === 'countdown' && phase === 'racing' ? performance.now() + 650 : 0;
     updateRoomCountdown();
   }
+  updateRoomAutoExit();
 
   const showRoster = phase === 'racing' || phase === 'finished';
   if (roomRoster.hidden === showRoster) roomRoster.hidden = !showRoster;
@@ -6178,6 +6181,23 @@ function showRoomMatch(match) {
     }
     return row;
   }));
+}
+
+function updateRoomAutoExit() {
+  const own = roomPilot();
+  const confirmedFinish = own?.status === 'finished' && finishView?.elapsed >= FINISH_FLYBY_SECONDS;
+  const confirmedElimination = roomMatch?.phase === 'finished' && own?.status === 'eliminated';
+  if (!room.active || !(confirmedFinish || confirmedElimination)) {
+    window.clearTimeout(roomExitTimer);
+    roomExitTimer = undefined;
+    return;
+  }
+  if (roomExitTimer !== undefined) return;
+  roomExitTimer = window.setTimeout(() => {
+    const place = roomPilot()?.place;
+    const message = confirmedFinish && place ? `Finished #${place}. Left the room.` : 'Race ended. Left the room.';
+    exitRoom(message);
+  }, ROOM_RESULT_MS);
 }
 
 function updateReadouts() {
@@ -6337,6 +6357,7 @@ function advanceFinishView(delta) {
   craft.altitude = y;
   craft.z = next.z;
   finishView.elapsed += dt;
+  if (finishView.elapsed >= FINISH_FLYBY_SECONDS) updateRoomAutoExit();
   sceneDirty = true;
 }
 
