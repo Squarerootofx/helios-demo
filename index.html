@@ -3641,7 +3641,7 @@ return {createFlightControls};
 })();
 
 const gameRenderer = (() => {
-const { BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
+const { BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
 const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
 const NEAR_PLANE = 25;
@@ -4150,9 +4150,9 @@ function createRenderer(canvas, initialLevel = 2) {
         faces.push(face);
       }
 
-      for (let z = first; z < last; z += step) {
+      function addSpan(z, endZ) {
         const from = sliceAt(z);
-        const to = sliceAt(z + step);
+        const to = sliceAt(endZ);
         if (from.faces === null) {
           from.faces = [];
           for (let side = 0; side < sides; side += 1) {
@@ -4160,12 +4160,30 @@ function createRenderer(canvas, initialLevel = 2) {
             const corners = [from.points[side], from.points[next], to.points[next], to.points[side]];
             const x = (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4;
             const y = (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4;
-            const centreZ = z + step / 2;
+            const centreZ = (z + endZ) / 2;
             const radius = Math.max(...corners.map(point => Math.hypot(point.x - x, point.y - y, point.z - centreZ)));
             from.faces.push({ x, y, z: centreZ, corners, radius, tint: rockTint(side, sides, centreZ) });
           }
         }
         for (const face of from.faces) addFace(face);
+      }
+
+      for (let z = first; z < last; z += step) {
+        const endZ = z + step;
+        const mid = (z + endZ) / 2;
+        const joint = ringAt(Math.round(mid / MULTIPLAYER_GATE_SPACING), true);
+        if (Math.abs(mid - joint.z) > joint.radius + step / 2) {
+          addSpan(z, endZ);
+          continue;
+        }
+        // The wall changes fastest at a bend where adjoining volumes meet.
+        const inner = [z + step * 0.25, z + step * 0.5, z + step * 0.75];
+        if (joint.z > z && joint.z < endZ) {
+          const closest = clamp(Math.round((joint.z - z) / step * 4) - 1, 0, inner.length - 1);
+          inner[closest] = joint.z;
+        }
+        const slices = [z, ...inner, endZ];
+        for (let index = 0; index < slices.length - 1; index += 1) addSpan(slices[index], slices[index + 1]);
       }
 
       for (const z of [MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z]) {
