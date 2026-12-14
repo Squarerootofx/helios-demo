@@ -2711,8 +2711,8 @@ const MULTIPLAYER_RING_SCALE = 1.5;
 const MULTIPLAYER_RING_TUBE = 39;
 const FLIGHT_EXTENT_X = 20000;
 const FLIGHT_EXTENT_Z = 100000;
-const LAUNCH_ACCELERATION = 1200;
-const HIGH_SPEED_ACCELERATION = 135;
+const LAUNCH_ACCELERATION = 1320;
+const HIGH_SPEED_ACCELERATION = 150;
 const THRUST_ROLLOFF_SPEED = 1100;
 const BRAKING = 600;
 const LATERAL_SPEED = 330;
@@ -3645,6 +3645,8 @@ const { BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER
 const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
 const NEAR_PLANE = 25;
+const TUBE_NEAR_PLANE = 0.75;
+const TUBE_CAMERA_CLEARANCE = 48;
 const SHIP_MODEL_SCALE = 2;
 const FINISH_TINT = '#ffd275';
 const TUBE_FOG = [32, 26, 33];
@@ -3697,6 +3699,26 @@ function makeTubeSlice(z, sides) {
     points.push({ x: centre.x + dx * inside, y: centre.y + dy * inside, z });
   }
   return { centre, points, faces: null };
+}
+
+function tubeCamera(ship) {
+  const z = clamp(ship.z, MULTIPLAYER_TUBE_START_Z + TUBE_CAMERA_CLEARANCE,
+    MULTIPLAYER_TUBE_END_Z - TUBE_CAMERA_CLEARANCE);
+  if (multiplayerTubeClearance(ship.x, ship.altitude, z) >= TUBE_CAMERA_CLEARANCE) {
+    return z === ship.z ? ship : { ...ship, z };
+  }
+  // The collision surface is curved while its rendered faces are flat. Keep
+  // the eye inside the mesh even when the actual ship is touching the wall.
+  const center = multiplayerTubeCenterline(z);
+  let outside = 0;
+  let inside = 1;
+  for (let iteration = 0; iteration < 9; iteration += 1) {
+    const fraction = (outside + inside) / 2;
+    const clearance = multiplayerTubeClearance(mix(ship.x, center.x, fraction), mix(ship.altitude, center.y, fraction), z);
+    if (clearance >= TUBE_CAMERA_CLEARANCE) inside = fraction;
+    else outside = fraction;
+  }
+  return { ...ship, x: mix(ship.x, center.x, inside), altitude: mix(ship.altitude, center.y, inside), z };
 }
 
 function rockTint(side, sides, z) {
@@ -3896,6 +3918,8 @@ function createRenderer(canvas, initialLevel = 2) {
   function render(ship, rival = null, remotePilots = [], multiplayer = false, { finishGate = false, ownCraft = null, opponentGaps } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
+    const localShip = ship;
+    if (multiplayer) ship = tubeCamera(localShip);
     const showFinishGate = multiplayer && finishGate;
     const now = performance.now();
     const blend = frameNumber === 0 ? 1 : 1 - Math.exp(-6 * clamp((now - lastRenderTime) / 1000, 0, 0.1));
@@ -3966,7 +3990,7 @@ function createRenderer(canvas, initialLevel = 2) {
       return view.depth < NEAR_PLANE ? null : perspective(view);
     }
 
-    function polygon(points, fill) {
+    function polygon(points, fill, testBounds = true) {
       let left = true;
       let right = true;
       let above = true;
@@ -3978,7 +4002,7 @@ function createRenderer(canvas, initialLevel = 2) {
         above &&= point.y < -height * 0.4;
         below &&= point.y > height * 1.4;
       }
-      if (left || right || above || below) return false;
+      if (testBounds && (left || right || above || below)) return false;
       context.beginPath();
       context.moveTo(points[0].x, points[0].y);
       for (let i = 1; i < points.length; i += 1) context.lineTo(points[i].x, points[i].y);
@@ -4105,17 +4129,17 @@ function createRenderer(canvas, initialLevel = 2) {
       surface.sort((a, b) => b.depth - a.depth);
     }
 
-    function projectTerrain(corners) {
+    function projectTerrain(corners, nearPlane = NEAR_PLANE) {
       let visibleCorners = 0;
       for (const corner of corners) {
         if (corner.frame !== frameNumber) {
           corner.frame = frameNumber;
           corner.camera = cameraPoint(corner.x, corner.y, corner.z, corner.camera);
-          corner.screen = corner.camera.depth >= NEAR_PLANE ? perspective(corner.camera, corner.screen || undefined) : null;
+          corner.screen = corner.camera.depth >= nearPlane ? perspective(corner.camera, corner.screen || undefined) : null;
         }
         if (corner.screen) visibleCorners += 1;
       }
-      if (visibleCorners === 4) return corners.map(corner => corner.screen);
+      if (visibleCorners === corners.length) return corners.map(corner => corner.screen);
       if (visibleCorners === 0) return [];
       const clipped = [];
       let previous = corners[corners.length - 1];
@@ -4123,8 +4147,8 @@ function createRenderer(canvas, initialLevel = 2) {
         if (Boolean(previous.screen) !== Boolean(point.screen)) {
           const from = previous.camera;
           const to = point.camera;
-          const t = (NEAR_PLANE - from.depth) / (to.depth - from.depth);
-          clipped.push(perspective({ side: mix(from.side, to.side, t), up: mix(from.up, to.up, t), depth: NEAR_PLANE }));
+          const t = (nearPlane - from.depth) / (to.depth - from.depth);
+          clipped.push(perspective({ side: mix(from.side, to.side, t), up: mix(from.up, to.up, t), depth: nearPlane }));
         }
         if (point.screen) clipped.push(point.screen);
         previous = point;
@@ -4143,9 +4167,16 @@ function createRenderer(canvas, initialLevel = 2) {
         return tubeSlices.get(z);
       }
       function addFace(face) {
+        // Faces are wound outwards; the player only sees their inside surface.
+        if ((ship.x - face.x) * face.nx + (ship.altitude - face.y) * face.ny + (ship.z - face.z) * face.nz > 0) return;
         const view = cameraPoint(face.x, face.y, face.z, face.camera);
         face.camera = view;
-        if (view.depth + face.radius < NEAR_PLANE) return;
+        const farDepth = view.depth + face.radius;
+        if (farDepth < TUBE_NEAR_PLANE) return;
+        const side = view.side * cosRoll + view.up * sinRoll;
+        const up = view.up * cosRoll - view.side * sinRoll;
+        if (Math.abs(side) - face.radius > farDepth * width / (2 * focal)
+          || Math.abs(up) - face.radius > farDepth * (height - middleY) / focal) return;
         face.depth = view.depth;
         faces.push(face);
       }
@@ -4162,7 +4193,17 @@ function createRenderer(canvas, initialLevel = 2) {
             const y = (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4;
             const centreZ = (z + endZ) / 2;
             const radius = Math.max(...corners.map(point => Math.hypot(point.x - x, point.y - y, point.z - centreZ)));
-            from.faces.push({ x, y, z: centreZ, corners, radius, tint: rockTint(side, sides, centreZ) });
+            const [a, b, c, d] = corners;
+            const ax = c.x - a.x;
+            const ay = c.y - a.y;
+            const az = c.z - a.z;
+            const bx = d.x - b.x;
+            const by = d.y - b.y;
+            const bz = d.z - b.z;
+            const nx = ay * bz - az * by;
+            const ny = az * bx - ax * bz;
+            const nz = ax * by - ay * bx;
+            from.faces.push({ x, y, z: centreZ, corners, radius, nx, ny, nz, tint: rockTint(side, sides, centreZ) });
           }
         }
         for (const face of from.faces) addFace(face);
@@ -4186,15 +4227,19 @@ function createRenderer(canvas, initialLevel = 2) {
         for (let index = 0; index < slices.length - 1; index += 1) addSpan(slices[index], slices[index + 1]);
       }
 
-      for (const z of [MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z]) {
-        if (z < first || z > last) continue;
+      // Close the drawn span with the same rock fog beyond the visibility
+      // range. A long sightline can otherwise expose the canvas background.
+      for (const z of [first, last]) {
         const cap = sliceAt(z);
+        const physical = z === MULTIPLAYER_TUBE_START_Z || z === MULTIPLAYER_TUBE_END_Z;
         for (let side = 0; side < sides; side += 1) {
           const a = cap.points[side];
           const b = cap.points[(side + 1) % sides];
           const { centre } = cap;
-          addFace({ x: (a.x + b.x + centre.x) / 3, y: (a.y + b.y + centre.y) / 3, z,
-            corners: [centre, a, b], radius: centre.radius, tint: rockTint(side, sides, z + 100) });
+          addFace({ x: (a.x + b.x + centre.x) / 3, y: (a.y + b.y + centre.y) / 3, z, nx: 0, ny: 0,
+            nz: z === first ? -1 : 1, corners: [centre, a, b], radius: Math.max(
+              Math.hypot(a.x - centre.x, a.y - centre.y), Math.hypot(b.x - centre.x, b.y - centre.y),
+            ), tint: physical ? rockTint(side, sides, z + 100) : TUBE_FOG });
         }
       }
       for (const z of tubeSlices.keys()) {
@@ -4202,12 +4247,12 @@ function createRenderer(canvas, initialLevel = 2) {
       }
       faces.sort((firstFace, secondFace) => secondFace.depth - firstFace.depth);
       for (const face of faces) {
-        const points = projectTerrain(face.corners);
+        const points = projectTerrain(face.corners, TUBE_NEAR_PLANE);
         if (points.length < 3) continue;
         const fog = clamp((face.depth + 350) / distance, 0, 1) ** 0.72;
         const [r, g, b] = face.tint;
         const fill = `rgb(${Math.round(mix(r, TUBE_FOG[0], fog))},${Math.round(mix(g, TUBE_FOG[1], fog))},${Math.round(mix(b, TUBE_FOG[2], fog))})`;
-        polygon(points, fill);
+        polygon(points, fill, false);
       }
     }
 
@@ -4301,6 +4346,34 @@ function createRenderer(canvas, initialLevel = 2) {
       return clear;
     }
 
+    let tubeEyeClearance;
+    function visibleTubePoint(x, y, z) {
+      const dx = x - ship.x;
+      const dy = y - ship.altitude;
+      const dz = z - ship.z;
+      const length = Math.hypot(dx, dy, dz);
+      tubeEyeClearance ??= multiplayerTubeClearance(ship.x, ship.altitude, ship.z);
+      let distance = 0;
+      let clearance = tubeEyeClearance;
+      // Step farther through the open centre, then sample closely near rock.
+      // A small inset covers the finite ray step and keeps grazing strokes inside.
+      for (let sample = 0; sample < 384; sample += 1) {
+        if (clearance < 6) return false;
+        if (distance >= length) return true;
+        distance = Math.min(length, distance + Math.max(10, clearance * 0.85));
+        const t = distance / length;
+        clearance = multiplayerTubeClearance(ship.x + dx * t, ship.altitude + dy * t, ship.z + dz * t);
+      }
+      return false;
+    }
+
+    function visibleTubeView(side, up, depth) {
+      const forward = depth * cosPitch - up * sinPitch;
+      return visibleTubePoint(ship.x + side * cosYaw + forward * sinYaw,
+        ship.altitude + up * cosPitch + depth * sinPitch,
+        ship.z + forward * cosYaw - side * sinYaw);
+    }
+
     if (!useBackground && !multiplayer) {
       const roadSegments = [];
       const roadStep = quality.roadStep;
@@ -4350,8 +4423,9 @@ function createRenderer(canvas, initialLevel = 2) {
     }
 
     function drawFinishSign(gate, screen, radius) {
-      const anchor = gatePoint(gate, 0, radius * (multiplayer ? 0.84 : 1.13));
-      if (!anchor) return;
+      const anchorHeight = radius * (multiplayer ? 0.84 : 1.13);
+      const anchor = gatePoint(gate, 0, anchorHeight);
+      if (!anchor || (multiplayer && !visibleTubePoint(gate.x, gate.y + anchorHeight, gate.z))) return;
       const dx = anchor.x - width / 2;
       const dy = anchor.y - middleY;
       const x = width / 2 + dx * cosRoll - dy * sinRoll;
@@ -4398,7 +4472,7 @@ function createRenderer(canvas, initialLevel = 2) {
       if (!screen || screen.depth > gateDrawRange) return;
       const margin = gate.radius * focal / screen.depth * 3 + 32;
       if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) return;
-      if (!visible(gate, screen)) return;
+      if ((!multiplayer || isRune) && !visible(gate, screen)) return;
       gates.push({ gate, index, isRune, screen });
     }
     for (let index = firstGate; index <= lastGate; index += 1) {
@@ -4526,7 +4600,7 @@ function createRenderer(canvas, initialLevel = 2) {
     addCraft(rival, 'AI');
     addCraft(ownCraft, null, true);
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
-      if (pilot?.ship && pilot.ship !== ship) addCraft(pilot.ship, pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), true);
+      if (pilot?.ship && pilot.ship !== localShip) addCraft(pilot.ship, pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), true);
     }
     gates.sort((a, b) => b.screen.depth - a.screen.depth);
 
@@ -4543,8 +4617,9 @@ function createRenderer(canvas, initialLevel = 2) {
       const radius = multiplayer && !isRune ? gate.radius - gate.tube - 26 : gate.radius;
       const sides = isRune ? 4 : clamp(Math.ceil(radius * scale * 0.7), quality.ringMin, quality.ringMax);
       const tint = isFinish ? FINISH_TINT : isRune ? '#adf86a' : struck ? '#ff635f' : passed ? '#677f9f' : '#62ffe2';
-      const lineWidth = Math.max(1.5, Math.min(isRune ? 12 : 24, (isRune ? 6 : gate.tube * 2) * scale));
-      const glow = passed && !isFinish ? 0 : quality.glow * (isRune || isFinish ? 1.4 : 1);
+      const normalWidth = Math.max(1.5, Math.min(isRune ? 12 : 24, (isRune ? 6 : gate.tube * 2) * scale));
+      const lineWidth = isRune ? normalWidth : normalWidth / 3;
+      const glow = passed && !isFinish ? 0 : quality.glow * (isRune ? 1.4 : isFinish ? 0.65 : 0.45);
       const pad = Math.ceil(lineWidth / 2 + glow * 3 + 3);
       const units = circlePoints(sides);
       const centre = cameraPoint(gate.x, gate.y, gate.z);
@@ -4567,6 +4642,64 @@ function createRenderer(canvas, initialLevel = 2) {
       let priorSide;
       let priorUp;
       let priorDepth;
+      let priorTubeVisibility;
+      function drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth) {
+        const visibleAt = t => visibleTubeView(mix(aSide, bSide, t), mix(aUp, bUp, t), mix(aDepth, bDepth, t));
+        const firstVisible = (aDepth === priorDepth ? priorTubeVisibility : undefined) ?? visibleAt(0);
+        const lastVisible = visibleAt(1);
+        priorTubeVisibility = lastVisible;
+        const middleVisible = firstVisible === lastVisible ? visibleAt(0.5) : false;
+
+        function addSpan(from, to) {
+          const firstSide = mix(aSide, bSide, from);
+          const firstUp = mix(aUp, bUp, from);
+          const firstDepth = mix(aDepth, bDepth, from);
+          const lastSide = mix(aSide, bSide, to);
+          const lastUp = mix(aUp, bUp, to);
+          const lastDepth = mix(aDepth, bDepth, to);
+          strokeGateSpan(firstSide, firstUp, firstDepth, lastSide, lastUp, lastDepth);
+        }
+
+        function visibleEnd(clear, blocked) {
+          for (let step = 0; step < 4; step += 1) {
+            const middle = (clear + blocked) / 2;
+            if (visibleAt(middle)) clear = middle;
+            else blocked = middle;
+          }
+          return clear;
+        }
+
+        if (firstVisible && lastVisible && middleVisible) {
+          addSpan(0, 1);
+          return;
+        }
+        uncut = false;
+        if (firstVisible) addSpan(0, visibleEnd(0, lastVisible ? 0.5 : 1));
+        if (lastVisible) addSpan(visibleEnd(1, firstVisible ? 0.5 : 0), 1);
+        if (!firstVisible && !lastVisible && middleVisible) addSpan(visibleEnd(0.5, 0), visibleEnd(0.5, 1));
+        if (!lastVisible) drawing = false;
+      }
+
+      function strokeGateSpan(aSide, aUp, aDepth, bSide, bUp, bDepth) {
+        const x1 = width / 2 + focal * (aSide * cosRoll + aUp * sinRoll) / aDepth;
+        const y1 = middleY + focal * (aSide * sinRoll - aUp * cosRoll) / aDepth;
+        const x2 = width / 2 + focal * (bSide * cosRoll + bUp * sinRoll) / bDepth;
+        const y2 = middleY + focal * (bSide * sinRoll - bUp * cosRoll) / bDepth;
+        if (x1 < -pad || x1 > width + pad || y1 < -pad || y1 > height + pad
+          || x2 < -pad || x2 > width + pad || y2 < -pad || y2 > height + pad) uncut = false;
+        if (clipStrokeSegment(x1, y1, x2, y2, -pad, -pad, width + pad, height + pad, strokeClip)) {
+          if (!drawing || Math.abs(lastX - strokeClip[0]) > 0.000001 || Math.abs(lastY - strokeClip[1]) > 0.000001) {
+            context.moveTo(strokeClip[0], strokeClip[1]);
+          }
+          context.lineTo(strokeClip[2], strokeClip[3]);
+          lastX = strokeClip[2]; lastY = strokeClip[3];
+          drawing = true;
+          segments += 1;
+        } else {
+          drawing = false;
+        }
+      }
+
       for (let step = 0; step <= sides; step += 1) {
         const cosine = units[step * 2];
         const sine = units[step * 2 + 1];
@@ -4577,6 +4710,7 @@ function createRenderer(canvas, initialLevel = 2) {
           if (priorDepth < NEAR_PLANE && depth < NEAR_PLANE) {
             drawing = false;
             uncut = false;
+            priorTubeVisibility = undefined;
           } else {
             let aSide = priorSide;
             let aUp = priorUp;
@@ -4593,22 +4727,11 @@ function createRenderer(canvas, initialLevel = 2) {
               bSide = mix(bSide, aSide, t); bUp = mix(bUp, aUp, t); bDepth = NEAR_PLANE;
               uncut = false;
             }
-            const x1 = width / 2 + focal * (aSide * cosRoll + aUp * sinRoll) / aDepth;
-            const y1 = middleY + focal * (aSide * sinRoll - aUp * cosRoll) / aDepth;
-            const x2 = width / 2 + focal * (bSide * cosRoll + bUp * sinRoll) / bDepth;
-            const y2 = middleY + focal * (bSide * sinRoll - bUp * cosRoll) / bDepth;
-            if (x1 < -pad || x1 > width + pad || y1 < -pad || y1 > height + pad
-              || x2 < -pad || x2 > width + pad || y2 < -pad || y2 > height + pad) uncut = false;
-            if (clipStrokeSegment(x1, y1, x2, y2, -pad, -pad, width + pad, height + pad, strokeClip)) {
-              if (!drawing || Math.abs(lastX - strokeClip[0]) > 0.000001 || Math.abs(lastY - strokeClip[1]) > 0.000001) {
-                context.moveTo(strokeClip[0], strokeClip[1]);
-              }
-              context.lineTo(strokeClip[2], strokeClip[3]);
-              lastX = strokeClip[2]; lastY = strokeClip[3];
-              drawing = true;
-              segments += 1;
+            if (multiplayer && !isRune) {
+              drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth);
+              if (bDepth !== depth) priorTubeVisibility = undefined;
             } else {
-              drawing = false;
+              strokeGateSpan(aSide, aUp, aDepth, bSide, bUp, bDepth);
             }
           }
         }
