@@ -6879,7 +6879,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     // Roster and phase transitions need a HUD refresh; subsecond countdown
     // ticks do not need to wake a still canvas on every server response.
     const match = snapshot.match;
-    session.isRace = Boolean(match);
+    session.isRace = Boolean(match && (!match.privateRace || match.phase === 'racing'));
     session.privateRaceReady = snapshot.privateRaceReady === true;
     const nextMatchKey = match ? JSON.stringify([
       match.phase,

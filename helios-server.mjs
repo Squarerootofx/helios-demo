@@ -2463,7 +2463,8 @@ function createMultiplayerService({
         if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
         const update = relay ? playerPose(body.pose, room.course) : playerInput(body.input);
         const finishFrom = hasFinish ? finishPosition(body.finishFrom, update, room.course, body.motionBlocked) : null;
-        if (hasScore && (!room.quick || !Number.isSafeInteger(body.score) || body.score < 0 || body.score > MAX_RACE_SCORE || body.score % 10 !== 0)) {
+        if (hasScore && ((!room.quick && !player.privateRace) || !Number.isSafeInteger(body.score)
+          || body.score < 0 || body.score > MAX_RACE_SCORE || body.score % 10 !== 0)) {
           throw new RequestError(400, 'Invalid race score.');
         }
         if (hasPortalAck && (!player.racePortals || !Number.isSafeInteger(body.portalAck) || body.portalAck < 0 || body.portalAck > player.portalJumpId)) {
@@ -2507,7 +2508,7 @@ function createMultiplayerService({
               // A reported exact step avoids missing curved motion between two polls.
               const previous = player.ship;
               const sourceGapMs = timed && player.poseSample ? Math.max(0, body.sampleTime - player.poseSample.time) : undefined;
-              if (hasScore) pilot.score = Math.max(pilot.score, body.score);
+              if (hasScore && pilot) pilot.score = Math.max(pilot.score, body.score);
               recordQuickProgress(room, pilot, finishFrom || previous, update, now);
               const jump = !resuming && pilot?.status === 'active' ? portalDestination(room, player, update, now, sourceGapMs) : null;
               if (jump) {
