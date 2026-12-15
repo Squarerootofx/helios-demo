@@ -2089,14 +2089,15 @@ input {
   inset: 0;
   z-index: 20;
   display: grid;
-  place-items: center;
+  place-items: safe center;
   overflow: auto;
   padding: 24px;
   background: #07131dd9;
 }
 
 .training-clock[hidden],
-.training-finish[hidden] {
+.training-finish[hidden],
+.result-combat[hidden] {
   display: none;
 }
 
@@ -2105,8 +2106,8 @@ input {
 }
 
 .training-result-card {
-  width: min(350px, 100%);
-  padding: 30px;
+  width: min(380px, 100%);
+  padding: clamp(18px, 4vw, 28px);
   border: 1px solid #7fcab49c;
   border-top: 2px solid #a6e8cf;
   border-radius: 12px;
@@ -2134,7 +2135,7 @@ input {
 .training-result-score {
   display: grid;
   gap: 8px;
-  margin: 25px 0;
+  margin: 18px 0;
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
 
@@ -2153,9 +2154,50 @@ input {
   line-height: 1;
 }
 
+.result-placement {
+  margin: 6px 0 0;
+  color: #abe8d7;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.result-stats {
+  display: grid;
+  gap: 1px;
+  margin: 10px 0 0;
+  overflow: hidden;
+  border: 1px solid #8fcbb240;
+  border-radius: 8px;
+  background: #8fcbb221;
+}
+
+.result-stats > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 12px;
+  background: #10242c;
+}
+
+.result-stats dt {
+  color: #b6d3d2;
+  font-size: 12px;
+  text-align: left;
+}
+
+.result-stats dd {
+  margin: 0;
+  color: #e3fff0;
+  font: 600 13px ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
 .training-restart {
   width: 100%;
   min-height: 44px;
+  margin-top: 16px;
   padding: 10px 16px;
   border: 1px solid #8bc6b5;
   border-radius: 8px;
@@ -2473,10 +2515,6 @@ input {
 
   .training-clock {
     top: calc(var(--hud-top) + 63px);
-  }
-
-  .training-result-card {
-    padding: 24px;
   }
 
   .topbar .brand {
@@ -2804,9 +2842,19 @@ input {
         <div id="cockpit-sparks" aria-hidden="true"></div>
         <section class="training-finish" id="training-finish" role="dialog" aria-modal="true" aria-labelledby="training-finish-title" aria-describedby="training-score-label training-final-score" hidden>
           <div class="training-result-card">
-            <p class="training-result-caption">TRAINING COMPLETE</p>
+            <p class="training-result-caption" id="result-mode">TRAINING COMPLETE</p>
             <h2 id="training-finish-title">Finish</h2>
+            <p class="result-placement" id="result-placement" hidden></p>
             <div class="training-result-score"><span id="training-score-label">FINAL SCORE</span><strong id="training-final-score">000000</strong></div>
+            <dl class="result-stats" aria-label="Flight statistics">
+              <div><dt>Elapsed time</dt><dd id="result-time">—</dd></div>
+              <div><dt>Rings cleared</dt><dd id="result-rings-cleared">—</dd></div>
+              <div><dt>Rings missed</dt><dd id="result-rings-missed">—</dd></div>
+            </dl>
+            <dl class="result-stats result-combat" id="result-combat" aria-label="Combat statistics" hidden>
+              <div><dt>Hits landed</dt><dd id="result-hits-landed">—</dd></div>
+              <div><dt>Hits received</dt><dd id="result-hits-received">—</dd></div>
+            </dl>
             <button class="training-restart" id="training-restart" type="button">Train again</button>
           </div>
         </section>
@@ -3112,6 +3160,15 @@ function multiplayerRingWindow(z) {
   return { from, to: from + MULTIPLAYER_RING_COUNT - 1 };
 }
 
+function recordSkippedMultiplayerRings(ship, nextZ) {
+  // A catch-up portal can move past several checkpoints without crossing them in flight.
+  const from = Math.max(0, Math.floor(ship.z / MULTIPLAYER_GATE_SPACING) + 1);
+  const to = Math.min(MULTIPLAYER_FINISH_INDEX, Math.floor(nextZ / MULTIPLAYER_GATE_SPACING));
+  for (let index = from; index <= to; index += 1) {
+    if (!ship.clearedRings.has(index)) ship.missedRings.add(index);
+  }
+}
+
 function tubeSection(index) {
   let section = tubeSections.get(index);
   if (section) return section;
@@ -3267,7 +3324,7 @@ function createFlightState(multiplayer = false, course = null) {
     hull: MAX_HULL, damageFlash: 0, hullWarning: '',
     impactX: 0, impactY: -1,
     groundContact: false, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
-    clearedRings: new Set(), collectedRunes: new Set(),
+    clearedRings: new Set(), missedRings: new Set(), collectedRunes: new Set(),
     score: 0, streak: 0, pointsAwarded: 0, repaired: 0,
     crashState: '', fallSpeed: 0,
   };
@@ -3497,9 +3554,11 @@ function updateRings(state, previous, multiplayer, course) {
     // The first multiplayer ring doubles as the starting grid. Award it when
     // a craft leaves the plane heading into the course.
     const startsAtGate = multiplayer && index === 0 && planeStart === 0 && planeEnd > 0;
-    const crosses = startsAtGate || (planeStart < 0 && planeEnd >= 0) || (planeStart > 0 && planeEnd <= 0);
+    const forwardCrossing = startsAtGate || (planeStart < 0 && planeEnd >= 0);
+    const crosses = forwardCrossing || (planeStart > 0 && planeEnd <= 0);
     const crossing = crosses ? -planeStart / planeDelta : null;
     const crossingRadius = crosses ? radiusAt(crossing) : Infinity;
+    const throughOpening = crossingRadius < ring.radius - limit;
     let rimContact = null;
     for (let step = 0; step <= samples; step += 1) {
       const t = step / samples;
@@ -3509,6 +3568,9 @@ function updateRings(state, previous, multiplayer, course) {
       }
     }
     if (rimContact === null && Math.abs(crossingRadius - ring.radius) <= limit) rimContact = crossing;
+    if (forwardCrossing && (rimContact !== null || !throughOpening) && !state.clearedRings.has(index)) {
+      state.missedRings.add(index);
+    }
 
     if (rimContact !== null) {
       touching.add(index);
@@ -3527,7 +3589,7 @@ function updateRings(state, previous, multiplayer, course) {
         damage(state, RING_DAMAGE, 'RING IMPACT', sideOfRim * impactX / length, sideOfRim * impactY / length);
       }
       if (state.crashState) break;
-    } else if (crosses && crossingRadius < ring.radius - limit && !state.clearedRings.has(index)) {
+    } else if (throughOpening && !state.clearedRings.has(index)) {
       state.streak += 1;
       state.clearedRings.add(index);
       state.pointsAwarded = state.streak * 10;
@@ -3694,7 +3756,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -5830,7 +5892,7 @@ const MULTIPLAYER_API_ORIGIN = "https://helios-multiplayer.onrender.com";
 const NEUTRAL = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const TRANSFORMS = ['x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'cameraFov'];
 const RELAY_TRANSFORMS = [...TRANSFORMS.slice(0, -1), 'speed', 'lateralSpeed'];
-const RING_LISTS = ['clearedRings', 'collectedRunes', 'touchingRings'];
+const RING_LISTS = ['clearedRings', 'missedRings', 'collectedRunes', 'touchingRings'];
 const MAX_VISUAL_AHEAD_MS = 150;
 const VISUAL_BUFFER_SIZE = 32;
 const PEER_BUFFER_MS = 125;
@@ -6342,7 +6404,7 @@ return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 
 (() => {
 const { createFlightControls } = gameControls;
-const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, updateFlight, MAX_SPEED } = gameFlight;
+const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, updateFlight, MAX_SPEED } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
@@ -6389,6 +6451,15 @@ const trainingTime = document.querySelector('#training-time');
 const trainingFinish = document.querySelector('#training-finish');
 const trainingFinalScore = document.querySelector('#training-final-score');
 const trainingRestart = document.querySelector('#training-restart');
+const resultTitle = document.querySelector('#training-finish-title');
+const resultMode = document.querySelector('#result-mode');
+const resultPlacement = document.querySelector('#result-placement');
+const resultTime = document.querySelector('#result-time');
+const resultRingsCleared = document.querySelector('#result-rings-cleared');
+const resultRingsMissed = document.querySelector('#result-rings-missed');
+const resultCombat = document.querySelector('#result-combat');
+const resultHitsLanded = document.querySelector('#result-hits-landed');
+const resultHitsReceived = document.querySelector('#result-hits-received');
 const roomDialog = document.querySelector('#multiplayer-dialog');
 const roomName = document.querySelector('#multiplayer-name');
 const roomCode = document.querySelector('#multiplayer-code');
@@ -6525,9 +6596,35 @@ function finishTraining() {
   window.clearTimeout(toastTimer);
   toast.hidden = true;
   trainingTime.textContent = '00:00';
-  trainingFinalScore.textContent = String(flight.score);
+  showFlightResults(flight, TRAINING_DURATION);
+}
+
+function formatResultTime(elapsedMs) {
+  if (!Number.isFinite(elapsedMs)) return '—';
+  const milliseconds = Math.max(0, Math.round(elapsedMs));
+  const minutes = Math.floor(milliseconds / 60000);
+  const seconds = String(Math.floor(milliseconds / 1000) % 60).padStart(2, '0');
+  return `${minutes}:${seconds}.${String(milliseconds % 1000).padStart(3, '0')}`;
+}
+
+function showFlightResults(result, elapsedMs, pilotResult = null) {
+  const race = Boolean(pilotResult);
+  const eliminated = pilotResult?.status === 'eliminated';
+  resultMode.textContent = race ? 'MULTIPLAYER RESULTS' : 'TRAINING COMPLETE';
+  resultTitle.textContent = eliminated ? 'Race over' : 'Finish';
+  resultPlacement.hidden = !pilotResult?.place;
+  resultPlacement.textContent = pilotResult?.place ? `Place #${pilotResult.place}` : '';
+  trainingFinalScore.textContent = String(result.score);
+  resultTime.textContent = formatResultTime(elapsedMs);
+  resultRingsCleared.textContent = String(result.clearedRings.size);
+  resultRingsMissed.textContent = String(result.missedRings?.size ?? 0);
+  resultCombat.hidden = !race;
+  resultHitsLanded.textContent = String(pilotResult?.hitsDealt ?? '—');
+  resultHitsReceived.textContent = String(pilotResult?.hitsReceived ?? '—');
+  trainingRestart.textContent = race ? 'Back to flight' : 'Train again';
   topbar.inert = true;
   trainingFinish.hidden = false;
+  roomInvite.hidden = true;
   trainingRestart.focus({ preventScroll: true });
 }
 
@@ -6559,6 +6656,7 @@ const room = createMultiplayer({
   enableMissiles: true,
   enableSmoothTube: true,
   onPortalJump(pose) {
+    recordSkippedMultiplayerRings(flight, pose.z);
     Object.assign(flight, pose, {
       clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z, roomCourse),
       tubeContact: false, boundaryContact: false, groundContact: false, slipstreamBoost: 0,
@@ -6753,9 +6851,10 @@ function updateRoomAutoExit() {
   }
   if (roomExitTimer !== undefined) return;
   roomExitTimer = window.setTimeout(() => {
-    const place = roomPilot()?.place;
-    const message = confirmedFinish && place ? `Finished #${place}. Left the room.` : 'Race ended. Left the room.';
-    exitRoom(message);
+    const pilotResult = roomPilot();
+    const result = flight;
+    exitRoom();
+    showFlightResults(result, pilotResult.elapsedMs ?? pilotResult.finishMs, pilotResult);
   }, ROOM_RESULT_MS);
 }
 
@@ -6890,6 +6989,7 @@ function sceneIsMoving() {
 function resetRoomFlight(spawn, previous = null) {
   flight = { ...createFlightState(true, roomCourse), ...spawn };
   flight.clearedRings = previous?.clearedRings || new Set(spawn.clearedRings);
+  flight.missedRings = previous?.missedRings || new Set(spawn.missedRings);
   flight.collectedRunes = previous?.collectedRunes || new Set(spawn.collectedRunes);
   flight.touchingRings = new Set(spawn.touchingRings);
   flight.score = previous?.score ?? flight.score;
@@ -7040,7 +7140,7 @@ function frame(time) {
   animationFrame = null;
   if (document.hidden) return;
   if (trainingDeadline !== null && performance.now() >= trainingDeadline) finishTraining();
-  if (trainingFinished) {
+  if (!trainingFinish.hidden) {
     drawFrame(time, false);
     return;
   }
@@ -7160,7 +7260,18 @@ function launchAI() {
 }
 
 document.querySelector('#new-game').addEventListener('click', startTraining);
-trainingRestart.addEventListener('click', startTraining);
+trainingRestart.addEventListener('click', () => {
+  if (trainingFinished) {
+    startTraining();
+    return;
+  }
+  trainingFinish.hidden = true;
+  topbar.inert = menuIsHidden;
+  controls.reset();
+  showQuickInvitation();
+  canvas.focus({ preventScroll: true });
+  redraw();
+});
 document.querySelector('#ai-start').addEventListener('click', launchAI);
 document.querySelector('#ai-dismiss').addEventListener('click', () => {
   pilot = null;
@@ -7329,7 +7440,7 @@ async function lookupRoomServer(version) {
 function showQuickInvitation() {
   const invitation = quickInvitation;
   const show = invitation && invitation.code !== dismissedInvitationCode
-    && !room.active && !roomDialog.open && !document.hidden;
+    && !room.active && !roomDialog.open && trainingFinish.hidden && !document.hidden;
   roomInvite.hidden = !show;
   if (!show) return;
   updateText(roomInviteText, invitation.phase === 'waiting'
@@ -7590,7 +7701,7 @@ roomDialog.addEventListener('close', () => {
   roomBusy = false;
   setRoomControls();
   controls.reset();
-  if (!trainingFinished) canvas.focus({ preventScroll: true });
+  if (trainingFinish.hidden) canvas.focus({ preventScroll: true });
   showQuickInvitation();
   redraw();
 });
@@ -7607,7 +7718,7 @@ document.addEventListener('pointerdown', event => {
   if (event.target === canvas) canvas.focus({ preventScroll: true });
 });
 document.addEventListener('keydown', event => {
-  if (trainingFinished && event.key === 'Tab') {
+  if (!trainingFinish.hidden && event.key === 'Tab') {
     event.preventDefault();
     trainingRestart.focus({ preventScroll: true });
     return;

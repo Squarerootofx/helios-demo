@@ -265,6 +265,15 @@ function multiplayerRingWindow(z) {
   return { from, to: from + MULTIPLAYER_RING_COUNT - 1 };
 }
 
+function recordSkippedMultiplayerRings(ship, nextZ) {
+  // A catch-up portal can move past several checkpoints without crossing them in flight.
+  const from = Math.max(0, Math.floor(ship.z / MULTIPLAYER_GATE_SPACING) + 1);
+  const to = Math.min(MULTIPLAYER_FINISH_INDEX, Math.floor(nextZ / MULTIPLAYER_GATE_SPACING));
+  for (let index = from; index <= to; index += 1) {
+    if (!ship.clearedRings.has(index)) ship.missedRings.add(index);
+  }
+}
+
 function tubeSection(index) {
   let section = tubeSections.get(index);
   if (section) return section;
@@ -420,7 +429,7 @@ function createFlightState(multiplayer = false, course = null) {
     hull: MAX_HULL, damageFlash: 0, hullWarning: '',
     impactX: 0, impactY: -1,
     groundContact: false, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
-    clearedRings: new Set(), collectedRunes: new Set(),
+    clearedRings: new Set(), missedRings: new Set(), collectedRunes: new Set(),
     score: 0, streak: 0, pointsAwarded: 0, repaired: 0,
     crashState: '', fallSpeed: 0,
   };
@@ -650,9 +659,11 @@ function updateRings(state, previous, multiplayer, course) {
     // The first multiplayer ring doubles as the starting grid. Award it when
     // a craft leaves the plane heading into the course.
     const startsAtGate = multiplayer && index === 0 && planeStart === 0 && planeEnd > 0;
-    const crosses = startsAtGate || (planeStart < 0 && planeEnd >= 0) || (planeStart > 0 && planeEnd <= 0);
+    const forwardCrossing = startsAtGate || (planeStart < 0 && planeEnd >= 0);
+    const crosses = forwardCrossing || (planeStart > 0 && planeEnd <= 0);
     const crossing = crosses ? -planeStart / planeDelta : null;
     const crossingRadius = crosses ? radiusAt(crossing) : Infinity;
+    const throughOpening = crossingRadius < ring.radius - limit;
     let rimContact = null;
     for (let step = 0; step <= samples; step += 1) {
       const t = step / samples;
@@ -662,6 +673,9 @@ function updateRings(state, previous, multiplayer, course) {
       }
     }
     if (rimContact === null && Math.abs(crossingRadius - ring.radius) <= limit) rimContact = crossing;
+    if (forwardCrossing && (rimContact !== null || !throughOpening) && !state.clearedRings.has(index)) {
+      state.missedRings.add(index);
+    }
 
     if (rimContact !== null) {
       touching.add(index);
@@ -680,7 +694,7 @@ function updateRings(state, previous, multiplayer, course) {
         damage(state, RING_DAMAGE, 'RING IMPACT', sideOfRim * impactX / length, sideOfRim * impactY / length);
       }
       if (state.crashState) break;
-    } else if (crosses && crossingRadius < ring.radius - limit && !state.clearedRings.has(index)) {
+    } else if (throughOpening && !state.clearedRings.has(index)) {
       state.streak += 1;
       state.clearedRings.add(index);
       state.pointsAwarded = state.streak * 10;
@@ -1088,6 +1102,7 @@ function publicShip(ship, omitHistory = false) {
   for (const key of SHIP_FIELDS) result[key] = ship[key];
   if (!omitHistory) {
     result.clearedRings = [...ship.clearedRings];
+    result.missedRings = [...ship.missedRings];
     result.collectedRunes = [...ship.collectedRunes];
   }
   result.touchingRings = [...ship.touchingRings];
@@ -1104,8 +1119,9 @@ function raceStandings(match) {
   const ordered = [...pilots].sort((first, second) => groups[first.status] - groups[second.status]
     || (first.finishPlace ?? 0) - (second.finishPlace ?? 0)
     || second.progress - first.progress || first.slot - second.slot);
-  return pilots.map(({ id, name, status, progress, finishMs }) => ({
-    id, name, status, progress, finishMs, place: ordered.findIndex(pilot => pilot.id === id) + 1,
+  return pilots.map(({ id, name, status, progress, finishMs, elapsedMs, hitsDealt, hitsReceived }) => ({
+    id, name, status, progress, finishMs, hitsDealt, hitsReceived, place: ordered.findIndex(pilot => pilot.id === id) + 1,
+    ...(elapsedMs !== undefined && { elapsedMs }),
   }));
 }
 
@@ -1329,7 +1345,12 @@ function pilotMotion(pilot) {
     ? { x: 0, y: 0, z: 0 } : shipVelocity(pilot.ship);
 }
 
-function registerShotHit(player, shot, bolt) {
+function registerShotHit(room, player, shot, bolt) {
+  const racePilots = room.quick?.pilots;
+  const shooter = racePilots?.get(shot.shooterId);
+  const target = racePilots?.get(player.id);
+  if (shooter?.status === 'active') shooter.hitsDealt += 1;
+  if (target?.status === 'active') target.hitsReceived += 1;
   const { heading, pitch, bank } = player.ship;
   const side = -bolt.vx * Math.cos(heading) + bolt.vz * Math.sin(heading);
   const up = (bolt.vx * Math.sin(heading) + bolt.vz * Math.cos(heading)) * Math.sin(pitch) - bolt.vy * Math.cos(pitch);
@@ -1440,7 +1461,7 @@ function advanceMissile(room, shot, now) {
       x: point.x + dx * fraction, altitude: point.altitude + dy * fraction, z: point.z + dz * fraction, vx, vy, vz };
     shot.positions.push(point);
     if (contact.target) {
-      registerShotHit(contact.target, shot, point);
+      registerShotHit(room, contact.target, shot, point);
       room.combatLocks.clear();
     }
     if (contact.fraction !== Infinity) {
@@ -1481,7 +1502,7 @@ function advanceWeapons(room, now) {
       if (fraction !== Infinity) bolt.endTime = begin + (end - begin) * fraction;
       if (target && !shot.hits.has(target.id)) {
         shot.hits.add(target.id);
-        registerShotHit(target, shot, bolt);
+        registerShotHit(room, target, shot, bolt);
         room.combatLocks.clear();
       }
     }
@@ -1723,15 +1744,22 @@ function createMultiplayerService({
     }
   }
 
+  function completeQuickPilot(match, pilot, status, now) {
+    pilot.status = status;
+    pilot.elapsedMs = Math.max(0, Math.round(now - match.startedAt));
+    if (status === 'finished') {
+      pilot.finishMs = pilot.elapsedMs;
+      pilot.finishPlace = ++match.finishCount;
+    }
+  }
+
   function recordQuickProgress(room, pilot, previous, next, now) {
     if (!pilot || pilot.status !== 'active') return;
     pilot.progress = multiplayerRaceProgress(next, room.course);
     if (next.crashState === 'wrecked') {
-      pilot.status = 'eliminated';
+      completeQuickPilot(room.quick, pilot, 'eliminated', now);
     } else if (crossesMultiplayerFinish(previous, next, room.course)) {
-      pilot.status = 'finished';
-      pilot.finishMs = Math.max(0, Math.round(now - room.quick.startedAt));
-      pilot.finishPlace = ++room.quick.finishCount;
+      completeQuickPilot(room.quick, pilot, 'finished', now);
     }
   }
 
@@ -1813,7 +1841,7 @@ function createMultiplayerService({
     // These histories only grow and survive respawns. Size or membership
     // changes require a new full snapshot, acknowledged before omission.
     const signature = [...room.players.values()].map(player =>
-      `${player.id}:${player.ship.clearedRings.size}:${player.ship.collectedRunes.size}`,
+      `${player.id}:${player.ship.clearedRings.size}:${player.ship.missedRings.size}:${player.ship.collectedRunes.size}`,
     ).join('|');
     if (signature !== viewer.historySignature) {
       viewer.historySignature = signature;
@@ -1835,7 +1863,7 @@ function createMultiplayerService({
       if (match.startedAt === null) match.pilots.delete(player.id);
       else {
         const pilot = match.pilots.get(player.id);
-        if (pilot?.status === 'active') pilot.status = 'disconnected';
+        if (pilot?.status === 'active') completeQuickPilot(match, pilot, 'disconnected', now);
       }
       if (match.hostId === player.id && match.startedAt === null) match.hostId = room.players.keys().next().value || null;
       advanceQuick(room, now);
@@ -1878,7 +1906,7 @@ function createMultiplayerService({
           if (player.poseRelay) continue;
           if (player.ship.crashState === 'wrecked') {
             if (room.quick) {
-              room.quick.pilots.get(player.id).status = 'eliminated';
+              completeQuickPilot(room.quick, room.quick.pilots.get(player.id), 'eliminated', now);
               player.input = NEUTRAL_INPUT;
               continue;
             }
@@ -1888,6 +1916,7 @@ function createMultiplayerService({
               player.ship = createFlightState(true, room.course);
               player.ship.score = oldShip.score;
               player.ship.clearedRings = oldShip.clearedRings;
+              player.ship.missedRings = oldShip.missedRings;
               player.ship.collectedRunes = oldShip.collectedRunes;
               player.wreckedAt = null;
               player.input = NEUTRAL_INPUT;
@@ -1935,7 +1964,8 @@ function createMultiplayerService({
     if (room.quick) {
       const match = room.quick;
       if (player.racePortals) match.portalRace.enabled = true;
-      match.pilots.set(player.id, { id: player.id, name, status: 'active', slot, progress: 0, finishMs: null });
+      match.pilots.set(player.id, { id: player.id, name, status: 'active', slot, progress: 0, finishMs: null,
+        hitsDealt: 0, hitsReceived: 0 });
       if (!match.hostId) { match.hostId = player.id; match.hostName = name; }
       if (match.phase === 'waiting' && room.players.size >= 2) {
         match.phase = 'countdown';
