@@ -1572,17 +1572,17 @@ input {
   grid-auto-flow: column;
   justify-content: center;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
   min-width: 72px;
   min-height: 44px;
-  padding: 0 9px;
+  padding: 0 4px;
   border: 1px solid #edaa7c9e;
   border-radius: 6px;
   background: linear-gradient(180deg, #4b2b25, #241c21);
   color: #ffdbb6;
   box-shadow: inset 0 1px 0 #ffc79637, 0 2px 4px #0007;
   font: 700 10px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.02em;
   transform: translateX(-50%);
   cursor: pointer;
   pointer-events: auto;
@@ -1620,6 +1620,10 @@ input {
 .gun-button:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+.gun-button[hidden] {
+  display: none;
 }
 
 .control-caption,
@@ -2287,6 +2291,36 @@ input {
   transition-duration: 55ms;
 }
 
+#cockpit-sparks {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cockpit-spark {
+  position: absolute;
+  left: var(--spark-x);
+  top: var(--spark-y);
+  width: clamp(14px, 3vmin, 30px);
+  height: 3px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, transparent, #ffae53, #fff2c4);
+  box-shadow: 0 0 8px #ffad4e;
+  animation: cockpit-spark-fly 250ms ease-out both;
+}
+
+@keyframes cockpit-spark-fly {
+  from { opacity: 1; transform: rotate(var(--spark-angle)) translateX(0) scaleX(0.55); }
+  to { opacity: 0; transform: rotate(var(--spark-angle)) translateX(12vmin) scaleX(1); }
+}
+
+@keyframes cockpit-spark-fade {
+  from { opacity: 1; transform: rotate(var(--spark-angle)); }
+  to { opacity: 0; transform: rotate(var(--spark-angle)); }
+}
+
 .site-shell.is-damaged .hull-heading,
 .site-shell.is-damaged .hull-heading strong {
   color: #ff9e8f;
@@ -2364,6 +2398,7 @@ input {
 .site-shell.is-finish-view .flight-reticle,
 .site-shell.is-finish-view .slipstream-indicator,
 .site-shell.is-finish-view .damage-rim,
+.site-shell.is-finish-view #cockpit-sparks,
 .site-shell.is-finish-view .rear-view-display,
 .site-shell.is-finish-view .target-lock,
 .site-shell.is-finish-view .target-warning,
@@ -2533,6 +2568,9 @@ input {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cockpit-spark {
+    animation-name: cockpit-spark-fade;
+  }
   .site-shell.is-targeted .target-warning {
     animation: none;
   }
@@ -2666,7 +2704,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose. Left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose. In multiplayer, double-tap either stick or press Space or F to fire both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose. Left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose. In multiplayer, press the left panel button to launch a missile at a locked target. Double-tap the right stick or press Space or F to fire both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -2730,7 +2768,7 @@ input {
         </div>
         <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
           <div class="control-caption"><span class="control-number">01</span> W/S SPEED &middot; A/D MOVE</div>
-          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, D to move right, or drag the left stick. Double-tap to fire in multiplayer." aria-describedby="movement-help" title="Drag to control speed and sideways movement. Double-tap to fire in multiplayer.">
+          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, D to move right, or drag the left stick." aria-describedby="movement-help" title="Drag to control speed and sideways movement.">
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="control-hub" aria-hidden="true"><i></i></span>
             <span class="stick-thumb" aria-hidden="true"><span></span></span>
@@ -2739,7 +2777,7 @@ input {
         </section>
         <section class="flight-control flight-control-right" aria-label="Ship nose control">
           <div class="control-caption"><span class="control-number">02</span> NOSE / ATTITUDE</div>
-          <div class="control-circle look-pad" id="look-pad" tabindex="0" role="group" aria-label="Use arrow keys or I J K L to steer the ship nose, or drag the right stick. Double-tap to fire in multiplayer." aria-describedby="look-help" title="Drag to steer the ship nose. Double-tap to fire in multiplayer.">
+          <div class="control-circle look-pad" id="look-pad" tabindex="0" role="group" aria-label="Use arrow keys or I J K L to steer the ship nose, or drag the right stick. Double-tap to fire both lasers in multiplayer." aria-describedby="look-help" title="Drag to steer the ship nose. Double-tap to fire both lasers in multiplayer.">
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="look-marker look-marker-up" aria-hidden="true">N</span>
             <span class="look-marker look-marker-right" aria-hidden="true">+</span>
@@ -2747,14 +2785,14 @@ input {
           </div>
           <div class="control-footer" id="look-help"><span>ARROWS / DRAG</span><span class="alternate-keys">I J K L</span></div>
         </section>
-        <div class="gun-controls" id="gun-controls" role="group" aria-label="Laser controls" hidden>
-          <button class="gun-button gun-left" id="gun-left" type="button" data-fire aria-label="Fire both lasers from the left panel" aria-keyshortcuts="Space F" title="Fire both lasers (Space or F)" disabled>
-            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
-            <span>FIRE</span>
+        <div class="gun-controls" id="gun-controls" role="group" aria-label="Weapon controls" hidden>
+          <button class="gun-button gun-left" id="gun-left" type="button" data-fire="missile" aria-label="Launch missile" title="Launch a missile at the locked target" disabled>
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2c2 2 3 4 3 7v4H7V9c0-3 1-5 3-7ZM7 9l-3 3v3h3m6-6 3 3v3h-3m-3 0v3"/></svg>
+            <span>MISSILE</span>
           </button>
-          <button class="gun-button gun-right" id="gun-right" type="button" data-fire aria-label="Fire both lasers from the right panel" aria-keyshortcuts="Space F" title="Fire both lasers (Space or F)" disabled>
+          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-keyshortcuts="Space F" title="Fire both lasers (Space or F)" disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
-            <span>FIRE</span>
+            <span>LASERS</span>
           </button>
         </div>
         <section class="hull-status" aria-label="Hull integrity">
@@ -2763,6 +2801,7 @@ input {
         </section>
         <div class="target-warning" aria-hidden="true"></div>
         <div class="damage-rim" aria-hidden="true"></div>
+        <div id="cockpit-sparks" aria-hidden="true"></div>
         <section class="training-finish" id="training-finish" role="dialog" aria-modal="true" aria-labelledby="training-finish-title" aria-describedby="training-score-label training-final-score" hidden>
           <div class="training-result-card">
             <p class="training-result-caption">TRAINING COMPLETE</p>
@@ -2810,7 +2849,7 @@ input {
   <script type="module">
 const gameFlight = (() => {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const MAX_SPEED = 4000;
+const MAX_SPEED = 2400;
 const BASE_FOV = 74;
 const GATE_SPACING = 1100;
 const MULTIPLAYER_GATE_SPACING = GATE_SPACING * 3;
@@ -2841,6 +2880,8 @@ const TUBE_PUSHBACK = 1;
 const TUBE_TURN = Math.PI / 90;
 const TUBE_RELEASE_CLEARANCE = TUBE_PUSHBACK + 0.5;
 const MAX_PITCH = 0.45;
+const STEERING_FADE_SPEED = 2000;
+const MAX_STEERING_LOSS = 0.45;
 const GROUND_IMPACT_DAMAGE = 15;
 const IMPACT_SPEED_FACTOR = 0.8;
 const REPAIR_AMOUNT = 5;
@@ -3120,6 +3161,13 @@ function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = t
 
 function applyLaserHit(state, impactX, impactY) {
   if (!state.crashState) damage(state, 10, 'LASER HIT', impactX, impactY, false);
+}
+
+function applyMissileHit(state, impactX, impactY) {
+  if (state.crashState) return;
+  damage(state, 30, 'MISSILE HIT', impactX, impactY, false);
+  state.heading = (state.heading - impactX * Math.PI / 60 + Math.PI * 2) % (Math.PI * 2);
+  state.pitch = clamp(state.pitch - impactY * Math.PI / 90, -MAX_PITCH, MAX_PITCH);
 }
 
 function moveHorizontally(state, forwardSpeed, dt, multiplayer = false) {
@@ -3452,8 +3500,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   const boost = previousBoost + (targetBoost - previousBoost) * (1 - Math.exp(-3 * dt));
   state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, MAX_SPEED - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
-  state.heading = (state.heading + input.yaw * 0.65 * dt + Math.PI * 2) % (Math.PI * 2);
-  state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt, -MAX_PITCH, MAX_PITCH);
+  const steering = 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
+  state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
+  state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt * steering, -MAX_PITCH, MAX_PITCH);
   // In the tube a dodge starts and reverses faster, with the same top drift speed.
   const strafeResponse = multiplayer ? MULTIPLAYER_STRAFE_RESPONSE : STRAFE_RESPONSE;
   state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-strafeResponse * dt));
@@ -3517,7 +3566,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false) {
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -3564,7 +3613,7 @@ function bindStick(pad, move, release, onDoubleTap) {
     const doubleTap = lastTap && lastTap.type === event.pointerType
       && now - lastTap.time <= DOUBLE_TAP_GAP_MS && distance(event, lastTap) <= DOUBLE_TAP_DISTANCE_PX;
     lastTap = null;
-    press = { id: event.pointerId, type: event.pointerType, x: event.clientX, y: event.clientY, time: now, tap: !doubleTap };
+    press = { id: event.pointerId, type: event.pointerType, x: event.clientX, y: event.clientY, time: now, tap: Boolean(onDoubleTap) && !doubleTap };
     pad.setPointerCapture(event.pointerId);
     move(event);
     if (doubleTap) onDoubleTap();
@@ -3689,7 +3738,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     movementX = 0;
     movementY = 0;
     renderInputs();
-  }, onDoubleTap);
+  });
 
   for (const button of buttons) {
     const action = button.dataset.flightAction;
@@ -3778,7 +3827,7 @@ const CHUNK_SIZE = 1600;
 const NEAR_PLANE = 25;
 const TUBE_NEAR_PLANE = 0.75;
 const TUBE_CAMERA_CLEARANCE = 48;
-const SHIP_MODEL_SCALE = 2;
+const SHIP_MODEL_SCALE = 4;
 const FINISH_TINT = '#ffd275';
 const PORTAL_CORE = '#e2b9ff';
 const PORTAL_HALO = 'rgba(158, 82, 255, 0.65)';
@@ -3787,6 +3836,15 @@ const NO_PORTALS = [];
 const LASER_CORE = '#fff2d4';
 const LASER_EDGE = '#ff7957';
 const LASER_TRAIL_MS = 42;
+const LASER_TRAIL_METRES = 560;
+const MISSILE_TRAIL_MS = 150;
+const MISSILE_MAX_PREDICTION_MS = 34;
+const MISSILE_CORE = '#ebfbff';
+const MISSILE_EDGE = '#56caff';
+const MISSILE_IMPACT_MS = 250;
+const MISSILE_SPARK_TINT = '#ffd58f';
+const LOCK_FOG_START = 7000;
+const LOCK_DRAW_RANGE = 7700;
 const REAR_RANGE = 4200;
 const REAR_FRAME_INTERVAL = 1000 / 15;
 const TUBE_FOG = [32, 26, 33];
@@ -4704,7 +4762,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
     }
 
-    function drawCraft(craft, screen, label, human) {
+    function drawCraft(craft, screen, label, human, locked) {
       const yawSin = Math.sin(craft.heading);
       const yawCos = Math.cos(craft.heading);
       const pitchSin = Math.sin(craft.pitch);
@@ -4754,7 +4812,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       faces.sort((a, b) => b.depth - a.depth);
       const fog = clamp(screen.depth / 20000, 0, 0.66);
       context.save();
-      context.globalAlpha = clamp((rivalRange - screen.depth) / Math.min(3500, rivalRange * 0.3), 0, 1);
+      context.globalAlpha = locked ? clamp((LOCK_DRAW_RANGE - screen.depth) / (LOCK_DRAW_RANGE - LOCK_FOG_START), 0, 1)
+        : clamp((rivalRange - screen.depth) / Math.min(3500, rivalRange * 0.3), 0, 1);
       context.lineJoin = 'round';
       context.lineWidth = 0.7;
       for (const face of faces) {
@@ -4784,7 +4843,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         context.restore();
       }
       if (!rearView && label && screen.depth < 10000 && screen.x > 14 && screen.x < width - 14) {
-        const offset = clamp(focal / screen.depth * 20 * SHIP_MODEL_SCALE, 15, 100);
+        const offset = clamp(focal / screen.depth * 20 * SHIP_MODEL_SCALE, 15, 120);
         const tagY = screen.y - offset;
         if (tagY > 16 && tagY < height - 10) {
           context.font = '600 9px ui-monospace, monospace';
@@ -4804,14 +4863,14 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.restore();
     }
 
-    function addCraft(craft, label, human = false) {
+    function addCraft(craft, label, human = false, locked = false) {
       if (!craft || ![craft.x, craft.z, craft.altitude, craft.heading, craft.pitch, craft.bank, craft.speed].every(Number.isFinite)) return;
       const screen = project(craft.x, craft.altitude, craft.z);
-      if (screen && screen.depth < rivalRange) {
+      if (screen && screen.depth < (locked ? LOCK_DRAW_RANGE : rivalRange)) {
         const margin = 35 * focal / screen.depth * SHIP_MODEL_SCALE + 28;
         if (screen.x > -margin && screen.x < width + margin && screen.y > -margin && screen.y < height + margin
           && visible({ x: craft.x, y: craft.altitude, z: craft.z, screen })) {
-          gates.push({ craft, label, human, screen });
+          gates.push({ craft, label, human, locked, screen });
           return true;
         }
       }
@@ -4822,14 +4881,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     let lockedCraft;
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
       if (!pilot?.ship || pilot.ship === localShip) continue;
-      const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), true);
-      if (added && pilot.id === lockedTargetId) lockedCraft = pilot.ship;
+      const locked = !rearView && pilot.id === lockedTargetId;
+      const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), true, locked);
+      if (added && locked) lockedCraft = pilot.ship;
     }
     gates.sort((a, b) => b.screen.depth - a.screen.depth);
 
     for (const object of gates) {
       if (object.craft) {
-        drawCraft(object.craft, object.screen, object.label, object.human);
+        drawCraft(object.craft, object.screen, object.label, object.human, object.locked);
         continue;
       }
       const { gate, index, isRune, isPortal, screen } = object;
@@ -5027,28 +5087,25 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillRect(0, 0, width, height);
     }
 
-    function drawLaserBolt(bolt, elapsed, boltEnd) {
-      const tipTime = Math.min(elapsed, boltEnd) / 1000;
-      const tailTime = Math.max(0, elapsed - LASER_TRAIL_MS) / 1000;
-      if (tipTime < tailTime) return;
-      const tip = cameraPoint(bolt.x + bolt.vx * tipTime, bolt.altitude + bolt.vy * tipTime, bolt.z + bolt.vz * tipTime);
-      const tail = cameraPoint(bolt.x + bolt.vx * tailTime, bolt.altitude + bolt.vy * tailTime, bolt.z + bolt.vz * tailTime);
-      if (tip.depth < NEAR_PLANE && tail.depth < NEAR_PLANE) return;
+    function appendCombatSpan(tail, tip) {
+      if (tip.depth < NEAR_PLANE && tail.depth < NEAR_PLANE) return false;
       const from = tail.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 0;
       const to = tip.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 1;
       const view = t => ({ side: mix(tail.side, tip.side, t), up: mix(tail.up, tip.up, t), depth: mix(tail.depth, tip.depth, t) });
-      const projectView = point => rolledPoint(point.side, point.up, point.depth);
-      const visibleBolt = point => visibleTubeView(point.side, point.up, point.depth);
+      const projectView = ({ side, up, depth }) => rolledPoint(side, up, depth);
+      const visiblePoint = ({ side, up, depth }) => visibleTubeView(side, up, depth);
       const first = projectView(view(from));
       const last = projectView(view(to));
-      if (!clipStrokeSegment(first.x, first.y, last.x, last.y, -8, -8, width + 8, height + 8, strokeClip)) return;
+      if (!clipStrokeSegment(first.x, first.y, last.x, last.y, -10, -10, width + 10, height + 10, strokeClip)) return false;
+      let drawn = false;
 
       function strokeSpan(fromT, toT) {
         const a = projectView(view(fromT));
         const b = projectView(view(toT));
-        if (!clipStrokeSegment(a.x, a.y, b.x, b.y, -8, -8, width + 8, height + 8, strokeClip)) return;
+        if (!clipStrokeSegment(a.x, a.y, b.x, b.y, -10, -10, width + 10, height + 10, strokeClip)) return;
         context.moveTo(strokeClip[0], strokeClip[1]);
         context.lineTo(strokeClip[2], strokeClip[3]);
+        drawn = true;
       }
 
       function traceSpan(fromT, toT, firstVisible, lastVisible) {
@@ -5061,32 +5118,199 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         let hidden = firstVisible ? toT : fromT;
         for (let i = 0; i < 3; i += 1) {
           const middle = (clear + hidden) / 2;
-          if (visibleBolt(view(middle))) clear = middle;
+          if (visiblePoint(view(middle))) clear = middle;
           else hidden = middle;
         }
         strokeSpan(firstVisible ? fromT : clear, firstVisible ? clear : toT);
       }
 
       const middle = (from + to) / 2;
-      const firstVisible = visibleBolt(view(from));
-      const middleVisible = visibleBolt(view(middle));
-      const lastVisible = visibleBolt(view(to));
-      if (!firstVisible && !middleVisible && !lastVisible) return;
-      context.beginPath();
+      const firstVisible = visiblePoint(view(from));
+      const middleVisible = visiblePoint(view(middle));
+      const lastVisible = visiblePoint(view(to));
       traceSpan(from, middle, firstVisible, middleVisible);
       traceSpan(middle, to, middleVisible, lastVisible);
-      context.lineWidth = rearView ? 2 : 3.5;
-      context.strokeStyle = LASER_EDGE;
-      context.stroke();
-      context.lineWidth = rearView ? 0.9 : 1.5;
-      context.strokeStyle = LASER_CORE;
-      context.stroke();
-      if (to === 1 && lastVisible && last.x >= 0 && last.x < width && last.y >= 0 && last.y < height) {
+      return drawn;
+    }
+
+    function combatTip({ side, up, depth }) {
+      if (depth < NEAR_PLANE) return null;
+      const tip = rolledPoint(side, up, depth);
+      if (tip.x < 0 || tip.x >= width || tip.y < 0 || tip.y >= height || !visibleTubeView(side, up, depth)) return null;
+      return tip;
+    }
+
+    function drawLaserBolt(bolt, elapsed, boltEnd) {
+      const tipTime = Math.min(elapsed, boltEnd) / 1000;
+      const trail = Math.min(LASER_TRAIL_MS / 1000, LASER_TRAIL_METRES / Math.hypot(bolt.vx, bolt.vy, bolt.vz));
+      const fade = clamp((boltEnd + LASER_TRAIL_MS - elapsed) / LASER_TRAIL_MS, 0, 1);
+      if (!fade) return;
+      const tailTime = Math.max(0, tipTime - trail * fade);
+      const boltView = time => cameraPoint(bolt.x + bolt.vx * time, bolt.altitude + bolt.vy * time, bolt.z + bolt.vz * time);
+      const tip = boltView(tipTime);
+      context.globalAlpha = fade;
+      context.beginPath();
+      if (appendCombatSpan(boltView(tailTime), tip)) {
+        context.lineWidth = rearView ? 2 : 3.5;
+        context.strokeStyle = LASER_EDGE;
+        context.stroke();
+        context.lineWidth = rearView ? 0.9 : 1.5;
+        context.strokeStyle = LASER_CORE;
+        context.stroke();
+      }
+      const screenTip = combatTip(tip);
+      if (screenTip) {
         context.fillStyle = LASER_CORE;
         context.beginPath();
-        context.arc(last.x, last.y, clamp(focal * 2 / tip.depth, 0.8, rearView ? 2 : 4), 0, TAU);
+        context.arc(screenTip.x, screenTip.y, clamp(focal * 2 / tip.depth, 0.8, rearView ? 2 : 4), 0, TAU);
         context.fill();
       }
+      context.globalAlpha = 1;
+    }
+
+    function missilePosition(point, elapsed) {
+      const seconds = elapsed / 1000;
+      return {
+        x: point.x + point.vx * seconds,
+        altitude: point.altitude + point.vy * seconds,
+        z: point.z + point.vz * seconds,
+      };
+    }
+
+    function drawMissileImpact(impact, elapsed, wallImpact, id) {
+      if (elapsed < 0 || elapsed >= MISSILE_IMPACT_MS) return;
+      const point = cameraPoint(impact.x, impact.altitude, impact.z);
+      if (point.depth < NEAR_PLANE) return;
+      const { x, y } = rolledPoint(point.side, point.up, point.depth);
+      const caps = rearView ? [2, 10] : [4, 26];
+      const largest = clamp(focal * 32 / point.depth, ...caps);
+      const reach = largest * 1.8;
+      if (x <= -reach || x >= width + reach || y <= -reach || y >= height + reach) return;
+      // The wall contact itself has zero clearance. Verify the sightline a
+      // little inside the tube so the flash can show without drawing through rock.
+      let testX = impact.x;
+      let testY = impact.altitude;
+      let testZ = impact.z;
+      if (wallImpact) {
+        const center = multiplayerTubeCenterline(impact.z);
+        const inward = Math.min(1, 22 / Math.hypot(center.x - testX, center.y - testY));
+        testX = mix(testX, center.x, inward);
+        testY = mix(testY, center.y, inward);
+        testZ = clamp(testZ, MULTIPLAYER_TUBE_START_Z + 22, MULTIPLAYER_TUBE_END_Z - 22);
+      }
+      if (!visibleTubePoint(testX, testY, testZ)) return;
+      const age = elapsed / MISSILE_IMPACT_MS;
+      const radius = largest * mix(0.22, 1, age);
+      const fade = (1 - age) ** 2;
+      context.globalAlpha = fade;
+      context.strokeStyle = MISSILE_EDGE;
+      context.lineWidth = rearView ? 1 : 2;
+      context.beginPath();
+      context.arc(x, y, radius, 0, TAU);
+      context.stroke();
+      context.fillStyle = '#ffca7c';
+      context.globalAlpha = fade * 0.75;
+      context.beginPath();
+      context.arc(x, y, radius * 0.62, 0, TAU);
+      context.fill();
+      context.fillStyle = MISSILE_CORE;
+      context.globalAlpha = fade;
+      context.beginPath();
+      context.arc(x, y, radius * 0.26, 0, TAU);
+      context.fill();
+
+      const sparkCount = rearView ? 5 : 9;
+      const rotation = (id ?? 0) * 0.618 % 1 * TAU;
+      const spread = 1 - (1 - age) ** 2;
+      context.strokeStyle = MISSILE_SPARK_TINT;
+      context.lineWidth = rearView ? 0.9 : 1.5;
+      context.globalAlpha = 1 - age;
+      context.beginPath();
+      for (let index = 0; index < sparkCount; index += 1) {
+        const angle = rotation + index * TAU / sparkCount;
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        const distance = largest * (0.32 + spread * (0.8 + index % 3 * 0.26));
+        const tail = distance - largest * mix(0.23, 0.08, age);
+        context.moveTo(x + dx * tail, y + dy * tail);
+        context.lineTo(x + dx * distance, y + dy * distance);
+      }
+      context.stroke();
+      context.globalAlpha = 1;
+    }
+
+    function drawMissile(shot) {
+      const positions = shot.positions ?? [];
+      const flight = shot.flight;
+      const firstTime = positions[0]?.time ?? flight?.startTime;
+      if (firstTime === undefined) return;
+      const latest = positions.at(-1);
+      const wallImpact = shot.wallImpact || flight?.wallImpact;
+      if ((wallImpact || shot.hitShip) && serverTime >= shot.endTime) {
+        const impact = flight ? missilePosition(flight, flight.endTime - flight.startTime) : latest;
+        drawMissileImpact(impact, serverTime - shot.endTime, wallImpact, shot.id);
+      }
+      const end = Math.min(serverTime, shot.endTime, flight ? flight.endTime : latest.time + MISSILE_MAX_PREDICTION_MS);
+      if (end < firstTime) return;
+      const start = Math.max(firstTime, serverTime - MISSILE_TRAIL_MS);
+      if (end < start) return;
+      let index = 1;
+      function missileView(time) {
+        if (flight && time >= flight.startTime) {
+          const { x, altitude, z } = missilePosition(flight, time - flight.startTime);
+          return cameraPoint(x, altitude, z);
+        }
+        while (index < positions.length && positions[index].time < time) index += 1;
+        const before = positions[index - 1];
+        const after = positions[index];
+        if (!after) {
+          const { x, altitude, z } = missilePosition(latest, time - latest.time);
+          return cameraPoint(x, altitude, z);
+        }
+        const fraction = clamp((time - before.time) / Math.max(1, after.time - before.time), 0, 1);
+        return cameraPoint(mix(before.x, after.x, fraction), mix(before.altitude, after.altitude, fraction), mix(before.z, after.z, fraction));
+      }
+
+      const fade = clamp((shot.endTime + LASER_TRAIL_MS - serverTime) / LASER_TRAIL_MS, 0, 1);
+      const segments = rearView ? 3 : 6;
+      const split = Math.floor(segments / 2);
+      let previous = missileView(start);
+      let tip;
+      for (let segment = 1; segment <= segments; segment += 1) {
+        const point = missileView(mix(start, end, segment / segments));
+        context.beginPath();
+        if (appendCombatSpan(previous, point)) {
+          context.globalAlpha = fade * mix(0.12, 0.88, segment / segments);
+          context.strokeStyle = MISSILE_EDGE;
+          context.lineWidth = (rearView ? 2.6 : 5.4) * mix(0.22, 1, segment / segments);
+          context.stroke();
+          if (segment > split && !rearView) {
+            context.strokeStyle = MISSILE_CORE;
+            context.lineWidth = 1.5;
+            context.stroke();
+          }
+        }
+        if (segment === segments) tip = { point, previous };
+        previous = point;
+      }
+      const head = combatTip(tip.point);
+      if (head && serverTime <= shot.endTime) {
+        const behind = tip.previous.depth >= NEAR_PLANE
+          ? rolledPoint(tip.previous.side, tip.previous.up, tip.previous.depth) : head;
+        const angle = Math.atan2(head.y - behind.y, head.x - behind.x);
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        const size = clamp(focal * 4 / tip.point.depth, rearView ? 1.6 : 2.8, rearView ? 4 : 7);
+        context.globalAlpha = fade;
+        context.fillStyle = MISSILE_CORE;
+        context.beginPath();
+        context.moveTo(head.x + dx * size, head.y + dy * size);
+        context.lineTo(head.x - dx * size - dy * size * 0.6, head.y - dy * size + dx * size * 0.6);
+        context.lineTo(head.x - dx * size + dy * size * 0.6, head.y - dy * size - dx * size * 0.6);
+        context.closePath();
+        context.fill();
+      }
+      context.globalAlpha = 1;
     }
 
     if (multiplayer && laserShots.length && Number.isFinite(serverTime)) {
@@ -5094,8 +5318,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.lineCap = 'round';
       for (const shot of laserShots) {
         const elapsed = serverTime - shot.startTime;
-        if (elapsed < 0 || serverTime > shot.endTime + LASER_TRAIL_MS) continue;
-        for (const bolt of shot.bolts) drawLaserBolt(bolt, elapsed, (bolt.endTime ?? shot.endTime) - shot.startTime);
+        const effectTime = shot.wallImpact || shot.hitShip || shot.flight?.wallImpact ? MISSILE_IMPACT_MS : LASER_TRAIL_MS;
+        if (elapsed < 0 || serverTime > shot.endTime + effectTime) continue;
+        if (shot.kind === 'missile') drawMissile(shot);
+        else for (const bolt of shot.bolts ?? []) drawLaserBolt(bolt, elapsed, (bolt.endTime ?? shot.endTime) - shot.startTime);
       }
       context.restore();
     }
@@ -5103,7 +5329,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (lockedCraft && visibleTubePoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z)) {
       const { side, up, depth } = cameraPoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z);
       const { x, y } = rolledPoint(side, up, depth);
-      const half = clamp(focal * 50 / depth + 7, 12, 76);
+      const half = clamp(focal * 80 / depth + 8, 16, 100);
       const arm = clamp(half * 0.48, 5, 15);
       context.save();
       context.strokeStyle = '#ffd278';
@@ -5466,6 +5692,7 @@ const PEER_BUFFER_MS = 125;
 const MAX_PEER_JITTER_MS = 350;
 const MAX_PEER_CLOCK_ADJUST_MS_PER_SECOND = 50;
 const LASER_PLAYBACK_BUFFER_MS = 65;
+const MISSILE_IMPACT_MS = 250;
 
 function trajectoryPose(history, time, transforms = TRANSFORMS) {
   const latest = history[history.length - 1];
@@ -5510,7 +5737,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onPortalJump, onDisconnect, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -5595,7 +5822,24 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     }
     current.bestCombatRtt = Math.min(rtt, current.bestCombatRtt + 0.15);
     current.combatTime = combat.time;
-    current.combat = combat;
+    if (current.missileFlight) {
+      for (const shot of combat.shots) {
+        if (shot.kind === 'missile' && shot.flight && !current.ballisticMissiles.has(shot.id)) {
+          current.ballisticMissiles.set(shot.id, shot);
+          current.pendingMissileAcks.add(shot.id);
+        }
+      }
+      for (const [id, shot] of current.ballisticMissiles) {
+        if (shot.endTime + MISSILE_IMPACT_MS + 200 < combat.time) {
+          current.ballisticMissiles.delete(id);
+          current.pendingMissileAcks.delete(id);
+        }
+      }
+      const shots = combat.shots.filter(shot => !current.ballisticMissiles.has(shot.id));
+      current.combat = { ...combat, shots: [...shots, ...current.ballisticMissiles.values()] };
+    } else {
+      current.combat = combat;
+    }
     for (const hit of combat.hits) {
       if (hit.id > current.laserAck) current.pendingHits.set(hit.id, hit);
     }
@@ -5750,12 +5994,14 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
       if (current.laserCombat && current.laserAck > 0) body.laserAck = current.laserAck;
       if (current.portalEnabled && current.portalAck > 0) body.portalAck = current.portalAck;
+      if (current.pendingMissileAcks.size) body.missileAcks = [...current.pendingMissileAcks].slice(0, 32);
       const response = call('sync', body, { signal: current.controller.signal });
       // Fill a bounded pipeline instead of waiting an entire round trip before
       // sending fresh input. Legacy servers remain strictly sequential.
       scheduleSync(current);
       const snapshot = await response;
       if (current !== session) return;
+      for (const id of body.missileAcks ?? []) current.pendingMissileAcks.delete(id);
       current.lastResponse = performance.now();
       if (current.transportVersion !== 2 || snapshot.revision > current.lastRevision) {
         accept(snapshot, began);
@@ -5782,9 +6028,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       const began = performance.now();
       let entry;
       const candidates = [];
-      if (readPose && onPortalJump && (action === 'quick-start' || action === 'quick-join')) {
-        candidates.push({ ...body, poseRelay: true, ...(onCombat && { laserCombat: true }), racePortals: true });
+      const portals = onPortalJump && (action === 'quick-start' || action === 'quick-join');
+      if (readPose && onCombat && enableMissiles) {
+        candidates.push({ ...body, poseRelay: true, laserCombat: true, missileCombat: true, ...(portals && { racePortals: true }) });
       }
+      if (readPose && portals) candidates.push({ ...body, poseRelay: true, ...(onCombat && { laserCombat: true }), racePortals: true });
       if (readPose && onCombat) candidates.push({ ...body, poseRelay: true, laserCombat: true });
       if (readPose) candidates.push({ ...body, poseRelay: true });
       candidates.push(body);
@@ -5808,8 +6056,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
         finishSegment: snapshot.finishSegment === true,
         laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
+        missileCombat: poseRelay && enableMissiles && snapshot.missileCombat === true,
+        missileFlight: poseRelay && enableMissiles && snapshot.missileFlight === true,
+        ballisticMissiles: new Map(), pendingMissileAcks: new Set(),
         combat: null, combatTime: -Infinity, combatOffset: NaN, bestCombatRtt: Infinity, combatDisplayTime: -Infinity,
-        laserAck: 0, pendingHits: new Map(), shotSequence: 0, firing: false,
+        laserAck: 0, pendingHits: new Map(), shotSequence: 0, firing: new Set(),
         portalEnabled: poseRelay && Boolean(onPortalJump) && Array.isArray(snapshot.racePortals?.gates),
         portalKey: '', portalGates: [], portalAck: 0,
         spawn: poseRelay ? snapshot.players.find(player => player.id === playerId).ship : undefined,
@@ -5830,20 +6081,22 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     void call('leave', { token }).catch(() => {});
   }
 
-  async function fire() {
+  async function fire(weapon = 'laser') {
     const current = session;
-    if (!current?.laserCombat || current.firing) return false;
-    current.firing = true;
+    if (!current?.laserCombat || (weapon === 'missile' && !current.missileCombat) || current.firing.has(weapon)) return false;
+    current.firing.add(weapon);
     const sentAt = performance.now();
     try {
-      const result = await call('fire', { token: current.token, sequence: ++current.shotSequence }, {
+      const result = await call('fire', { token: current.token, sequence: ++current.shotSequence,
+        ...(weapon === 'missile' && { weapon }),
+      }, {
         signal: current.controller.signal,
       });
       if (current !== session) return false;
       receiveCombat(current, result.combat, sentAt, performance.now());
       return result.fired;
     } finally {
-      current.firing = false;
+      current.firing.delete(weapon);
     }
   }
 
@@ -5913,6 +6166,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     get active() { return Boolean(session); },
     get poseRelay() { return Boolean(session?.poseRelay); },
     get laserCombat() { return Boolean(session?.laserCombat); },
+    get missileCombat() { return Boolean(session?.missileCombat); },
     get combat() { return session?.combat; },
     get combatTime() { return combatDisplayTime(); },
     get portalGates() { return session?.portalGates; },
@@ -5930,24 +6184,26 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
   };
 }
 
-return {MULTIPLAYER_API_ORIGIN, createMultiplayer};
+return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 })();
 
 (() => {
 const { createFlightControls } = gameControls;
-const { applyLaserHit, BASE_FOV, clamp, createFlightState, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, updateFlight, MAX_SPEED } = gameFlight;
+const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, updateFlight, MAX_SPEED } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
 const { createAccountMenu } = accounts;
-const { createMultiplayer } = multiplayer;
+const { createMultiplayer, MISSILE_IMPACT_MS } = multiplayer;
 const canvas = document.querySelector('#game');
 const rearCanvas = document.querySelector('#rear-view');
 const gunControls = document.querySelector('#gun-controls');
-const gunButtons = [document.querySelector('#gun-left'), document.querySelector('#gun-right')];
+const missileButton = document.querySelector('#gun-left');
+const laserButton = document.querySelector('#gun-right');
 const targetLock = document.querySelector('#target-lock');
 const cockpitFrame = document.querySelector('.cockpit-frame');
 const damageRim = document.querySelector('.damage-rim');
+const cockpitSparks = document.querySelector('#cockpit-sparks');
 const shell = document.querySelector('.site-shell');
 const topbar = document.querySelector('.topbar');
 const settingsToggle = document.querySelector('#settings-toggle');
@@ -6026,7 +6282,8 @@ let pilot = null;
 let remotePilots = [];
 let roomMoving = false;
 let lastLockId = null;
-let laserWasOnScreen = false;
+let combatWasOnScreen = false;
+let cockpitSparkTimer;
 let roomSpawn = null;
 let roomWreckedFor = 0;
 let finishView = null;
@@ -6145,6 +6402,7 @@ const room = createMultiplayer({
   readInput: readRoomInput,
   readPose: () => flight,
   readFinishFrom: () => finishView?.from,
+  enableMissiles: true,
   onPortalJump(pose) {
     Object.assign(flight, pose, {
       clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z),
@@ -6161,14 +6419,20 @@ const room = createMultiplayer({
   },
   onCombat() {
     const combat = room.combat;
-    const lockId = combat?.lock?.id ?? null;
+    const lockId = combat?.lock ? `${combat.lock.id}:${Boolean(combat.lock.missile)}` : null;
     const previousCrashState = flight.crashState;
     const hits = room.takeLaserHits();
-    for (const { impactX, impactY } of hits) applyLaserHit(flight, impactX, impactY);
+    for (const { kind, impactX, impactY } of hits) {
+      if (kind === 'missile') {
+        if (!flight.crashState) showCockpitSparks(impactX, impactY);
+        applyMissileHit(flight, impactX, impactY);
+      } else applyLaserHit(flight, impactX, impactY);
+    }
     if (hits.length) updateDamageDisplay(previousCrashState);
+    if (lockId !== lastLockId) updateCombatReadout();
     const displayTime = room.combatTime;
-    if (lockId !== lastLockId || combat?.shots.some(shot => shot.endTime + LASER_TAIL_MS > displayTime)
-      || laserWasOnScreen || hits.length) redraw();
+    if (lockId !== lastLockId || hasVisibleShots(combat?.shots, displayTime)
+      || combatWasOnScreen || hits.length) redraw();
     lastLockId = lockId;
     shell.classList.toggle('is-targeted', Boolean(combat?.targeted) && !flight.crashState && !finishView);
   },
@@ -6190,22 +6454,27 @@ function gunsReady() {
 }
 
 function fireLasers() {
+  fireWeapon('laser');
+}
+
+function fireWeapon(weapon) {
   if (!gunsReady()) return;
-  void room.fire().catch(error => {
+  if (weapon === 'missile' && (!room.missileCombat || !room.combat?.lock?.missile)) return;
+  void room.fire(weapon).catch(error => {
     if (room.active && error.name !== 'AbortError') showToast('Could not fire. Check the room connection.');
   });
 }
 
-for (const button of gunButtons) {
+for (const [button, weapon] of [[missileButton, 'missile'], [laserButton, 'laser']]) {
   button.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !gunsReady()) return;
     // A second touch can fire while either stick still owns its own pointer.
     event.preventDefault();
-    fireLasers();
+    fireWeapon(weapon);
   });
   button.addEventListener('click', event => {
     // Keyboard and assistive controls activate the button with a click.
-    if (event.detail === 0) fireLasers();
+    if (event.detail === 0) fireWeapon(weapon);
   });
 }
 
@@ -6366,8 +6635,10 @@ function updateCombatReadout() {
   if (!gunControls || !targetLock) return;
   gunControls.hidden = !room.laserCombat;
   const ready = Boolean(gunsReady());
-  for (const button of gunButtons) button.disabled = !ready;
   const lock = ready && room.combat?.lock;
+  missileButton.hidden = !room.missileCombat;
+  missileButton.disabled = !lock?.missile;
+  laserButton.disabled = !ready;
   const pilot = lock && remotePilots.find(pilot => pilot.id === lock.id);
   targetLock.hidden = !ready;
   targetLock.classList.toggle('is-locked', Boolean(lock));
@@ -6410,6 +6681,23 @@ function updateDamageDisplay(previousCrashState) {
   }
 }
 
+function showCockpitSparks(impactX, impactY) {
+  const x = clamp(impactX || 0, -1, 1);
+  const y = clamp(impactY || -Number(x === 0), -1, 1);
+  const angle = Math.atan2(y, -x) * 180 / Math.PI;
+  const sparks = [-1, 1].map(side => {
+    const spark = document.createElement('span');
+    spark.className = 'cockpit-spark';
+    spark.style.setProperty('--spark-x', `${50 + 37 * x + side * 1.5 * y}%`);
+    spark.style.setProperty('--spark-y', `${44 - 31 * y + side * 1.5 * x}%`);
+    spark.style.setProperty('--spark-angle', `${angle + side * 19}deg`);
+    return spark;
+  });
+  cockpitSparks.replaceChildren(...sparks);
+  window.clearTimeout(cockpitSparkTimer);
+  cockpitSparkTimer = window.setTimeout(() => cockpitSparks.replaceChildren(), MISSILE_IMPACT_MS);
+}
+
 function updatePilot() {
   aiPanel.hidden = !pilot;
   if (!pilot) return;
@@ -6424,11 +6712,18 @@ function aiIsFlying() {
   return pilot && !pilot.complete && pilot.ship.crashState !== 'wrecked';
 }
 
+function hasVisibleShots(shots, time) {
+  return Boolean(shots?.some(shot => {
+    const tailTime = shot.hitShip || shot.wallImpact || shot.flight?.wallImpact ? MISSILE_IMPACT_MS : LASER_TAIL_MS;
+    return shot.endTime + tailTime > time;
+  }));
+}
+
 function sceneIsMoving() {
   const serverTime = room.combatTime;
-  const lasersMoving = room.combat?.shots.some(shot => shot.endTime + LASER_TAIL_MS > serverTime);
-  if (finishView) return finishView.elapsed < FINISH_FLYBY_SECONDS || roomMoving || lasersMoving;
-  if (lasersMoving || renderer.portalsAnimating) return true;
+  const shotsMoving = hasVisibleShots(room.combat?.shots, serverTime);
+  if (finishView) return finishView.elapsed < FINISH_FLYBY_SECONDS || roomMoving || shotsMoving;
+  if (shotsMoving || renderer.portalsAnimating) return true;
   if (room.active && !room.poseRelay) return roomMoving;
   if (flight.crashState === 'wrecked') return roomMoving || (room.poseRelay && !roomMatch) || aiIsFlying();
   return flight.crashState === 'falling' || Math.abs(flight.speed) > 0.001
@@ -6574,7 +6869,7 @@ function drawFrame(time, moving) {
     racePortals: room.portalGates,
     portalRoomId: room.active ? roomMenuCode.textContent : null,
   });
-  laserWasOnScreen = Boolean(laserShots?.some(shot => shot.endTime + LASER_TAIL_MS > serverTime));
+  combatWasOnScreen = hasVisibleShots(laserShots, serverTime);
   updateCockpitOpacity();
   const renderTime = performance.now() - drawStart;
   const deadline = nextDrawTime ?? time;
@@ -6621,7 +6916,7 @@ function frame(time) {
   }
   updateMenuVisibility(delta);
   const moving = sceneIsMoving();
-  if (laserWasOnScreen && !moving) sceneDirty = true;
+  if (combatWasOnScreen && !moving) sceneDirty = true;
   sceneDirty ||= relay && !finishView && cameraChanges;
   if (!moving && !activeInput && previousDrawTime !== undefined) {
     previousDrawTime = undefined;
@@ -6791,7 +7086,9 @@ function exitRoom(message) {
   if (roomMatch) dismissedInvitationCode = roomMenuCode.textContent;
   room.leave();
   lastLockId = null;
-  laserWasOnScreen = false;
+  combatWasOnScreen = false;
+  window.clearTimeout(cockpitSparkTimer);
+  cockpitSparks.replaceChildren();
   shell.classList.toggle('is-targeted', false);
   updateRoomMenuButton();
   finishView = null;
