@@ -870,6 +870,7 @@ import { performance } from 'node:perf_hooks';
 
 const STEP = 1 / 60;
 const ROOM_CAPACITY = 6;
+const DEFAULT_SHIP_MODEL_ID = '01';
 const MAX_ROOMS = 16;
 const ROOM_LIFETIME = 30 * 60 * 1000;
 const PLAYER_TIMEOUT = 45 * 1000;
@@ -1887,6 +1888,7 @@ function createMultiplayerService({
     if (viewer.poseRelay) {
       const players = [...room.players.values()].map(player => {
         const summary = { id: player.id, name: player.name };
+        if (entering || player !== viewer) summary.modelId = player.modelId;
         if (player !== viewer) {
           summary.ship = publicPose(player.ship);
           if (player.poseSample) summary.sample = player.poseSample;
@@ -1910,7 +1912,8 @@ function createMultiplayerService({
       viewer.historyRevision = revision;
     }
     const omitHistory = allowCompact && ack >= viewer.historyRevision;
-    const players = [...room.players.values()].map(player => ({ id: player.id, name: player.name, ship: publicShip(player.ship, omitHistory) }));
+    const players = [...room.players.values()].map(player => ({ id: player.id, name: player.name, modelId: player.modelId,
+      ship: publicShip(player.ship, omitHistory) }));
     return snapshot(room, revision, players, viewer, now);
   }
 
@@ -2012,6 +2015,7 @@ function createMultiplayerService({
     while (usedSlots.has(slot)) slot += 1;
     const player = {
       id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay, laserCombat, missileCombat,
+      modelId: DEFAULT_SHIP_MODEL_ID,
       racePortals: Boolean(room.quick && racePortals), raceRecovery: Boolean(room.quick && raceRecovery), tubeCourseVersion,
       ship: createFlightState(true, room.course), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
