@@ -1347,10 +1347,24 @@ input {
   background: var(--page);
 }
 
+.game-shell > :where(:not(.training-finish)),
+.game-shell > :where(:not(.training-finish)) * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.game-shell :is(input, textarea, select, [contenteditable="true"]) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 #game {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .fps-readout,
@@ -1709,6 +1723,13 @@ input {
   letter-spacing: 0.08em;
 }
 
+.flight-control,
+.flight-control *,
+.gun-button,
+.gun-button * {
+  touch-action: none;
+}
+
 .flight-control {
   --control-size: clamp(116px, 9vw, 156px);
   position: absolute;
@@ -1717,8 +1738,6 @@ input {
   width: var(--control-size);
   color: #91c2c2;
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .flight-control-left {
@@ -1757,8 +1776,6 @@ input {
   transform: translateX(-50%);
   cursor: pointer;
   pointer-events: auto;
-  touch-action: none;
-  user-select: none;
 }
 
 .gun-left {
@@ -3203,7 +3220,7 @@ input {
         </div>
         <p class="multiplayer-description" id="multiplayer-description">Shared free flight: fly your own ship alongside other pilots in the same room.</p>
         <label class="multiplayer-label" for="multiplayer-name">Pilot name</label>
-        <input class="multiplayer-input" id="multiplayer-name" name="pilotName" form="multiplayer-join-form" type="text" maxlength="24" autocomplete="nickname" required />
+        <input class="multiplayer-input" id="multiplayer-name" name="pilotName" form="multiplayer-join-form" type="text" maxlength="24" autocomplete="nickname" inputmode="none" readonly required />
         <button class="multiplayer-quick" id="multiplayer-quick" type="button">Quick play</button>
         <p class="multiplayer-quick-help">Find a quick game. Flight starts after a second pilot joins and the 3, 2, 1 countdown.</p>
         <div class="multiplayer-divider" aria-hidden="true"><span>or use a private room</span></div>
@@ -3212,7 +3229,7 @@ input {
         <form class="multiplayer-join-form" id="multiplayer-join-form" method="post" aria-describedby="multiplayer-status">
           <label class="multiplayer-label" for="multiplayer-code">Room code</label>
           <div class="multiplayer-join-row">
-            <input class="multiplayer-input multiplayer-code" id="multiplayer-code" name="roomCode" type="text" minlength="6" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="ABC123" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Six-character room code" required />
+            <input class="multiplayer-input multiplayer-code" id="multiplayer-code" name="roomCode" type="text" minlength="6" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="ABC123" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="none" readonly aria-label="Six-character room code" required />
             <button class="multiplayer-join" type="submit">Join room</button>
           </div>
         </form>
@@ -4163,7 +4180,7 @@ function bindStick(pad, move, release, onDoubleTap) {
   pad.addEventListener("pointerdown", event => {
     if (event.button !== 0 || press) return;
     event.preventDefault();
-    pad.focus({ preventScroll: true });
+    if (event.pointerType !== 'touch') pad.focus({ preventScroll: true });
     const now = performance.now();
     const doubleTap = lastTap && lastTap.type === event.pointerType
       && now - lastTap.time <= DOUBLE_TAP_GAP_MS && distance(event, lastTap) <= DOUBLE_TAP_DISTANCE_PX;
@@ -4191,6 +4208,13 @@ function bindStick(pad, move, release, onDoubleTap) {
   pad.addEventListener("pointercancel", end);
   pad.addEventListener("lostpointercapture", end);
   pad.addEventListener("contextmenu", event => event.preventDefault());
+  // WebKit can still start text selection or double-tap zoom after a Pointer
+  // Event is handled. Cancel the native touch gesture only over the sticks.
+  const stopNativeGesture = event => {
+    if (event.cancelable) event.preventDefault();
+  };
+  pad.addEventListener("touchstart", stopNativeGesture, { passive: false });
+  pad.addEventListener("touchend", stopNativeGesture, { passive: false });
 
   return {
     get active() { return press !== null; },
@@ -7324,6 +7348,7 @@ const { normalizeCraftModelId } = craftModels;
 const { createAccountMenu } = accounts;
 const { createMultiplayer, MISSILE_IMPACT_MS } = multiplayer;
 const canvas = document.querySelector('#game');
+const gameSurface = document.querySelector('.game-shell');
 const rearCanvas = document.querySelector('#rear-view');
 const gunControls = document.querySelector('#gun-controls');
 const missileButton = document.querySelector('#gun-left');
@@ -8792,6 +8817,40 @@ function setRoomControls() {
     : roomDialog.dataset.connection === 'offline' ? 'Retry connection' : 'Check connection';
 }
 
+function showMultiplayerDialog() {
+  // Exclude text inputs from initial focus, including on Samsung Internet.
+  const fields = [roomName, roomCode];
+  for (const field of fields) {
+    field.disabled = true;
+    field.readOnly = true;
+    field.setAttribute('inputmode', 'none');
+  }
+  try {
+    roomDialog.showModal();
+    roomCloseButton.focus({ preventScroll: true });
+  } finally {
+    for (const field of fields) field.disabled = false;
+  }
+}
+
+for (const field of [roomName, roomCode]) {
+  const enableEditing = () => {
+    field.readOnly = false;
+    field.setAttribute('inputmode', 'text');
+  };
+  field.addEventListener('pointerdown', enableEditing);
+  field.addEventListener('touchstart', enableEditing, { passive: true });
+  field.addEventListener('keydown', event => {
+    if (event.key?.length === 1 || event.key === 'Enter') enableEditing();
+  });
+  field.addEventListener('click', () => {
+    if (!field.readOnly) return;
+    enableEditing();
+    field.blur();
+    field.focus({ preventScroll: true });
+  });
+}
+
 async function checkRoomConnection() {
   if (!roomDialog.open || roomBusy) return;
   if (isStaticRoomPage()) {
@@ -8847,8 +8906,7 @@ async function openRoomDialog(autoJoin = false) {
   ++roomRequestVersion;
   roomBusy = false;
   autoJoinWaiting = autoJoin;
-  roomDialog.showModal();
-  roomCloseButton.focus({ preventScroll: true });
+  showMultiplayerDialog();
   showQuickInvitation();
   showDefaultRoomInvitation();
   await checkRoomConnection();
@@ -9013,8 +9071,7 @@ defaultRoomInviteAccept.addEventListener('click', () => {
   roomName.value ||= playerNameInput.value.trim() || 'Player 1';
   roomCode.value = code;
   roomAvailable = true;
-  roomDialog.showModal();
-  roomCloseButton.focus({ preventScroll: true });
+  showMultiplayerDialog();
   showDefaultRoomInvitation();
   showQuickInvitation();
   void enterRoom(code, null, null, switchRoom);
@@ -9023,7 +9080,12 @@ roomCreate.addEventListener('click', () => void enterRoom());
 roomJoin.addEventListener('submit', event => {
   event.preventDefault();
   if (!roomJoin.reportValidity()) return;
-  void enterRoom(roomCode.value.trim(), null, null, defaultRoomSwitch);
+  const code = roomCode.value.trim().toUpperCase();
+  if (!ROOM_CODE_PATTERN.test(code)) {
+    setRoomMessage('Enter a six-character room code.', 'error');
+    return;
+  }
+  void enterRoom(code, null, null, defaultRoomSwitch);
 });
 roomRetry.addEventListener('click', () => void checkRoomConnection());
 roomCloseButton.addEventListener('click', () => roomDialog.close());
@@ -9055,6 +9117,9 @@ updatePlayerName();
 document.addEventListener('pointerdown', event => {
   if (!event.target.closest('.menu-group')) closeMenus();
   if (event.target === canvas) canvas.focus({ preventScroll: true });
+});
+gameSurface.addEventListener('selectstart', event => {
+  if (!event.target.closest('input, textarea, select, [contenteditable]')) event.preventDefault();
 });
 document.addEventListener('keydown', event => {
   if (!trainingFinish.hidden && event.key === 'Tab') {
