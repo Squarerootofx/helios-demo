@@ -2194,6 +2194,100 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
+.training-result-card:has(.result-standings:not([hidden])) {
+  width: min(640px, 100%);
+}
+
+.result-standings {
+  margin: 16px 0 0;
+  text-align: left;
+}
+
+.result-race-summary {
+  margin: 0 0 8px;
+  color: #b6d3d2;
+  font-size: 12px;
+}
+
+.result-race-summary:empty {
+  margin: 0;
+}
+
+.result-standings-scroll {
+  overflow-x: auto;
+  border: 1px solid #8fcbb240;
+  border-radius: 8px;
+  background: #10242c;
+}
+
+.result-standings-scroll:focus-visible {
+  outline: 2px solid #c4f4de;
+  outline-offset: 3px;
+}
+
+.result-standings-table {
+  width: 100%;
+  min-width: 264px;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-standings-table th,
+.result-standings-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid #8fcbb240;
+  text-align: right;
+}
+
+.result-standings-table thead {
+  background: #1b3d44;
+  color: #c0e7df;
+  font-size: 12px;
+}
+
+.result-standings-table :is(th, td):nth-child(2) {
+  width: 34%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.result-standings-table tbody :is(th, td):not(:nth-child(2)) {
+  white-space: nowrap;
+}
+
+.result-standings-table tbody :is(th, td):first-child {
+  font-weight: 700;
+}
+
+.result-standings-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.result-standings-table tr[data-own] {
+  background: #204549;
+}
+
+.result-standings-table tr:is([data-status="eliminated"], [data-status="disconnected"]) > :nth-child(2) {
+  color: #ffc3b9;
+}
+
+@media (max-width: 540px) {
+  .training-finish:has(.result-standings:not([hidden])) {
+    padding-inline: 10px;
+  }
+
+  .training-result-card:has(.result-standings:not([hidden])) {
+    padding-inline: 12px;
+  }
+
+  .result-standings-table th,
+  .result-standings-table td {
+    padding: 8px 5px;
+    font-size: 11px;
+  }
+}
+
 .training-restart {
   width: 100%;
   min-height: 44px;
@@ -2855,6 +2949,24 @@ input {
               <div><dt>Hits landed</dt><dd id="result-hits-landed">—</dd></div>
               <div><dt>Hits received</dt><dd id="result-hits-received">—</dd></div>
             </dl>
+            <section class="result-standings" id="result-standings" aria-label="Race standings" hidden>
+              <p class="result-race-summary" id="result-race-summary" role="status"></p>
+              <div class="result-standings-scroll" role="region" aria-label="Race standings table" tabindex="0">
+                <table class="result-standings-table" aria-label="Race standings">
+                  <thead>
+                    <tr>
+                      <th scope="col">Place</th>
+                      <th scope="col">Pilot</th>
+                      <th scope="col">Time</th>
+                      <th scope="col">Score</th>
+                      <th scope="col">Hits dealt</th>
+                      <th scope="col">Hits received</th>
+                    </tr>
+                  </thead>
+                  <tbody id="result-standings-body"></tbody>
+                </table>
+              </div>
+            </section>
             <button class="training-restart" id="training-restart" type="button">Train again</button>
           </div>
         </section>
@@ -3019,7 +3131,7 @@ const multiplayerRingCache = new Map();
 const tubeSections = new Map();
 const FIRST_TUBE_SECTION = -1;
 const LAST_TUBE_SECTION = MULTIPLAYER_FINISH_INDEX + 2;
-const TUBE_COURSE_VERSION = 1;
+const TUBE_COURSE_VERSION = 2;
 const TUBE_PROJECTION_REACH = 900;
 
 function cubicSpline(before, start, end, after) {
@@ -3032,8 +3144,9 @@ function cubicSpline(before, start, end, after) {
   ];
 }
 
-function createMultiplayerCourse(seed) {
+function createMultiplayerCourse(seed, version = 1) {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid tube course seed.');
+  if (version !== 1 && version !== TUBE_COURSE_VERSION) throw new RangeError('Unsupported tube course version.');
   let random = seed;
   function nextOffset(variation) {
     // Integer arithmetic gives the same controls on the server and every browser.
@@ -3041,8 +3154,9 @@ function createMultiplayerCourse(seed) {
     return Math.floor(random / 0x100000000 * (2 * variation + 1)) - variation;
   }
   const count = LAST_TUBE_SECTION - FIRST_TUBE_SECTION + 1;
+  const lateralVariation = version === 1 ? 1450 : 1680;
   const controls = Array.from({ length: count + 3 }, () => ({
-    x: nextOffset(1450),
+    x: nextOffset(lateralVariation),
     y: -260 + nextOffset(390),
     radius: 512 + nextOffset(76),
   }));
@@ -3054,7 +3168,7 @@ function createMultiplayerCourse(seed) {
       radius: cubicSpline(before.radius, start.radius, end.radius, after.radius),
     };
   });
-  return { version: TUBE_COURSE_VERSION, seed, spans, rings: new Map() };
+  return { version, seed, spans, rings: new Map() };
 }
 
 function splinePosition([a, b, c, d], t) {
@@ -3756,7 +3870,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -5944,7 +6058,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -6188,6 +6302,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
           speed: document.hidden ? 0 : speed,
           lateralSpeed: document.hidden ? 0 : lateralSpeed,
         };
+        if (current.raceScore && Number.isSafeInteger(ship.score)) body.score = ship.score;
         if (current.poseTimeline) {
           body.sampleTime = began;
           const collisionFlash = ship.damageFlash > 0 && ship.hullWarning !== 'LASER HIT';
@@ -6243,7 +6358,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       if (readPose && onCombat) candidates.push({ ...body, poseRelay: true, laserCombat: true });
       if (readPose) candidates.push({ ...body, poseRelay: true });
       candidates.push(body);
-      if (enableSmoothTube) candidates.unshift({ ...candidates[0], smoothTube: true });
+      if (enableSmoothTube) {
+        const smoothEntry = { ...candidates[0], smoothTube: true };
+        candidates.unshift(smoothEntry);
+        if (tubeCourseVersion > 1) candidates.unshift({ ...smoothEntry, tubeCourseVersion });
+      }
       for (const candidate of candidates) {
         try {
           entry = await call(action, candidate);
@@ -6255,7 +6374,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       }
       const { token, playerId, ...snapshot } = entry;
       const tubeCourse = snapshot.tubeCourse ?? null;
-      if (tubeCourse && (!enableSmoothTube || tubeCourse.version !== 1 || !Number.isInteger(tubeCourse.seed)
+      if (tubeCourse && (!enableSmoothTube || !Number.isInteger(tubeCourse.version) || tubeCourse.version < 1
+        || tubeCourse.version > tubeCourseVersion || !Number.isInteger(tubeCourse.seed)
         || tubeCourse.seed < 0 || tubeCourse.seed > 0xffffffff)) {
         void call('leave', { token }).catch(() => {});
         throw Object.assign(new Error('Update Helios to use this room’s tube.'), { status: 409 });
@@ -6269,6 +6389,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         lastRevision: snapshot.revision || 0,
         poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
         finishSegment: snapshot.finishSegment === true,
+        raceScore: poseRelay && snapshot.raceScore === true,
         laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
         missileCombat: poseRelay && enableMissiles && snapshot.missileCombat === true,
         missileFlight: poseRelay && enableMissiles && snapshot.missileFlight === true,
@@ -6404,7 +6525,7 @@ return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 
 (() => {
 const { createFlightControls } = gameControls;
-const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, updateFlight, MAX_SPEED } = gameFlight;
+const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, updateFlight, MAX_SPEED, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
@@ -6460,6 +6581,10 @@ const resultRingsMissed = document.querySelector('#result-rings-missed');
 const resultCombat = document.querySelector('#result-combat');
 const resultHitsLanded = document.querySelector('#result-hits-landed');
 const resultHitsReceived = document.querySelector('#result-hits-received');
+const resultStandings = document.querySelector('#result-standings');
+const resultStandingsBody = document.querySelector('#result-standings-body');
+const resultStandingsScroll = document.querySelector('.result-standings-scroll');
+const resultRaceSummary = document.querySelector('#result-race-summary');
 const roomDialog = document.querySelector('#multiplayer-dialog');
 const roomName = document.querySelector('#multiplayer-name');
 const roomCode = document.querySelector('#multiplayer-code');
@@ -6521,6 +6646,7 @@ let roomEntryKind = '';
 let roomCheckController = null;
 let roomMatch = null;
 let roomExitTimer;
+let resultsSignature = '';
 let opponentGaps = new Map();
 let countdownDeadline = 0;
 let countdownTimer;
@@ -6621,6 +6747,7 @@ function showFlightResults(result, elapsedMs, pilotResult = null) {
   resultCombat.hidden = !race;
   resultHitsLanded.textContent = String(pilotResult?.hitsDealt ?? '—');
   resultHitsReceived.textContent = String(pilotResult?.hitsReceived ?? '—');
+  resultStandings.hidden = !race;
   trainingRestart.textContent = race ? 'Back to flight' : 'Train again';
   topbar.inert = true;
   trainingFinish.hidden = false;
@@ -6655,6 +6782,7 @@ const room = createMultiplayer({
   readFinishFrom: () => finishView?.from,
   enableMissiles: true,
   enableSmoothTube: true,
+  tubeCourseVersion: TUBE_COURSE_VERSION,
   onPortalJump(pose) {
     recordSkippedMultiplayerRings(flight, pose.z);
     Object.assign(flight, pose, {
@@ -6697,7 +6825,16 @@ const room = createMultiplayer({
     if (changed) redraw();
     else if (needsFrame) scheduleFrame();
   },
-  onDisconnect: exitRoom,
+  onDisconnect(message) {
+    if (!trainingFinish.hidden && !resultStandings.hidden) {
+      const complete = roomMatch?.phase === 'finished';
+      exitRoom(undefined, { keepResults: true });
+      if (!complete) updateText(resultRaceSummary, 'Connection lost · last received standings');
+      updateText(trainingRestart, 'Back to flight');
+      return;
+    }
+    exitRoom(message);
+  },
 });
 
 function gunsReady() {
@@ -6840,22 +6977,56 @@ function showRoomMatch(match) {
   }));
 }
 
+function showRaceStandings(match, own) {
+  const active = match.pilots.filter(pilot => pilot.status === 'active').length;
+  const complete = match.phase === 'finished';
+  const summary = complete ? 'Final standings'
+    : `Waiting for ${active} ${active === 1 ? 'pilot' : 'pilots'} to finish…`;
+  updateText(resultRaceSummary, summary);
+  updateText(trainingRestart, complete ? 'Back to flight' : 'Leave room');
+  const rows = [...match.pilots].sort((first, second) => first.place - second.place).map(pilot => ({
+    own: pilot.id === own.id,
+    status: pilot.status,
+    cells: [pilot.place, pilot.name, formatResultTime(pilot.elapsedMs ?? pilot.finishMs),
+      pilot.score ?? (pilot.id === own.id ? flight.score : '—'), pilot.hitsDealt ?? '—', pilot.hitsReceived ?? '—'],
+  }));
+  const signature = JSON.stringify(rows);
+  if (signature === resultsSignature) return;
+  resultsSignature = signature;
+  resultStandingsBody.replaceChildren(...rows.map(({ own: localPilot, status, cells }) => {
+    const row = document.createElement('tr');
+    row.dataset.status = status;
+    if (localPilot) row.dataset.own = 'true';
+    const state = status === 'eliminated' ? 'Out' : status === 'disconnected' ? 'Left' : '';
+    for (const [index, value] of cells.entries()) {
+      const cell = document.createElement(index === 1 ? 'th' : 'td');
+      if (index === 1) {
+        cell.setAttribute('scope', 'row');
+        cell.textContent = state ? `${value} · ${state}` : value;
+      } else {
+        cell.textContent = String(value);
+      }
+      row.append(cell);
+    }
+    return row;
+  }));
+}
+
 function updateRoomAutoExit() {
   const own = roomPilot();
+  const matchComplete = roomMatch?.phase === 'finished';
   const confirmedFinish = own?.status === 'finished' && finishView?.elapsed >= FINISH_FLYBY_SECONDS;
-  const confirmedElimination = roomMatch?.phase === 'finished' && own?.status === 'eliminated';
+  const confirmedElimination = matchComplete && own?.status === 'eliminated';
   if (!room.active || !(confirmedFinish || confirmedElimination)) {
     window.clearTimeout(roomExitTimer);
     roomExitTimer = undefined;
     return;
   }
+  if (trainingFinish.hidden) showFlightResults(flight, own.elapsedMs ?? own.finishMs, own);
+  showRaceStandings(roomMatch, own);
+  if (!matchComplete) return;
   if (roomExitTimer !== undefined) return;
-  roomExitTimer = window.setTimeout(() => {
-    const pilotResult = roomPilot();
-    const result = flight;
-    exitRoom();
-    showFlightResults(result, pilotResult.elapsedMs ?? pilotResult.finishMs, pilotResult);
-  }, ROOM_RESULT_MS);
+  roomExitTimer = window.setTimeout(() => exitRoom(undefined, { keepResults: true }), ROOM_RESULT_MS);
 }
 
 function updateReadouts() {
@@ -7265,6 +7436,7 @@ trainingRestart.addEventListener('click', () => {
     startTraining();
     return;
   }
+  if (room.active) exitRoom();
   trainingFinish.hidden = true;
   topbar.inert = menuIsHidden;
   controls.reset();
@@ -7349,7 +7521,7 @@ function updateRoomMenuButton() {
   }
 }
 
-function exitRoom(message) {
+function exitRoom(message, { keepResults = false } = {}) {
   if (roomMatch) dismissedInvitationCode = roomMenuCode.textContent;
   room.leave();
   roomCourse = null;
@@ -7367,10 +7539,11 @@ function exitRoom(message) {
   roomSpawn = null;
   controls.reset();
   flight = createFlightState();
-  clearTraining();
+  if (!keepResults) clearTraining();
   resetClock();
   menuStoppedFor = MENU_REVEAL_DELAY;
   setMenuHidden(false);
+  if (keepResults) topbar.inert = true;
   updateDamageDisplay(flight.crashState);
   updateReadouts();
   redraw();
@@ -7626,7 +7799,8 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
       room.leave();
       return;
     }
-    roomCourse = room.tubeCourse ? createMultiplayerCourse(room.tubeCourse.seed) : null;
+    const tube = room.tubeCourse;
+    roomCourse = tube ? createMultiplayerCourse(tube.seed, tube.version) : null;
     clearTraining();
     pilot = null;
     controls.reset();
@@ -7720,7 +7894,8 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('keydown', event => {
   if (!trainingFinish.hidden && event.key === 'Tab') {
     event.preventDefault();
-    trainingRestart.focus({ preventScroll: true });
+    const focusStandings = !resultStandings.hidden && document.activeElement === trainingRestart;
+    (focusStandings ? resultStandingsScroll : trainingRestart).focus({ preventScroll: true });
     return;
   }
   if (event.key === 'Escape') closeMenus();

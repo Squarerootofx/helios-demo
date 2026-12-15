@@ -124,7 +124,7 @@ const multiplayerRingCache = new Map();
 const tubeSections = new Map();
 const FIRST_TUBE_SECTION = -1;
 const LAST_TUBE_SECTION = MULTIPLAYER_FINISH_INDEX + 2;
-const TUBE_COURSE_VERSION = 1;
+const TUBE_COURSE_VERSION = 2;
 const TUBE_PROJECTION_REACH = 900;
 
 function cubicSpline(before, start, end, after) {
@@ -137,8 +137,9 @@ function cubicSpline(before, start, end, after) {
   ];
 }
 
-function createMultiplayerCourse(seed) {
+function createMultiplayerCourse(seed, version = 1) {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid tube course seed.');
+  if (version !== 1 && version !== TUBE_COURSE_VERSION) throw new RangeError('Unsupported tube course version.');
   let random = seed;
   function nextOffset(variation) {
     // Integer arithmetic gives the same controls on the server and every browser.
@@ -146,8 +147,9 @@ function createMultiplayerCourse(seed) {
     return Math.floor(random / 0x100000000 * (2 * variation + 1)) - variation;
   }
   const count = LAST_TUBE_SECTION - FIRST_TUBE_SECTION + 1;
+  const lateralVariation = version === 1 ? 1450 : 1680;
   const controls = Array.from({ length: count + 3 }, () => ({
-    x: nextOffset(1450),
+    x: nextOffset(lateralVariation),
     y: -260 + nextOffset(390),
     radius: 512 + nextOffset(76),
   }));
@@ -159,7 +161,7 @@ function createMultiplayerCourse(seed) {
       radius: cubicSpline(before.radius, start.radius, end.radius, after.radius),
     };
   });
-  return { version: TUBE_COURSE_VERSION, seed, spans, rings: new Map() };
+  return { version, seed, spans, rings: new Map() };
 }
 
 function splinePosition([a, b, c, d], t) {
@@ -877,6 +879,9 @@ const QUICK_COUNTDOWN_MS = 3000;
 const MAX_BODY_BYTES = 4096;
 const MAX_PENDING_REQUESTS = 64;
 const MAX_HISTORY_ITEMS = 8192;
+// Each of the 80 rings pays 10 times the current streak, once per race.
+const RACE_RING_COUNT = MULTIPLAYER_FINISH_INDEX + 1;
+const MAX_RACE_SCORE = 5 * RACE_RING_COUNT * (RACE_RING_COUNT + 1);
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const WRITE_ACTIONS = new Set(['create', 'join', 'quick-start', 'quick-join', 'sync', 'fire', 'leave']);
 const LOCK_RANGE = 7000;
@@ -1070,8 +1075,14 @@ function entryCapabilities(body, fields) {
   if (missileCombat) fields.push('missileCombat');
   if (racePortals) fields.push('racePortals');
   if (smoothTube) fields.push('smoothTube');
+  const versionedTube = smoothTube && Object.hasOwn(body, 'tubeCourseVersion');
+  if (versionedTube) fields.push('tubeCourseVersion');
   checkKeys(body, fields);
-  return { poseRelay, laserCombat, missileCombat, racePortals, smoothTube };
+  if (versionedTube && (!Number.isInteger(body.tubeCourseVersion) || body.tubeCourseVersion < 1 || body.tubeCourseVersion > TUBE_COURSE_VERSION)) {
+    throw new RequestError(400, 'Unsupported tube course version.');
+  }
+  const tubeCourseVersion = smoothTube ? (body.tubeCourseVersion ?? 1) : 0;
+  return { poseRelay, laserCombat, missileCombat, racePortals, tubeCourseVersion };
 }
 
 function parseOrigin(value, name, protocols = ['http:', 'https:']) {
@@ -1119,8 +1130,8 @@ function raceStandings(match) {
   const ordered = [...pilots].sort((first, second) => groups[first.status] - groups[second.status]
     || (first.finishPlace ?? 0) - (second.finishPlace ?? 0)
     || second.progress - first.progress || first.slot - second.slot);
-  return pilots.map(({ id, name, status, progress, finishMs, elapsedMs, hitsDealt, hitsReceived }) => ({
-    id, name, status, progress, finishMs, hitsDealt, hitsReceived, place: ordered.findIndex(pilot => pilot.id === id) + 1,
+  return pilots.map(({ id, name, status, progress, finishMs, elapsedMs, score, hitsDealt, hitsReceived }) => ({
+    id, name, status, progress, finishMs, score, hitsDealt, hitsReceived, place: ordered.findIndex(pilot => pilot.id === id) + 1,
     ...(elapsedMs !== undefined && { elapsedMs }),
   }));
 }
@@ -1755,6 +1766,7 @@ function createMultiplayerService({
 
   function recordQuickProgress(room, pilot, previous, next, now) {
     if (!pilot || pilot.status !== 'active') return;
+    if (next.score !== undefined) pilot.score = Math.max(pilot.score, next.score);
     pilot.progress = multiplayerRaceProgress(next, room.course);
     if (next.crashState === 'wrecked') {
       completeQuickPilot(room.quick, pilot, 'eliminated', now);
@@ -1785,13 +1797,13 @@ function createMultiplayerService({
     };
   }
 
-  function newRoom(now, { quick = false, smoothTube = false } = {}) {
+  function newRoom(now, { quick = false, tubeCourseVersion = 0 } = {}) {
     if (rooms.size >= MAX_ROOMS) throw new RequestError(503, 'All rooms are occupied. Try again shortly.');
     let code;
     do {
       code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
     } while (rooms.has(code));
-    const course = smoothTube ? createMultiplayerCourse(randomInt(0x100000000)) : null;
+    const course = tubeCourseVersion ? createMultiplayerCourse(randomInt(0x100000000), tubeCourseVersion) : null;
     const room = { code, course, createdAt: now, players: new Map(), combatLocks: new Map(), shots: [], nextSalvo: 0 };
     if (quick) {
       room.quick = { phase: 'waiting', startsAt: null, startedAt: null, pilots: new Map(), hostId: null, hostName: '', finishCount: 0 };
@@ -1803,15 +1815,17 @@ function createMultiplayerService({
     return room;
   }
 
-  function checkRoomCourse(room, smoothTube) {
-    if (room.course && !smoothTube) throw new RequestError(409, 'Update Helios to join this room with a procedural tube.');
+  function checkRoomCourse(room, tubeCourseVersion) {
+    if (room.course && tubeCourseVersion < room.course.version) {
+      throw new RequestError(409, 'Update Helios to join this room with a newer course.');
+    }
   }
 
-  function joinableRoom(code, smoothTube, quickOnly = false) {
+  function joinableRoom(code, tubeCourseVersion, quickOnly = false) {
     if (typeof code !== 'string' || !/^[A-Z2-9]{6}$/.test(code.trim().toUpperCase())) throw new RequestError(400, 'Enter a six-character room code.');
     const room = rooms.get(code.trim().toUpperCase());
     if (!room || (quickOnly && !room.quick)) throw new RequestError(404, 'Room not found or expired.');
-    checkRoomCourse(room, smoothTube);
+    checkRoomCourse(room, tubeCourseVersion);
     if (room.quick?.phase === 'finished') throw new RequestError(409, 'This quick game has finished. Start a new quick game.');
     const count = room.quick ? room.quick.pilots.size : room.players.size;
     if (count >= ROOM_CAPACITY) throw new RequestError(409, 'This room is full (six pilots).');
@@ -1944,13 +1958,13 @@ function createMultiplayerService({
   const timer = setInterval(tick, 1000 / 60);
   timer.unref();
 
-  function newPlayer(room, name, now, { poseRelay, laserCombat, missileCombat, racePortals, smoothTube }) {
+  function newPlayer(room, name, now, { poseRelay, laserCombat, missileCombat, racePortals, tubeCourseVersion }) {
     const usedSlots = new Set([...(room.quick?.pilots.values() || room.players.values())].map(player => player.slot));
     let slot = 0;
     while (usedSlots.has(slot)) slot += 1;
     const player = {
       id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay, laserCombat, missileCombat,
-      racePortals: Boolean(room.quick && racePortals), smoothTube,
+      racePortals: Boolean(room.quick && racePortals), tubeCourseVersion,
       ship: createFlightState(true, room.course), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
       lastSequence: 0, poseSequence: 0, poseSample: null, poseBlocked: false, poseReceivedAt: now,
@@ -1965,7 +1979,7 @@ function createMultiplayerService({
       const match = room.quick;
       if (player.racePortals) match.portalRace.enabled = true;
       match.pilots.set(player.id, { id: player.id, name, status: 'active', slot, progress: 0, finishMs: null,
-        hitsDealt: 0, hitsReceived: 0 });
+        score: 0, hitsDealt: 0, hitsReceived: 0 });
       if (!match.hostId) { match.hostId = player.id; match.hostName = name; }
       if (match.phase === 'waiting' && room.players.size >= 2) {
         match.phase = 'countdown';
@@ -1982,10 +1996,10 @@ function createMultiplayerService({
     sendJson(response, 200, {
       token: player.token, playerId: player.id,
       ...(player.poseRelay && { poseRelay: true, poseTimeline: true }),
-      ...(player.poseRelay && room.quick && { finishSegment: true }),
+      ...(player.poseRelay && room.quick && { finishSegment: true, raceScore: true }),
       ...(player.laserCombat && { laserCombat: true }),
       ...(player.missileCombat && { missileCombat: true, missileFlight: true }),
-      ...(player.smoothTube && { tubeCourse: room.course ? { version: room.course.version, seed: room.course.seed } : null }),
+      ...(player.tubeCourseVersion && { tubeCourse: room.course ? { version: room.course.version, seed: room.course.seed } : null }),
       ...roomSnapshot(room, player, 0, false, true),
     });
   }
@@ -2031,7 +2045,7 @@ function createMultiplayerService({
       sendJson(response, 200, {
         available: true, flightBounds: true, quickMultiplayer: true, flightTube: true,
         poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
-        missileCombat: true, missileFlight: true, racePortals: true, smoothTube: true,
+        missileCombat: true, missileFlight: true, racePortals: true, smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION,
       });
       return true;
     }
@@ -2071,12 +2085,12 @@ function createMultiplayerService({
       if (action === 'create') {
         const capabilities = entryCapabilities(body, ['name']);
         const name = playerName(body.name);
-        const room = newRoom(now, { smoothTube: capabilities.smoothTube });
+        const room = newRoom(now, { tubeCourseVersion: capabilities.tubeCourseVersion });
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'join') {
         const capabilities = entryCapabilities(body, ['code', 'name']);
         const name = playerName(body.name);
-        const room = joinableRoom(body.code, capabilities.smoothTube);
+        const room = joinableRoom(body.code, capabilities.tubeCourseVersion);
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'quick-start') {
         const expectsRoom = Object.hasOwn(body, 'code');
@@ -2092,13 +2106,13 @@ function createMultiplayerService({
         if (room && (room.quick.phase !== 'waiting' || room.players.size >= 2)) {
           throw new RequestError(409, 'A quick game is already starting. Accept its invitation to join.');
         }
-        room ||= newRoom(now, { quick: true, smoothTube: capabilities.smoothTube });
-        checkRoomCourse(room, capabilities.smoothTube);
+        room ||= newRoom(now, { quick: true, tubeCourseVersion: capabilities.tubeCourseVersion });
+        checkRoomCourse(room, capabilities.tubeCourseVersion);
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'quick-join') {
         const capabilities = entryCapabilities(body, ['name', 'code']);
         const name = playerName(body.name);
-        const room = joinableRoom(body.code, capabilities.smoothTube, true);
+        const room = joinableRoom(body.code, capabilities.tubeCourseVersion, true);
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'fire') {
         const carriesWeapon = Object.hasOwn(body, 'weapon');
@@ -2136,6 +2150,8 @@ function createMultiplayerService({
         if (timed) keys.push('sampleTime', 'motionBlocked');
         const hasFinish = timed && Object.hasOwn(body, 'finishFrom');
         if (hasFinish) keys.push('finishFrom');
+        const hasScore = relay && Object.hasOwn(body, 'score');
+        if (hasScore) keys.push('score');
         const hasLaserAck = Object.hasOwn(body, 'laserAck');
         if (hasLaserAck) keys.push('laserAck');
         const hasMissileAcks = Object.hasOwn(body, 'missileAcks');
@@ -2154,6 +2170,9 @@ function createMultiplayerService({
         const finishFrom = hasFinish ? finishPosition(body.finishFrom, update) : null;
         const { room, player } = sessionFor(body.token, now);
         if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
+        if (hasScore && (!room.quick || !Number.isSafeInteger(body.score) || body.score < 0 || body.score > MAX_RACE_SCORE || body.score % 10 !== 0)) {
+          throw new RequestError(400, 'Invalid race score.');
+        }
         if (hasPortalAck && (!player.racePortals || !Number.isSafeInteger(body.portalAck) || body.portalAck < 0 || body.portalAck > player.portalJumpId)) {
           throw new RequestError(400, 'Invalid portal acknowledgment.');
         }
@@ -2188,6 +2207,7 @@ function createMultiplayerService({
               }
               // A reported exact step avoids missing curved motion between two polls.
               const previous = player.ship;
+              if (hasScore) pilot.score = Math.max(pilot.score, body.score);
               recordQuickProgress(room, pilot, finishFrom || previous, update, now);
               const jump = !resuming && pilot?.status === 'active' ? portalDestination(room, player, update, now) : null;
               if (jump) {
