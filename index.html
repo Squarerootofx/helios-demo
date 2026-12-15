@@ -157,6 +157,7 @@ input {
 
 .menu-button:focus-visible,
 .setting-row:focus-visible,
+.ship-setting select:focus-visible,
 .profile-input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -940,6 +941,46 @@ input {
   color: #c0b8ff;
   font-size: 11px;
   font-weight: 600;
+}
+
+.ship-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 142px);
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 8px;
+  padding: 10px 0;
+}
+
+.ship-setting label {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ship-setting select {
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page);
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ship-setting select:hover {
+  border-color: var(--accent);
+}
+
+.ship-setting small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .graphics-status {
@@ -2817,6 +2858,14 @@ input {
                 <span><strong>Display</strong><small id="fullscreen-description">Enter full screen</small></span>
                 <span class="row-action">Open</span>
               </button>
+              <div class="ship-setting">
+                <label for="ship-model">Ship</label>
+                <select id="ship-model" aria-describedby="ship-setting-note">
+                  <option value="01">01 · X-wing</option>
+                  <option value="02">02 · TIE Fighter</option>
+                </select>
+                <small id="ship-setting-note">Applies when you join a room.</small>
+              </div>
               <div class="graphics-status">
                 <div class="graphics-heading"><strong>Graphics</strong><span id="graphics-detail">Auto · Low</span></div>
                 <p>Detail adapts for smooth flight.</p>
@@ -4190,6 +4239,7 @@ return {createFlightControls};
 
 const craftModels = (() => {
 const X_WING_ID = '01';
+const TIE_FIGHTER_ID = '02';
 const MODEL_SCALE = 4;
 const HULL = [196, 192, 176];
 const PANEL = [165, 166, 159];
@@ -4218,10 +4268,9 @@ function fuselageSection(z, halfWidth, bottom, top, detail) {
     [-halfWidth, bottom + rise, z], [-halfWidth, top - rise, z]];
 }
 
-function buildXWing(detail) {
+function createMesh() {
   const points = [];
   const faces = [];
-  const nozzles = [];
   const indices = new Map();
 
   function face(corners, base, outward, emission = 0) {
@@ -4267,6 +4316,12 @@ function buildXWing(detail) {
     shell(rings, colors, ends[0], ends[1], glow);
   }
 
+  return { points, faces, face, shell, axial };
+}
+
+function buildXWing(detail) {
+  const { points, faces, face, shell, axial } = createMesh();
+  const nozzles = [];
   const body = detail
     ? [[-4.65, 0.64, -0.53, 0.42], [-3.82, 0.94, -0.71, 0.61], [-1.38, 1.05, -0.73, 0.62],
       [1.50, 0.74, -0.49, 0.46], [6.46, 0.19, -0.22, -0.02]]
@@ -4369,17 +4424,98 @@ function buildDistantXWing() {
   return { points, faces };
 }
 
+function buildTieFighter(detail) {
+  const { points, faces, face, shell, axial } = createMesh();
+  const armor = [148, 159, 169];
+  const frame = [173, 185, 194];
+  const solar = [44, 52, 64];
+  const spokes = [108, 121, 135];
+  const viewport = [28, 44, 55];
+  const shellSides = [5, 8, 12][detail];
+  const pod = detail === 2
+    ? [[-1.80, 0.98], [-1.35, 1.65], [-0.56, 1.99], [0.43, 1.99], [1.27, 1.61], [1.81, 1.22]]
+    : detail === 1 ? [[-1.80, 0.98], [-0.56, 1.94], [0.6, 1.90], [1.81, 1.22]]
+      : [[-1.80, 0.98], [0, 1.97], [1.81, 1.22]];
+  axial(0, 0, pod, [armor, armor, armor, armor, armor], [GRAPHITE, frame], shellSides);
+  if (detail) axial(0, 0, [[1.814, 1.16], [1.907, 0.97]], [armor], [frame, viewport], shellSides);
+  else face(Array.from({ length: shellSides }, (_, side) => {
+    const angle = (side + 0.5) * 2 * Math.PI / shellSides;
+    return [Math.cos(angle) * 0.93, Math.sin(angle) * 0.93, 1.82];
+  }), viewport, [0, 0, 1]);
+
+  if (detail > 0) {
+    const pane = [0.09, -0.01, 1.916];
+    const glassPoint = (radius, angle, z) => [Math.cos(angle) * radius, Math.sin(angle) * radius, z];
+    for (let index = 0; index < 8; index += 1) {
+      const angle = (index + 0.5) * Math.PI / 4;
+      face([glassPoint(0.2, angle - 0.08, 1.925), glassPoint(0.96, angle - 0.027, 1.925),
+        glassPoint(0.96, angle + 0.027, 1.925), glassPoint(0.2, angle + 0.08, 1.925)], spokes, [0, 0, 1]);
+    }
+    face([pane, [0.46, 0.30, 1.916], [-0.10, 0.51, 1.916]], [87, 117, 132], [0, 0, 1]);
+  }
+
+  // An armored sphere and two vertical hexagonal solar panels give model 02 its silhouette.
+  const outline = [[5.25, -1.43], [5.25, 1.43], [0, 2.56], [-5.25, 1.43], [-5.25, -1.43], [0, -2.56]];
+  for (const side of [-1, 1]) {
+    const pylonProfile = detail === 0 ? [1.38, 3.86] : [1.38, 2.50, 3.86];
+    const pylon = pylonProfile.map((span, index) => {
+      const half = index === 1 ? 0.45 : 0.62;
+      return [[-half, -half], [-half, half], [half, half], [half, -half]].map(([y, z]) => [side * span, y, z]);
+    });
+    shell(pylon, [armor, spokes]);
+    const panel = (x, scale) => outline.map(([y, z]) => [side * x, y * scale, z * scale]);
+    if (detail) shell([panel(3.74, 0.96), panel(3.91, 1), panel(4.06, 0.96)], [frame, armor], frame, frame);
+    else {
+      face(panel(4.06, 1), frame, [side, 0, 0]);
+      face(panel(3.74, 1), frame, [-side, 0, 0]);
+    }
+    for (const facing of [-1, 1]) {
+      const x = facing === 1 ? 4.067 : 3.733;
+      const corners = panel(x, 0.89);
+      const outward = [side * facing, 0, 0];
+      face(corners, solar, outward);
+      if (detail === 0) continue;
+      const hub = corners.map(([p, y, z]) => [p + side * facing * 0.006, y * 0.135, z * 0.135]);
+      face(hub, armor, outward);
+      for (let index = 0; index < corners.length; index += 1) {
+        const [p, y, z] = corners[index];
+        const shift = Math.hypot(y, z) || 1;
+        const width = 0.065;
+        const offsetY = z / shift * width;
+        const offsetZ = -y / shift * width;
+        const rib = p + side * facing * 0.012;
+        face([[rib, y * 0.10 + offsetY, z * 0.10 + offsetZ], [rib, y + offsetY, z + offsetZ],
+          [rib, y - offsetY, z - offsetZ], [rib, y * 0.10 - offsetY, z * 0.10 - offsetZ]], spokes, outward);
+      }
+    }
+    if (detail) axial(side * 0.46, -0.02, [[-1.95, 0.24], [-1.75, 0.33]], [GRAPHITE], [EXHAUST, armor], shellSides, 0.65);
+    if (detail === 2) {
+      axial(side * 0.48, -0.74, [[1.55, 0.13], [1.99, 0.14]], [GRAPHITE], [armor, GRAPHITE], 6);
+    }
+  }
+  return { points, faces };
+}
+
 const xWing = buildXWing(true);
 xWing.simplified = buildXWing(false);
 xWing.distant = buildDistantXWing();
 xWing.bounds = Math.max(...xWing.points.map(point => Math.hypot(...point)));
-const models = new Map([[X_WING_ID, xWing]]);
+const tieFighter = {
+  ...buildTieFighter(2), simplified: buildTieFighter(1), distant: buildTieFighter(0),
+  nozzles: [-0.46, 0.46].map(side => scaled([side, -0.02, -1.96])), nozzleSize: 0.72,
+};
+tieFighter.bounds = Math.max(...tieFighter.points.map(point => Math.hypot(...point)));
+const models = new Map([[X_WING_ID, xWing], [TIE_FIGHTER_ID, tieFighter]]);
 
-function craftModelFor(modelId = X_WING_ID) {
-  return models.get(modelId) ?? xWing;
+function normalizeCraftModelId(modelId) {
+  return models.has(modelId) ? modelId : X_WING_ID;
 }
 
-return {craftModelFor};
+function craftModelFor(modelId = X_WING_ID) {
+  return models.get(normalizeCraftModelId(modelId));
+}
+
+return {normalizeCraftModelId, craftModelFor};
 })();
 
 const gameRenderer = (() => {
@@ -6429,7 +6565,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -6744,9 +6880,16 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       } else if (enableRaceRecovery && portals) {
         candidates.unshift({ ...candidates[0], raceRecovery: true });
       }
+      const selectedModelId = readModelId?.();
       for (const candidate of candidates) {
         try {
-          entry = await call(action, candidate);
+          try {
+            entry = await call(action, selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate);
+          } catch (error) {
+            // Servers released before ship selection still accept the same capabilities.
+            if (!selectedModelId || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
+            entry = await call(action, candidate);
+          }
           break;
         } catch (error) {
           // Older deployments reject capability fields before starting or joining a room.
@@ -6938,6 +7081,7 @@ const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, crea
 const { createRenderer } = gameRenderer;
 const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
+const { normalizeCraftModelId } = craftModels;
 const { createAccountMenu } = accounts;
 const { createMultiplayer, MISSILE_IMPACT_MS } = multiplayer;
 const canvas = document.querySelector('#game');
@@ -6952,6 +7096,7 @@ const cockpitSparks = document.querySelector('#cockpit-sparks');
 const shell = document.querySelector('.site-shell');
 const topbar = document.querySelector('.topbar');
 const settingsToggle = document.querySelector('#settings-toggle');
+const shipModelSelect = document.querySelector('#ship-model');
 const userToggle = document.querySelector('#user-toggle');
 const settingsMenu = document.querySelector('#settings-menu');
 const userMenu = document.querySelector('#user-menu');
@@ -7030,6 +7175,14 @@ const FINISH_FLYBY_SECONDS = 2.5;
 const ROOM_RESULT_MS = 1500;
 const LASER_TAIL_MS = 42;
 const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
+const SHIP_MODEL_STORAGE_KEY = 'helios-ship-model';
+let selectedShipModel = normalizeCraftModelId(null);
+try {
+  selectedShipModel = normalizeCraftModelId(localStorage.getItem(SHIP_MODEL_STORAGE_KEY));
+} catch {
+  // The next room can still use the in-memory choice if storage is unavailable.
+}
+shipModelSelect.value = selectedShipModel;
 let drawnQuality = graphics.level;
 let drawnResolution = 1;
 shell.dataset.graphics = String(drawnQuality);
@@ -7191,6 +7344,7 @@ function readRoomInput() {
 const room = createMultiplayer({
   readInput: readRoomInput,
   readPose: () => flight,
+  readModelId: () => selectedShipModel,
   readFinishFrom: () => finishView?.from,
   enableMissiles: true,
   enableSmoothTube: true,
@@ -7862,6 +8016,14 @@ function showToast(message) {
 }
 
 settingsToggle.addEventListener('click', () => toggleMenu(settingsMenu, settingsToggle));
+shipModelSelect.addEventListener('change', () => {
+  selectedShipModel = normalizeCraftModelId(shipModelSelect.value);
+  try {
+    localStorage.setItem(SHIP_MODEL_STORAGE_KEY, selectedShipModel);
+  } catch {
+    // Keep the in-memory choice for this page.
+  }
+});
 userToggle.addEventListener('click', () => {
   toggleMenu(userMenu, userToggle);
   if (!userMenu.hidden) void accountMenu.initialize();

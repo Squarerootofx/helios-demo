@@ -1123,20 +1123,24 @@ function entryCapabilities(body, fields) {
   const racePortals = poseRelay && body.racePortals === true;
   const raceRecovery = racePortals && body.raceRecovery === true;
   const smoothTube = body.smoothTube === true;
+  const hasModel = Object.hasOwn(body, 'modelId');
   if (poseRelay) fields.push('poseRelay');
   if (laserCombat) fields.push('laserCombat');
   if (missileCombat) fields.push('missileCombat');
   if (racePortals) fields.push('racePortals');
   if (raceRecovery) fields.push('raceRecovery');
   if (smoothTube) fields.push('smoothTube');
+  if (hasModel) fields.push('modelId');
   const versionedTube = smoothTube && Object.hasOwn(body, 'tubeCourseVersion');
   if (versionedTube) fields.push('tubeCourseVersion');
   checkKeys(body, fields);
+  const modelId = hasModel ? body.modelId : DEFAULT_SHIP_MODEL_ID;
+  if (modelId !== '01' && modelId !== '02') throw new RequestError(400, 'Unsupported ship model.');
   if (versionedTube && (!Number.isInteger(body.tubeCourseVersion) || body.tubeCourseVersion < 1 || body.tubeCourseVersion > TUBE_COURSE_VERSION)) {
     throw new RequestError(400, 'Unsupported tube course version.');
   }
   const tubeCourseVersion = smoothTube ? (body.tubeCourseVersion ?? 1) : 0;
-  return { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, tubeCourseVersion };
+  return { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, tubeCourseVersion, modelId };
 }
 
 function parseOrigin(value, name, protocols = ['http:', 'https:']) {
@@ -2096,13 +2100,13 @@ function createMultiplayerService({
   const timer = setInterval(tick, 1000 / 60);
   timer.unref();
 
-  function newPlayer(room, name, now, { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, tubeCourseVersion }) {
+  function newPlayer(room, name, now, { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, tubeCourseVersion, modelId }) {
     const usedSlots = new Set([...(room.quick?.pilots.values() || room.players.values())].map(player => player.slot));
     let slot = 0;
     while (usedSlots.has(slot)) slot += 1;
     const player = {
       id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay, laserCombat, missileCombat,
-      modelId: DEFAULT_SHIP_MODEL_ID,
+      modelId,
       racePortals: Boolean(room.quick && racePortals), raceRecovery: Boolean(room.quick && raceRecovery), tubeCourseVersion,
       ship: createFlightState(true, room.course), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
