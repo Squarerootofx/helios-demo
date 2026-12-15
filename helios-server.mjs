@@ -903,7 +903,7 @@ import { performance } from 'node:perf_hooks';
 const STEP = 1 / 60;
 const ROOM_CAPACITY = 6;
 const DEFAULT_SHIP_MODEL_ID = '01';
-const SHIP_MODEL_IDS = new Set([DEFAULT_SHIP_MODEL_ID, '02', '03']);
+const SHIP_MODEL_IDS = new Set([DEFAULT_SHIP_MODEL_ID, '02', '03', '04', '05', '06']);
 const MAX_ROOMS = 16;
 const ROOM_LIFETIME = 30 * 60 * 1000;
 const PLAYER_TIMEOUT = 45 * 1000;
