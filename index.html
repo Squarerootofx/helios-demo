@@ -192,6 +192,7 @@ input {
 .menu-toggle:focus-visible,
 .setting-row:focus-visible,
 .ship-setting select:focus-visible,
+.room-code-setting input:focus-visible,
 .profile-input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -530,6 +531,50 @@ input {
 .multiplayer-invite-dismiss:hover {
   border-color: #b1dacb;
   color: #fff;
+}
+
+.multiplayer-invite.default-room-invite {
+  top: auto;
+  bottom: max(calc(22% + 20px), 132px);
+  z-index: 9;
+  width: min(390px, calc(100% - 24px));
+  background: #132934ee;
+  pointer-events: none;
+}
+
+.default-room-invite-copy {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.default-room-invite button {
+  pointer-events: auto;
+}
+
+@media (max-width: 480px) {
+  .site-shell .multiplayer-invite.default-room-invite {
+    bottom: max(calc(23% + 32px), 220px);
+  }
+
+  .default-room-invite button {
+    min-height: 44px;
+  }
+
+  .default-room-invite .multiplayer-invite-dismiss {
+    width: 44px;
+  }
+}
+
+@media (max-height: 380px) and (min-width: 481px) {
+  .site-shell .multiplayer-invite.default-room-invite {
+    bottom: max(28px, calc(env(safe-area-inset-bottom) + 14px));
+    gap: 6px;
+    width: min(320px, 44vw);
+    padding: 7px;
+  }
 }
 
 .multiplayer-countdown {
@@ -1019,6 +1064,29 @@ input {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.4;
+}
+
+.room-code-setting input {
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page);
+  color: var(--text);
+  font: 600 16px ui-monospace, monospace;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.room-code-setting input::placeholder {
+  color: var(--muted);
+}
+
+.dropdown.settings-dropdown {
+  max-height: calc(100dvh - var(--menu-height) - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .graphics-status {
@@ -2896,8 +2964,14 @@ input {
                 <select id="ship-model" aria-describedby="ship-setting-note">
                   <option value="01">01 · X-wing</option>
                   <option value="02">02 · TIE Fighter</option>
+                  <option value="03">03 · A-wing</option>
                 </select>
                 <small id="ship-setting-note">Applies when you join a room.</small>
+              </div>
+              <div class="ship-setting room-code-setting">
+                <label for="default-room-code">Default room code</label>
+                <input id="default-room-code" type="text" minlength="6" maxlength="6" pattern="[A-Za-z0-9]{6}" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234" aria-describedby="default-room-code-help" />
+                <small id="default-room-code-help">Friends can join with this six-character code.</small>
               </div>
               <div class="graphics-status">
                 <div class="graphics-heading"><strong>Graphics</strong><span id="graphics-detail">Auto · Low</span></div>
@@ -2964,6 +3038,11 @@ input {
           <div class="multiplayer-invite-copy"><span>QUICK PLAY</span><p id="multiplayer-invite-text" role="status" aria-live="polite">A pilot is waiting to fly.</p></div>
           <button class="multiplayer-invite-accept" id="multiplayer-invite-accept" type="button">Join game</button>
           <button class="multiplayer-invite-dismiss" id="multiplayer-invite-dismiss" type="button" aria-label="Dismiss quick play invitation" title="Dismiss invitation">&times;</button>
+        </section>
+        <section class="multiplayer-invite default-room-invite" id="default-room-invite" aria-label="Default room invitation" hidden>
+          <p class="default-room-invite-copy" id="default-room-invite-text" role="status" aria-atomic="true"></p>
+          <button class="multiplayer-invite-accept" id="default-room-invite-accept" type="button">Join room</button>
+          <button class="multiplayer-invite-dismiss" id="default-room-invite-dismiss" type="button" aria-label="Dismiss room invitation" title="Dismiss invitation">&times;</button>
         </section>
         <div class="multiplayer-countdown" id="multiplayer-countdown" role="status" aria-live="polite" aria-atomic="true" hidden>
           <strong id="multiplayer-countdown-text">Waiting for another pilot</strong>
@@ -3094,11 +3173,11 @@ input {
       <dialog class="multiplayer-dialog" id="multiplayer-dialog" aria-labelledby="multiplayer-title" aria-describedby="multiplayer-description">
         <div class="multiplayer-dialog-heading">
           <h2 id="multiplayer-title">Multiplayer</h2>
-          <button class="multiplayer-close" id="multiplayer-close" type="button" aria-label="Close multiplayer">&times;</button>
+          <button class="multiplayer-close" id="multiplayer-close" type="button" aria-label="Close multiplayer" autofocus>&times;</button>
         </div>
         <p class="multiplayer-description" id="multiplayer-description">Shared free flight: fly your own ship alongside other pilots in the same room.</p>
         <label class="multiplayer-label" for="multiplayer-name">Pilot name</label>
-        <input class="multiplayer-input" id="multiplayer-name" name="pilotName" form="multiplayer-join-form" type="text" maxlength="24" autocomplete="nickname" required autofocus />
+        <input class="multiplayer-input" id="multiplayer-name" name="pilotName" form="multiplayer-join-form" type="text" maxlength="24" autocomplete="nickname" required />
         <button class="multiplayer-quick" id="multiplayer-quick" type="button">Quick play</button>
         <p class="multiplayer-quick-help">Find a quick game. Flight starts after a second pilot joins and the 3, 2, 1 countdown.</p>
         <div class="multiplayer-divider" aria-hidden="true"><span>or use a private room</span></div>
@@ -4273,6 +4352,7 @@ return {createFlightControls};
 const craftModels = (() => {
 const X_WING_ID = '01';
 const TIE_FIGHTER_ID = '02';
+const A_WING_ID = '03';
 const MODEL_SCALE = 4;
 const HULL = [196, 192, 176];
 const PANEL = [165, 166, 159];
@@ -4529,6 +4609,55 @@ function buildTieFighter(detail) {
   return { points, faces };
 }
 
+function buildAWing(detail) {
+  const { points, faces, face, shell, axial } = createMesh();
+  const scarlet = [181, 52, 45];
+  const glazing = [63, 94, 110];
+  const engineCore = [255, 145, 90];
+  const sides = [5, 7, 12][detail];
+  const hull = [[-3.45, 1.56, -0.52, 0.38], [-2.74, 2.15, -0.65, 0.60],
+    [-1.10, 2.19, -0.59, 0.52], [0.30, 1.58, -0.42, 0.38], [2.72, 0.62, -0.25, 0.10],
+    [3.52, 0.32, -0.14, 0.02]];
+  const selectedHull = detail === 2 ? hull : detail === 1 ? [hull[0], hull[2], hull[3], hull[5]] : [hull[0], hull[2], hull[5]];
+  const section = ([z, width, bottom, top]) => fuselageSection(z, width, bottom, top, detail === 2);
+  shell(selectedHull.map(section), [PANEL, HULL, HULL, HULL, HULL], GRAPHITE, HULL);
+
+  const canopy = [[-1.84, 0.52, 0.54, 0.80], [-1.33, 0.61, 0.53, 1.13],
+    [-0.60, 0.59, 0.47, 1.19], [0.57, 0.45, 0.32, 0.79], [1.12, 0.36, 0.27, 0.43]];
+  shell((detail === 2 ? canopy : [canopy[0], canopy[2], canopy[4]]).map(section),
+    [ALLOY, glazing, glazing, glazing], PANEL, glazing);
+
+  for (const sign of [-1, 1]) {
+    const stripe = (left, right) => face([...left, ...right].map(([x, top, z]) => [sign * x, top, z]), scarlet, [0, 1, 0]);
+    if (detail) {
+      stripe([[0.90, 0.618, -2.73], [1.47, 0.618, -2.73]], [[1.48, 0.542, -1.10], [0.87, 0.542, -1.10]]);
+      stripe([[0.87, 0.542, -1.10], [1.48, 0.542, -1.10]], [[1.13, 0.398, 0.30], [0.56, 0.398, 0.30]]);
+      stripe([[0.56, 0.398, 0.30], [1.13, 0.398, 0.30]], [[0.43, 0.118, 2.72], [0.25, 0.118, 2.72]]);
+    } else {
+      stripe([[0.82, 0.54, -1.10], [1.48, 0.54, -1.10]], [[0.43, 0.14, 2.72], [0.25, 0.14, 2.72]]);
+    }
+    const engine = detail === 2 ? [[-3.72, 0.50], [-3.49, 0.63], [-3.11, 0.70], [-1.47, 0.52], [-1.05, 0.39]]
+      : [[-3.72, 0.50], [-3.11, 0.70], [-1.08, 0.40]];
+    axial(sign * 1.60, 0.10, engine, [GRAPHITE, ALLOY, ALLOY, PANEL], [engineCore, GRAPHITE], sides, 0.72);
+    if (detail === 2) {
+      axial(sign * 1.60, 0.10, [[-3.24, 0.687], [-3.11, 0.726], [-2.98, 0.689]],
+        [ALLOY, HULL], [ALLOY, ALLOY], sides);
+      axial(sign * 2.28, -0.11, [[-2.14, 0.20], [-1.12, 0.235], [-0.45, 0.12], [1.00, 0.07]],
+        [GRAPHITE, HULL, GRAPHITE], [GRAPHITE, GRAPHITE], 6);
+    }
+    for (const vertical of [-1, 1]) {
+      const outline = [[1.86, 0.44, -3.40], [2.45, 1.48, -3.23], [2.40, 1.35, -2.73], [1.91, 0.44, -1.85]];
+      const fin = thickness => outline.map(([x, y, z]) => [sign * (x + thickness), vertical * y, z]);
+      if (detail === 2) shell([fin(-0.065), fin(0.065)], [HULL], scarlet, scarlet);
+      else {
+        face(fin(0), scarlet, [1, 0, 0]);
+        face(fin(0), scarlet, [-1, 0, 0]);
+      }
+    }
+  }
+  return { points, faces };
+}
+
 const xWing = buildXWing(true);
 xWing.simplified = buildXWing(false);
 xWing.distant = buildDistantXWing();
@@ -4538,7 +4667,12 @@ const tieFighter = {
   nozzles: [-0.46, 0.46].map(side => scaled([side, -0.02, -1.96])), nozzleSize: 0.72,
 };
 tieFighter.bounds = Math.max(...tieFighter.points.map(point => Math.hypot(...point)));
-const models = new Map([[X_WING_ID, xWing], [TIE_FIGHTER_ID, tieFighter]]);
+const aWing = {
+  ...buildAWing(2), simplified: buildAWing(1), distant: buildAWing(0),
+  nozzles: [-1.60, 1.60].map(side => scaled([side, 0.10, -3.73])), nozzleSize: 1.3,
+};
+aWing.bounds = Math.max(...aWing.points.map(point => Math.hypot(...point)));
+const models = new Map([[X_WING_ID, xWing], [TIE_FIGHTER_ID, tieFighter], [A_WING_ID, aWing]]);
 
 function normalizeCraftModelId(modelId) {
   return models.has(modelId) ? modelId : X_WING_ID;
@@ -6885,8 +7019,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     }
   }
 
-  async function enter(action, body) {
-    if (session || opening) throw new Error('Leave your current room first.');
+  async function enter(action, body, { switchRoom = false, signal } = {}) {
+    if (opening || (session && !switchRoom)) throw new Error('Leave your current room first.');
+    const previous = session;
+    if (previous && previous.code === body.code) throw Object.assign(new Error('You are already in this room.'), { status: 409 });
     opening = true;
     try {
       const began = performance.now();
@@ -6917,11 +7053,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       for (const candidate of candidates) {
         try {
           try {
-            entry = await call(action, selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate);
+            entry = await call(action, selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate, { signal });
           } catch (error) {
             // Servers released before ship selection still accept the same capabilities.
             if (!selectedModelId || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
-            entry = await call(action, candidate);
+            entry = await call(action, candidate, { signal });
           }
           break;
         } catch (error) {
@@ -6941,9 +7077,14 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       }
       const poseRelay = Boolean(readPose && snapshot.poseRelay === true);
       const ownPilot = snapshot.players.find(player => player.id === playerId);
+      if (signal?.aborted || session !== previous) {
+        void call('leave', { token }).catch(() => {});
+        throw signal?.reason ?? new DOMException('Cancelled room entry.', 'AbortError');
+      }
+      if (previous) leave();
       const now = performance.now();
       session = {
-        token, playerId, modelId: ownPilot?.modelId, tubeCourse, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
+        token, playerId, code: snapshot.code, modelId: ownPilot?.modelId, tubeCourse, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
         pending: 0, sequence: 0, controller: new AbortController(),
         transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
         lastRevision: snapshot.revision || 0,
@@ -7093,14 +7234,16 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     get apiOrigin() { return origin; },
     get playerId() { return session?.playerId || null; },
     get modelId() { return session?.modelId; },
+    get code() { return session?.code; },
     status,
     quickStatus: ({ signal } = {}) => call('quick', undefined, { signal }),
+    roomStatus: (code, { signal } = {}) => call(`room-status?code=${encodeURIComponent(code)}`, undefined, { signal }),
     quickStart: (name, expectedCode = null) => enter('quick-start', {
       name, ...(expectedCode === null ? {} : { code: expectedCode }),
     }),
     quickJoin: (code, name) => enter('quick-join', { name, code }),
     create: name => enter('create', { name }),
-    join: (code, name) => enter('join', { code, name }),
+    join: (code, name, options) => enter('join', { code, name }, options),
     leave, sample, fire, respawn, takeLaserHits,
   };
 }
@@ -7175,6 +7318,7 @@ const resultStandingsBody = document.querySelector('#result-standings-body');
 const resultStandingsScroll = document.querySelector('.result-standings-scroll');
 const resultRaceSummary = document.querySelector('#result-race-summary');
 const roomDialog = document.querySelector('#multiplayer-dialog');
+const roomCloseButton = document.querySelector('#multiplayer-close');
 const roomName = document.querySelector('#multiplayer-name');
 const roomCode = document.querySelector('#multiplayer-code');
 const roomStatus = document.querySelector('#multiplayer-status');
@@ -7194,6 +7338,11 @@ const roomInvite = document.querySelector('#multiplayer-invite');
 const roomInviteText = document.querySelector('#multiplayer-invite-text');
 const roomInviteAccept = document.querySelector('#multiplayer-invite-accept');
 const roomInviteDismiss = document.querySelector('#multiplayer-invite-dismiss');
+const defaultRoomInput = document.querySelector('#default-room-code');
+const defaultRoomInvite = document.querySelector('#default-room-invite');
+const defaultRoomInviteText = document.querySelector('#default-room-invite-text');
+const defaultRoomInviteAccept = document.querySelector('#default-room-invite-accept');
+const defaultRoomInviteDismiss = document.querySelector('#default-room-invite-dismiss');
 const roomCountdown = document.querySelector('#multiplayer-countdown');
 const roomCountdownText = document.querySelector('#multiplayer-countdown-text');
 const roomRoster = document.querySelector('#multiplayer-roster');
@@ -7210,13 +7359,19 @@ const ROOM_RESULT_MS = 1500;
 const LASER_TAIL_MS = 42;
 const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const SHIP_MODEL_STORAGE_KEY = 'helios-ship-model';
+const DEFAULT_ROOM_STORAGE_KEY = 'helios-default-room';
+const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/;
 let selectedShipModel = normalizeCraftModelId(null);
+let defaultRoomCode = '';
 try {
   selectedShipModel = normalizeCraftModelId(localStorage.getItem(SHIP_MODEL_STORAGE_KEY));
+  const rememberedCode = localStorage.getItem(DEFAULT_ROOM_STORAGE_KEY)?.trim().toUpperCase();
+  if (ROOM_CODE_PATTERN.test(rememberedCode)) defaultRoomCode = rememberedCode;
 } catch {
   // The next room can still use the in-memory choice if storage is unavailable.
 }
 shipModelSelect.value = selectedShipModel;
+defaultRoomInput.value = defaultRoomCode;
 let drawnQuality = graphics.level;
 let drawnResolution = 1;
 shell.dataset.graphics = String(drawnQuality);
@@ -7243,6 +7398,7 @@ let roomRequestVersion = 0;
 let roomPendingEntry = false;
 let roomEntryKind = '';
 let roomCheckController = null;
+let roomEntryController = null;
 let roomMatch = null;
 let roomExitTimer;
 let resultsSignature = '';
@@ -7256,6 +7412,11 @@ let dismissedInvitationCode = '';
 let invitationController;
 let invitationTimer;
 let invitationFailures = 0;
+let defaultRoomInvitation = null;
+let dismissedDefaultActivation;
+let defaultRoomController;
+let defaultRoomTimer;
+let defaultRoomSwitch = false;
 let autoJoinWaiting = false;
 let toastTimer;
 let trainingTimer;
@@ -7354,6 +7515,7 @@ function showFlightResults(result, elapsedMs, pilotResult = null) {
   menuToggle.disabled = true;
   trainingFinish.hidden = false;
   roomInvite.hidden = true;
+  defaultRoomInvite.hidden = true;
   trainingRestart.focus({ preventScroll: true });
 }
 
@@ -7431,6 +7593,7 @@ const room = createMultiplayer({
     const count = `${snapshot.players.length} / 6`;
     if (roomCount.textContent !== count) roomCount.textContent = count;
     showRoomMatch(snapshot.match || null);
+    if (defaultRoomInvitation) showDefaultRoomInvitation();
     if (changed) redraw();
     else if (needsFrame) scheduleFrame();
   },
@@ -8252,6 +8415,8 @@ function exitRoom(message, { keepResults = false } = {}) {
   }
   if (message) showToast(message);
   scheduleInvitationCheck(0);
+  showDefaultRoomInvitation();
+  scheduleDefaultRoomCheck(0);
 }
 
 function roomRequestIsCurrent(version) {
@@ -8319,6 +8484,71 @@ function showQuickInvitation() {
     : `Multiplayer flight with ${invitation.hostName} · ${invitation.playerCount} pilots. Join?`);
 }
 
+function showDefaultRoomInvitation() {
+  const invitation = defaultRoomInvitation;
+  const show = invitation?.code === defaultRoomCode && invitation.activationId !== dismissedDefaultActivation
+    && room.code !== defaultRoomCode && !roomDialog.open && !document.hidden && trainingFinish.hidden;
+  defaultRoomInvite.hidden = !show;
+  if (!show) return;
+  updateText(defaultRoomInviteText, `${invitation.hostName} is in ${invitation.code} · ${invitation.playerCount} ${invitation.playerCount === 1 ? 'pilot' : 'pilots'}`);
+  updateText(defaultRoomInviteAccept, room.active ? 'Switch room' : 'Join room');
+}
+
+function scheduleDefaultRoomCheck(delay = 2200) {
+  window.clearTimeout(defaultRoomTimer);
+  if (!defaultRoomCode || room.code === defaultRoomCode || document.hidden || isStaticRoomPage()) return;
+  defaultRoomTimer = window.setTimeout(checkDefaultRoomInvitation, delay);
+}
+
+async function checkDefaultRoomInvitation() {
+  if (defaultRoomController || !defaultRoomCode || room.code === defaultRoomCode || document.hidden || isStaticRoomPage()) return;
+  const code = defaultRoomCode;
+  const controller = new AbortController();
+  defaultRoomController = controller;
+  let delay = 2200;
+  try {
+    const { invitation } = await room.roomStatus(code, { signal: controller.signal });
+    if (!controller.signal.aborted && code === defaultRoomCode) {
+      roomServerReadyUntil = performance.now() + 15000;
+      defaultRoomInvitation = invitation;
+      showDefaultRoomInvitation();
+    }
+  } catch {
+    delay = 6500;
+    if (!controller.signal.aborted) {
+      defaultRoomInvitation = null;
+      showDefaultRoomInvitation();
+    }
+  } finally {
+    if (defaultRoomController === controller) {
+      defaultRoomController = undefined;
+      scheduleDefaultRoomCheck(delay);
+    }
+  }
+}
+
+function saveDefaultRoom() {
+  const code = defaultRoomInput.value.trim().toUpperCase();
+  defaultRoomInput.value = code;
+  if (code && !ROOM_CODE_PATTERN.test(code)) {
+    defaultRoomInput.reportValidity();
+    return;
+  }
+  if (code === defaultRoomCode) return;
+  defaultRoomCode = code;
+  defaultRoomInvitation = null;
+  dismissedDefaultActivation = undefined;
+  defaultRoomController?.abort();
+  defaultRoomController = undefined;
+  try {
+    localStorage.setItem(DEFAULT_ROOM_STORAGE_KEY, code);
+  } catch {
+    // Keep the in-memory choice for this page.
+  }
+  showDefaultRoomInvitation();
+  scheduleDefaultRoomCheck(0);
+}
+
 function setQuickInvitation(invitation) {
   quickInvitation = invitation;
   showQuickInvitation();
@@ -8371,7 +8601,7 @@ function setRoomControls() {
   roomCode.disabled = false;
   roomQuick.disabled = disabled;
   roomCreate.disabled = disabled;
-  roomJoinButton.disabled = disabled;
+  roomJoinButton.disabled = busy || (room.active && !defaultRoomSwitch);
   roomRetry.disabled = disabled;
   roomRetry.hidden = room.active || isStaticRoomPage();
   roomDialog.dataset.busy = String(busy);
@@ -8396,8 +8626,9 @@ async function checkRoomConnection() {
     return;
   }
   if (room.active) {
-    roomAvailable = false;
-    setRoomMessage('You are already in a room. Use Leave room in the Multiplayer menu before joining another.', 'joined');
+    roomAvailable = defaultRoomSwitch;
+    setRoomMessage(defaultRoomSwitch ? 'Enter a room code to switch rooms.'
+      : 'You are already in a room. Use Leave room in the Multiplayer menu before joining another.', 'joined');
     setRoomControls();
     return;
   }
@@ -8433,12 +8664,15 @@ async function openRoomDialog(autoJoin = false) {
   closeMenus();
   controls.reset();
   roomName.value ||= playerNameInput.value.trim() || 'Player 1';
+  roomCode.value ||= defaultRoomCode;
   roomCheckController?.abort();
   ++roomRequestVersion;
   roomBusy = false;
   autoJoinWaiting = autoJoin;
   roomDialog.showModal();
+  roomCloseButton.focus({ preventScroll: true });
   showQuickInvitation();
+  showDefaultRoomInvitation();
   await checkRoomConnection();
   if (!autoJoin || !roomDialog.open || !roomAvailable || roomBusy || room.active) return;
   const version = roomRequestVersion;
@@ -8457,8 +8691,8 @@ async function openRoomDialog(autoJoin = false) {
   }
 }
 
-async function enterRoom(code, quickAction = null, inviteCode = null) {
-  if (!roomDialog.open || roomBusy || roomPendingEntry || room.active) return;
+async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom = false) {
+  if (!roomDialog.open || roomBusy || roomPendingEntry || (room.active && !switchRoom)) return;
   if (isStaticRoomPage()) {
     showStaticRoomHelp();
     return;
@@ -8468,6 +8702,8 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
   const name = roomName.value.trim() || 'Player 1';
   const joinCode = code?.trim().toUpperCase();
   const version = ++roomRequestVersion;
+  const switchController = switchRoom ? new AbortController() : null;
+  if (switchController) roomEntryController = switchController;
   let ownsEntry = false;
   roomBusy = true;
   const entryMessage = quickAction ? 'Connecting to quick play…' : joinCode ? 'Joining room…' : 'Creating room…';
@@ -8491,7 +8727,10 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
     setRoomControls();
     if (quickAction === 'join') await room.quickJoin(inviteCode, name);
     else if (quickAction === 'start') await room.quickStart(name, inviteCode);
-    else if (joinCode) await room.join(joinCode, name);
+    else if (joinCode) {
+      if (switchRoom) await room.join(joinCode, name, { switchRoom: true, signal: switchController.signal });
+      else await room.join(joinCode, name);
+    }
     else await room.create(name);
     if (!roomRequestIsCurrent(version)) {
       room.leave();
@@ -8499,6 +8738,17 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
     }
     const tube = room.tubeCourse;
     roomCourse = tube ? createMultiplayerCourse(tube.seed, tube.version) : null;
+    if (switchRoom) {
+      roomSpawn = null;
+      recoveryInFlight = null;
+      finishView = null;
+      lastLockId = null;
+      combatWasOnScreen = false;
+      shell.classList.toggle('is-finish-view', false);
+      shell.classList.toggle('is-targeted', false);
+      window.clearTimeout(cockpitSparkTimer);
+      cockpitSparks.replaceChildren();
+    }
     manualMenu = null;
     clearTraining();
     pilot = null;
@@ -8512,6 +8762,8 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
     invitationController?.abort();
     window.clearTimeout(invitationTimer);
     roomDialog.close();
+    showDefaultRoomInvitation();
+    scheduleDefaultRoomCheck();
     canvas.focus({ preventScroll: true });
     redraw();
   } catch (error) {
@@ -8523,6 +8775,7 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
       serverRejected ? 'error' : 'offline');
     if (quickAction && error.status >= 400 && error.status < 500) scheduleInvitationCheck(0);
   } finally {
+    if (roomEntryController === switchController) roomEntryController = null;
     if (ownsEntry) {
       roomPendingEntry = false;
       roomEntryKind = '';
@@ -8558,24 +8811,47 @@ roomInviteDismiss.addEventListener('click', () => {
   if (quickInvitation) dismissedInvitationCode = quickInvitation.code;
   showQuickInvitation();
 });
+defaultRoomInput.addEventListener('change', saveDefaultRoom);
+defaultRoomInviteDismiss.addEventListener('click', () => {
+  dismissedDefaultActivation = defaultRoomInvitation?.activationId;
+  showDefaultRoomInvitation();
+});
+defaultRoomInviteAccept.addEventListener('click', () => {
+  if (!defaultRoomInvitation || defaultRoomInvite.hidden || roomDialog.open || roomPendingEntry) return;
+  const switchRoom = room.active;
+  const code = defaultRoomInvitation.code;
+  defaultRoomSwitch = switchRoom;
+  closeMenus();
+  roomName.value ||= playerNameInput.value.trim() || 'Player 1';
+  roomCode.value = code;
+  roomAvailable = true;
+  roomDialog.showModal();
+  roomCloseButton.focus({ preventScroll: true });
+  showDefaultRoomInvitation();
+  showQuickInvitation();
+  void enterRoom(code, null, null, switchRoom);
+});
 roomCreate.addEventListener('click', () => void enterRoom());
 roomJoin.addEventListener('submit', event => {
   event.preventDefault();
   if (!roomJoin.reportValidity()) return;
-  void enterRoom(roomCode.value.trim());
+  void enterRoom(roomCode.value.trim(), null, null, defaultRoomSwitch);
 });
 roomRetry.addEventListener('click', () => void checkRoomConnection());
-document.querySelector('#multiplayer-close').addEventListener('click', () => roomDialog.close());
+roomCloseButton.addEventListener('click', () => roomDialog.close());
 roomDialog.addEventListener('close', () => {
   if (roomDialog.open) return;
   roomCheckController?.abort();
+  roomEntryController?.abort();
   autoJoinWaiting = false;
+  defaultRoomSwitch = false;
   ++roomRequestVersion;
   roomBusy = false;
   setRoomControls();
   controls.reset();
   if (trainingFinish.hidden) canvas.focus({ preventScroll: true });
   showQuickInvitation();
+  showDefaultRoomInvitation();
   redraw();
 });
 document.querySelector('#multiplayer-leave').addEventListener('click', () => {
@@ -8615,7 +8891,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     window.clearTimeout(invitationTimer);
     invitationController?.abort();
+    window.clearTimeout(defaultRoomTimer);
+    defaultRoomController?.abort();
     showQuickInvitation();
+    showDefaultRoomInvitation();
     if (trainingDeadline !== null) {
       trainingRemaining = Math.max(0, trainingDeadline - performance.now());
       trainingDeadline = null;
@@ -8626,6 +8905,8 @@ document.addEventListener('visibilitychange', () => {
   } else {
     showQuickInvitation();
     scheduleInvitationCheck(0);
+    showDefaultRoomInvitation();
+    scheduleDefaultRoomCheck(0);
     if (trainingRemaining !== null && !trainingFinished) {
       trainingDeadline = performance.now() + trainingRemaining;
       updateTrainingClock();
@@ -8634,9 +8915,12 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => {
+  roomEntryController?.abort();
   if (room.active) exitRoom();
   window.clearTimeout(invitationTimer);
   invitationController?.abort();
+  window.clearTimeout(defaultRoomTimer);
+  defaultRoomController?.abort();
 });
 
 function resizeGame() {
@@ -8649,6 +8933,7 @@ updateReadouts();
 scheduleFrame();
 
 scheduleInvitationCheck(350);
+scheduleDefaultRoomCheck(450);
 
 })();
 </script>

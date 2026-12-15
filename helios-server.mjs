@@ -903,6 +903,7 @@ import { performance } from 'node:perf_hooks';
 const STEP = 1 / 60;
 const ROOM_CAPACITY = 6;
 const DEFAULT_SHIP_MODEL_ID = '01';
+const SHIP_MODEL_IDS = new Set([DEFAULT_SHIP_MODEL_ID, '02', '03']);
 const MAX_ROOMS = 16;
 const ROOM_LIFETIME = 30 * 60 * 1000;
 const PLAYER_TIMEOUT = 45 * 1000;
@@ -1059,6 +1060,12 @@ function playerName(value) {
   return value.trim();
 }
 
+function roomCode(value) {
+  const code = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (!/^[A-Z0-9]{6}$/.test(code)) throw new RequestError(400, 'Enter a six-character room code.');
+  return code;
+}
+
 function playerInput(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid flight input.');
   checkKeys(value, INPUT_AXES);
@@ -1135,7 +1142,7 @@ function entryCapabilities(body, fields) {
   if (versionedTube) fields.push('tubeCourseVersion');
   checkKeys(body, fields);
   const modelId = hasModel ? body.modelId : DEFAULT_SHIP_MODEL_ID;
-  if (modelId !== '01' && modelId !== '02') throw new RequestError(400, 'Unsupported ship model.');
+  if (!SHIP_MODEL_IDS.has(modelId)) throw new RequestError(400, 'Unsupported ship model.');
   if (versionedTube && (!Number.isInteger(body.tubeCourseVersion) || body.tubeCourseVersion < 1 || body.tubeCourseVersion > TUBE_COURSE_VERSION)) {
     throw new RequestError(400, 'Unsupported tube course version.');
   }
@@ -1935,12 +1942,20 @@ function createMultiplayerService({
     };
   }
 
-  function newRoom(now, { quick = false, tubeCourseVersion = 0 } = {}) {
+  function regularInvitation(code) {
+    const room = rooms.get(code);
+    if (!room || room.quick || room.players.size === 0 || room.players.size >= ROOM_CAPACITY) return null;
+    return { code: room.code, hostName: room.players.values().next().value.name, playerCount: room.players.size,
+      phase: 'open', activationId: room.activationId };
+  }
+
+  function newRoom(now, { code, quick = false, tubeCourseVersion = 0 } = {}) {
     if (rooms.size >= MAX_ROOMS) throw new RequestError(503, 'All rooms are occupied. Try again shortly.');
-    let code;
-    do {
-      code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
-    } while (rooms.has(code));
+    if (!code) {
+      do {
+        code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+      } while (rooms.has(code));
+    }
     const course = tubeCourseVersion ? createMultiplayerCourse(randomInt(0x100000000), tubeCourseVersion) : null;
     const room = { code, course, createdAt: now, players: new Map(), combatLocks: new Map(), shots: [], nextSalvo: 0 };
     if (quick) {
@@ -1948,7 +1963,7 @@ function createMultiplayerService({
       room.quick.portalRace = { enabled: false, winner: null, gates: [], lastGateZ: 0, lastGateAt: -Infinity,
         offsetAngle: randomInt(6284) / 1000 };
       advertisedQuickCode = code;
-    }
+    } else room.activationId = randomUUID();
     rooms.set(code, room);
     return room;
   }
@@ -1959,12 +1974,12 @@ function createMultiplayerService({
     }
   }
 
-  function joinableRoom(code, tubeCourseVersion, quickOnly = false) {
-    if (typeof code !== 'string' || !/^[A-Z2-9]{6}$/.test(code.trim().toUpperCase())) throw new RequestError(400, 'Enter a six-character room code.');
-    const room = rooms.get(code.trim().toUpperCase());
+  function joinableRoom(code, tubeCourseVersion, now, quickOnly = false) {
+    const room = rooms.get(code);
+    if (!room && !quickOnly) return newRoom(now, { code, tubeCourseVersion });
     if (!room || (quickOnly && !room.quick)) throw new RequestError(404, 'Room not found or expired.');
     checkRoomCourse(room, tubeCourseVersion);
-    advanceQuick(room, performance.now());
+    advanceQuick(room, now);
     if (room.quick?.phase === 'finished') throw new RequestError(409, 'This quick game has finished. Start a new quick game.');
     if (room.quick?.recoveryEndsAt != null) throw new RequestError(409, 'This quick game is waiting for pilot recovery.');
     const count = room.quick ? room.quick.pilots.size : room.players.size;
@@ -2191,15 +2206,27 @@ function createMultiplayerService({
         available: true, flightBounds: true, quickMultiplayer: true, flightTube: true,
         poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true,
-        smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION,
+        smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true,
       });
       return true;
     }
-    if (action === 'quick') {
+    if (action === 'quick' || action === 'room-status') {
       request.resume();
       if (request.method !== 'GET') {
         response.setHeader('Allow', 'GET');
-        sendJson(response, 405, { error: 'Use GET to check quick game invitations.' });
+        sendJson(response, 405, { error: action === 'quick' ? 'Use GET to check quick game invitations.' : 'Use GET to check room status.' });
+      } else if (action === 'room-status') {
+        try {
+          checkOrigin(request, publicOrigin, webOrigin);
+          const params = new URL(request.url, 'http://localhost').searchParams;
+          const codes = params.getAll('code');
+          const code = roomCode(codes.length === 1 ? codes[0] : null);
+          expire(performance.now());
+          sendJson(response, 200, { invitation: regularInvitation(code) });
+        } catch (error) {
+          sendJson(response, error instanceof RequestError ? error.status : 400,
+            { error: error instanceof RequestError ? error.message : 'Invalid room status request.' });
+        }
       } else {
         const now = performance.now();
         expire(now);
@@ -2236,17 +2263,15 @@ function createMultiplayerService({
       } else if (action === 'join') {
         const capabilities = entryCapabilities(body, ['code', 'name']);
         const name = playerName(body.name);
-        const room = joinableRoom(body.code, capabilities.tubeCourseVersion);
+        const room = joinableRoom(roomCode(body.code), capabilities.tubeCourseVersion, now);
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'quick-start') {
         const expectsRoom = Object.hasOwn(body, 'code');
         const capabilities = entryCapabilities(body, expectsRoom ? ['name', 'code'] : ['name']);
         const name = playerName(body.name);
-        if (expectsRoom && (typeof body.code !== 'string' || !/^[A-Z2-9]{6}$/.test(body.code.trim().toUpperCase()))) {
-          throw new RequestError(400, 'Enter a six-character room code.');
-        }
+        const expectedCode = expectsRoom ? roomCode(body.code) : null;
         let room = advertisedQuickRoom(now);
-        if (expectsRoom && (!room || room.code !== body.code.trim().toUpperCase() || room.players.size !== 1)) {
+        if (expectsRoom && (!room || room.code !== expectedCode || room.players.size !== 1)) {
           throw new RequestError(409, 'This quick game invitation has changed. Check for a new invitation.');
         }
         if (room && (room.quick.phase !== 'waiting' || room.players.size >= 2)) {
@@ -2258,7 +2283,7 @@ function createMultiplayerService({
       } else if (action === 'quick-join') {
         const capabilities = entryCapabilities(body, ['name', 'code']);
         const name = playerName(body.name);
-        const room = joinableRoom(body.code, capabilities.tubeCourseVersion, true);
+        const room = joinableRoom(roomCode(body.code), capabilities.tubeCourseVersion, now, true);
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'fire') {
         const carriesWeapon = Object.hasOwn(body, 'weapon');
