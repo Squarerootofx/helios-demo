@@ -3050,6 +3050,8 @@ const MULTIPLAYER_TUBE_START_Z = -MULTIPLAYER_GATE_SPACING;
 const MULTIPLAYER_TUBE_END_Z = (MULTIPLAYER_FINISH_INDEX + 3) * MULTIPLAYER_GATE_SPACING;
 const MULTIPLAYER_EXTENT_Z = (MULTIPLAYER_FINISH_INDEX + 4) * MULTIPLAYER_GATE_SPACING + 1000;
 const MULTIPLAYER_MIN_ALTITUDE = -1800;
+const MULTIPLAYER_DODGE_SPEED = 470;
+const MULTIPLAYER_REBOUND_FRACTION = 0.15;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
 const MULTIPLAYER_RING_COUNT = 20;
@@ -3064,6 +3066,7 @@ const BRAKING = 600;
 const LATERAL_SPEED = 330;
 const STRAFE_RESPONSE = 5;
 const MULTIPLAYER_STRAFE_RESPONSE = 19;
+const MULTIPLAYER_DODGE_RESPONSE = 30;
 const SHIP_RADIUS = 12;
 const GROUND_CLEARANCE = 18;
 const RING_DAMAGE = 5;
@@ -3163,8 +3166,10 @@ const multiplayerRingCache = new Map();
 const tubeSections = new Map();
 const FIRST_TUBE_SECTION = -1;
 const LAST_TUBE_SECTION = MULTIPLAYER_FINISH_INDEX + 2;
-const TUBE_COURSE_VERSION = 2;
+const TUBE_COURSE_VERSION = 3;
 const TUBE_PROJECTION_REACH = 900;
+const TUBE_LATERAL_VARIATION = [1450, 1680, 2100];
+const REPAIR_RUNE_RADIUS = 65;
 
 function cubicSpline(before, start, end, after) {
   // A uniform cubic B-spline matches both slope and curvature at every join.
@@ -3178,7 +3183,7 @@ function cubicSpline(before, start, end, after) {
 
 function createMultiplayerCourse(seed, version = 1) {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid tube course seed.');
-  if (version !== 1 && version !== TUBE_COURSE_VERSION) throw new RangeError('Unsupported tube course version.');
+  if (!Number.isInteger(version) || version < 1 || version > TUBE_COURSE_VERSION) throw new RangeError('Unsupported tube course version.');
   let random = seed;
   function nextOffset(variation) {
     // Integer arithmetic gives the same controls on the server and every browser.
@@ -3186,7 +3191,7 @@ function createMultiplayerCourse(seed, version = 1) {
     return Math.floor(random / 0x100000000 * (2 * variation + 1)) - variation;
   }
   const count = LAST_TUBE_SECTION - FIRST_TUBE_SECTION + 1;
-  const lateralVariation = version === 1 ? 1450 : 1680;
+  const lateralVariation = TUBE_LATERAL_VARIATION[version - 1];
   const controls = Array.from({ length: count + 3 }, () => ({
     x: nextOffset(lateralVariation),
     y: -260 + nextOffset(390),
@@ -3428,14 +3433,30 @@ function multiplayerTubeClearance(x, y, z, course = null) {
   return tubeClearance(x, y, z, null, course);
 }
 
+function multiplayerRuneWindow(fromZ, toZ, course = null) {
+  const denseCourse = course?.version >= 3;
+  const spacing = MULTIPLAYER_GATE_SPACING * (denseCourse ? 1 : 2);
+  return {
+    from: Math.max(0, Math.floor(fromZ / spacing)),
+    to: Math.min(denseCourse ? MULTIPLAYER_FINISH_INDEX - 1 : Math.floor(MULTIPLAYER_FINISH_INDEX / 2), Math.floor(toZ / spacing)),
+  };
+}
+
 function runeAt(index, multiplayer = false, course = null) {
   const station = (index * 2 + 0.5) * (multiplayer ? MULTIPLAYER_GATE_SPACING : GATE_SPACING);
   const offset = Math.abs(index % 2) === 0 ? 120 : -120;
+  if (multiplayer && course?.version >= 3) {
+    const z = (index + 0.38 + 0.24 * cellValue(index, course.seed)) * MULTIPLAYER_GATE_SPACING;
+    const center = sampleCourse(z, course);
+    const side = (cellValue(index + 271, course.seed) - 0.5) * 320;
+    const height = (cellValue(index - 513, course.seed) - 0.5) * 260;
+    return { x: center.x + side, y: center.y + height, z, rightZ: 0, radius: REPAIR_RUNE_RADIUS };
+  }
   if (multiplayer && course) {
     const center = sampleCourse(station, course);
-    return { x: center.x + offset, y: center.y - 260, z: station, rightZ: 0, radius: 65 };
+    return { x: center.x + offset, y: center.y - 260, z: station, rightZ: 0, radius: REPAIR_RUNE_RADIUS };
   }
-  const rune = { ...trackObject(station, offset, 395 + Math.sin(index * 1.4) * 85), radius: 65 };
+  const rune = { ...trackObject(station, offset, 395 + Math.sin(index * 1.4) * 85), radius: REPAIR_RUNE_RADIUS };
   if (multiplayer) {
     const start = ringAt(index * 2, true);
     const end = ringAt(index * 2 + 1, true);
@@ -3580,9 +3601,12 @@ function clipMotionAtTube(state, previous, course) {
 }
 
 function pushBackFromTube(state, inward, turn, course) {
-  const x = clamp(state.x + inward.x * TUBE_PUSHBACK, -FLIGHT_EXTENT_X, FLIGHT_EXTENT_X);
-  const z = clamp(state.z + inward.z * TUBE_PUSHBACK, -MULTIPLAYER_EXTENT_Z, MULTIPLAYER_EXTENT_Z);
-  const altitude = state.altitude + inward.y * TUBE_PUSHBACK;
+  const center = course?.version >= 3 && Math.abs(inward.z) < 1 ? sampleCourse(state.z, course) : null;
+  const dx = center ? (center.x - state.x) * MULTIPLAYER_REBOUND_FRACTION : inward.x * TUBE_PUSHBACK;
+  const dy = center ? (center.y - state.altitude) * MULTIPLAYER_REBOUND_FRACTION : inward.y * TUBE_PUSHBACK;
+  const x = clamp(state.x + dx, -FLIGHT_EXTENT_X, FLIGHT_EXTENT_X);
+  const z = center ? state.z : clamp(state.z + inward.z * TUBE_PUSHBACK, -MULTIPLAYER_EXTENT_Z, MULTIPLAYER_EXTENT_Z);
+  const altitude = state.altitude + dy;
   // At a wall/cap corner, never make penetration worse while separating.
   if (tubeClearance(x, altitude, z, null, course) >= tubeClearance(state.x, state.altitude, state.z, null, course)) {
     state.x = x;
@@ -3749,9 +3773,16 @@ function updateRunes(state, previous, multiplayer, course) {
   if (state.hull >= MAX_HULL) return;
   const gateSpacing = multiplayer ? MULTIPLAYER_GATE_SPACING : GATE_SPACING;
   const spacing = gateSpacing * 2;
-  const from = Math.max(multiplayer ? 0 : -Infinity, Math.floor((Math.min(previous.z, state.z) - gateSpacing * 0.5) / spacing));
-  const to = Math.min(multiplayer ? Math.floor(MULTIPLAYER_FINISH_INDEX / 2) : Infinity,
-    Math.ceil((Math.max(previous.z, state.z) - gateSpacing * 0.5) / spacing));
+  const minZ = Math.min(previous.z, state.z);
+  const maxZ = Math.max(previous.z, state.z);
+  const reach = REPAIR_RUNE_RADIUS + SHIP_RADIUS;
+  const { from, to } = multiplayer && course?.version >= 3
+    ? multiplayerRuneWindow(minZ - reach, maxZ + reach, course)
+    : {
+      from: Math.max(multiplayer ? 0 : -Infinity, Math.floor((minZ - gateSpacing * 0.5) / spacing)),
+      to: Math.min(multiplayer ? Math.floor(MULTIPLAYER_FINISH_INDEX / 2) : Infinity,
+        Math.ceil((maxZ - gateSpacing * 0.5) / spacing)),
+    };
   const dx = state.x - previous.x;
   const dy = state.altitude - previous.y;
   const dz = state.z - previous.z;
@@ -3839,9 +3870,10 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const steering = 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
   state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt * steering, -MAX_PITCH, MAX_PITCH);
-  // In the tube a dodge starts and reverses faster, with the same top drift speed.
-  const strafeResponse = multiplayer ? MULTIPLAYER_STRAFE_RESPONSE : STRAFE_RESPONSE;
-  state.lateralSpeed += (input.strafe * LATERAL_SPEED - state.lateralSpeed) * (1 - Math.exp(-strafeResponse * dt));
+  const quickDodge = multiplayer && course?.version >= 3;
+  const strafeResponse = quickDodge ? MULTIPLAYER_DODGE_RESPONSE : multiplayer ? MULTIPLAYER_STRAFE_RESPONSE : STRAFE_RESPONSE;
+  const lateralTarget = input.strafe * (quickDodge ? MULTIPLAYER_DODGE_SPEED : LATERAL_SPEED);
+  state.lateralSpeed += (lateralTarget - state.lateralSpeed) * (1 - Math.exp(-strafeResponse * dt));
   if (multiplayer && state.tubeContact) {
     // The steering and drift controls can point outwards again on the very
     // next tick. Keep the escape angle until the craft clears the contact.
@@ -3902,7 +3934,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MULTIPLAYER_DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -4299,8 +4331,47 @@ function buildXWing(detail) {
   return { points, faces, nozzles };
 }
 
+function buildDistantXWing() {
+  const points = [];
+  const faces = [];
+  function face(corners, tint, emission = 0) {
+    const start = points.length;
+    points.push(...corners.map(scaled));
+    faces.push({ points: corners.map((_, index) => start + index), tint, emission });
+  }
+  function panel(corners, tint) {
+    face(corners, tint);
+    face([...corners].reverse(), tint);
+  }
+
+  const nose = [0, -0.1, 6.46];
+  const back = [[-0.70, 0.56, -4.65], [0.70, 0.56, -4.65], [0.70, -0.54, -4.65], [-0.70, -0.54, -4.65]];
+  const hull = [[-0.99, 0.62, -1.37], [0.99, 0.62, -1.37], [0.99, -0.60, -1.37], [-0.99, -0.60, -1.37]];
+  face(back, GRAPHITE);
+  for (let index = 0; index < 4; index += 1) {
+    const next = (index + 1) % 4;
+    face([back[index], hull[index], hull[next], back[next]], index === 0 ? HULL : PANEL);
+    face([hull[index], nose, hull[next]], index === 0 ? HULL : PANEL);
+  }
+  face([[-0.55, 0.64, -1.20], [-0.40, 0.81, 0.65], [0.40, 0.81, 0.65], [0.55, 0.64, -1.20]], GLASS);
+  for (const side of [-1, 1]) {
+    for (const vertical of [-1, 1]) {
+      const wing = (span, z, shift = 0) => [side * (0.66 + span * wingWidth), vertical * (0.40 + span * wingHeight) + shift, z];
+      panel([wing(0.1, 0.70), wing(0.75, 1.10), wing(5.42, -0.24), wing(5.42, -2.26), wing(0.1, -4.05)], HULL);
+      panel([wing(2.55, 0.55, 0.025), wing(2.98, 0.40, 0.025), wing(2.98, -2.9, 0.025), wing(2.55, -3.11, 0.025)], RED);
+      const [x, y] = wing(1.08, -4.64, vertical * 0.085 * wingWidth);
+      face([[x - 0.28, y - 0.28, -4.64], [x - 0.28, y + 0.28, -4.64],
+        [x + 0.28, y + 0.28, -4.64], [x + 0.28, y - 0.28, -4.64]], EXHAUST, 0.65);
+      face([[x - 0.36, y - 0.36, 1.52], [x + 0.36, y - 0.36, 1.52],
+        [x + 0.36, y + 0.36, 1.52], [x - 0.36, y + 0.36, 1.52]], GRAPHITE);
+    }
+  }
+  return { points, faces };
+}
+
 const xWing = buildXWing(true);
 xWing.simplified = buildXWing(false);
+xWing.distant = buildDistantXWing();
 xWing.bounds = Math.max(...xWing.points.map(point => Math.hypot(...point)));
 const models = new Map([[X_WING_ID, xWing]]);
 
@@ -4312,7 +4383,7 @@ return {craftModelFor};
 })();
 
 const gameRenderer = (() => {
-const { BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
+const { BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
 const { craftModelFor } = craftModels;
 const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
@@ -4321,6 +4392,7 @@ const TUBE_NEAR_PLANE = 0.75;
 const TUBE_CAMERA_CLEARANCE = 48;
 const SHIP_MODEL_SCALE = 4;
 const FINISH_TINT = '#ffd275';
+const RUNE_TINT = '#adf86a';
 const PORTAL_CORE = '#e2b9ff';
 const PORTAL_HALO = 'rgba(158, 82, 255, 0.65)';
 const PORTAL_REVEAL_MS = 580;
@@ -4333,12 +4405,14 @@ const MISSILE_TRAIL_MS = 150;
 const MISSILE_MAX_PREDICTION_MS = 34;
 const MISSILE_CORE = '#ebfbff';
 const MISSILE_EDGE = '#56caff';
+const MISSILE_BODY_SCALE = 2;
 const MISSILE_IMPACT_MS = 250;
 const MISSILE_SPARK_TINT = '#ffd58f';
 const LOCK_FOG_START = 7000;
 const LOCK_DRAW_RANGE = 7700;
 const REAR_RANGE = 4200;
 const REAR_FRAME_INTERVAL = 1000 / 15;
+const REAR_LOW_FRAME_INTERVAL = 1000 / 10;
 const TUBE_FOG = [32, 26, 33];
 const TUBE_MESH = [
   { step: 550, sides: 20 }, { step: 412.5, sides: 24 }, { step: 330, sides: 28 },
@@ -4538,6 +4612,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let width = 0;
   let height = 0;
   let ratio = 1;
+  let resolutionScale = 1;
   let resolutionDirty = false;
   // A fixed star field avoids random flicker while the view turns.
   const stars = Array.from({ length: QUALITY_TIERS[4].stars }, (_, i) => ({
@@ -4554,7 +4629,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const bounds = canvas.getBoundingClientRect();
     width = bounds.width;
     height = bounds.height;
-    ratio = Math.min(window.devicePixelRatio || 1, quality.pixels);
+    ratio = Math.min(window.devicePixelRatio || 1, quality.pixels) * resolutionScale;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     resolutionDirty = false;
@@ -4588,17 +4663,26 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (quality.step !== previousStep) terrainChunks.clear();
     // Apply backing-buffer changes with the next render, rather than clearing
     // the live canvas between animation frames when adaptive quality changes.
-    resolutionDirty = Math.min(window.devicePixelRatio || 1, quality.pixels) !== ratio;
+    resolutionDirty = Math.min(window.devicePixelRatio || 1, quality.pixels) * resolutionScale !== ratio;
     return qualityLevel;
+  }
+
+  function setResolutionScale(scale) {
+    if (!Number.isFinite(scale)) return;
+    const nextScale = clamp(scale, 0.5, 1);
+    if (nextScale === resolutionScale) return;
+    resolutionScale = nextScale;
+    resolutionDirty = Math.min(window.devicePixelRatio || 1, quality.pixels) * resolutionScale !== ratio;
   }
 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, ownCraft = null, opponentGaps, laserShots = [], lockedTargetId = null, serverTime,
-    racePortals = NO_PORTALS, portalRoomId = null, portalReveal, course = null,
+    racePortals = NO_PORTALS, portalRoomId = null, portalReveal, course = null, craftQuality,
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
     const activeCourse = multiplayer ? course : null;
+    const modelQuality = clamp(craftQuality ?? (qualityLevel === 0 ? 1 : 2), 0, 2);
     if (renderCourse !== activeCourse) {
       renderCourse = activeCourse;
       tubeSlices.clear();
@@ -4635,14 +4719,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     if (rearRenderer) {
       const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => portal.id).join(',') : '';
-      if (lastRearMultiplayer !== multiplayer || lastRearPortals !== portalIds || now - lastRearTime >= REAR_FRAME_INTERVAL
+      const rearInterval = resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
+      if (lastRearMultiplayer !== multiplayer || lastRearPortals !== portalIds || now - lastRearTime >= rearInterval
         || (wasAnimatingPortals && !portalsAnimating)) {
         lastRearTime = now;
         lastRearMultiplayer = multiplayer;
         lastRearPortals = portalIds;
         rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
           bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer,
-        { laserShots, serverTime, racePortals, portalRoomId, portalReveal: reveal, course: activeCourse });
+        { laserShots, serverTime, racePortals, portalRoomId, portalReveal: reveal, course: activeCourse, craftQuality: Math.min(1, modelQuality) });
       }
     }
     const blend = frameNumber === 0 ? 1 : 1 - Math.exp(-6 * clamp((now - lastRenderTime) / 1000, 0, 0.1));
@@ -5063,22 +5148,24 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       return patch.screen;
     }
 
-    function visible(point, screen = point.screen) {
+    function visible(point, screen = point.screen, exactTubeRay = false) {
       if (!screen || screen.depth > Math.max(roadRange, gateDrawRange, rivalRange)) return false;
       const samples = multiplayer ? Math.max(4, Math.ceil(screen.depth / 275)) : Math.max(18, Math.ceil(screen.depth / 1400));
       const cached = stillEye ? visibilityCache.get(point) : null;
       if (cached && cached.eye === eyeVersion && cached.samples === samples && cached.x === point.x && cached.y === point.y && cached.z === point.z) return cached.visible;
       // Keep the existing near-field occlusion accuracy even on light tiers;
       // extend sampling modestly only for the furthest high-quality objects.
-      let clear = true;
-      for (let sample = 1; sample <= samples; sample += 1) {
-        const t = sample / (samples + 1);
-        const x = mix(ship.x, point.x, t);
-        const z = mix(ship.z, point.z, t);
-        const y = mix(ship.altitude, point.y, t);
-        if (multiplayer ? multiplayerTubeClearance(x, y, z, activeCourse) < -8 : terrainHeight(x, z) > y + 8) {
-          clear = false;
-          break;
+      let clear = exactTubeRay ? visibleTubePoint(point.x, point.y, point.z) : true;
+      if (!exactTubeRay) {
+        for (let sample = 1; sample <= samples; sample += 1) {
+          const t = sample / (samples + 1);
+          const x = mix(ship.x, point.x, t);
+          const z = mix(ship.z, point.z, t);
+          const y = mix(ship.altitude, point.y, t);
+          if (multiplayer ? multiplayerTubeClearance(x, y, z, activeCourse) < -8 : terrainHeight(x, z) > y + 8) {
+            clear = false;
+            break;
+          }
         }
       }
       if (stillEye) visibilityCache.set(point, { eye: eyeVersion, samples, x: point.x, y: point.y, z: point.z, visible: clear });
@@ -5086,6 +5173,18 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     let tubeEyeClearance;
+    function tubeRayClearance(x, y, z) {
+      if (activeCourse) {
+        // The ball at this station is contained by the same curved tube as
+        // the full projection. It supplies a safe march distance in open
+        // space; near the wall we solve for the exact signed clearance.
+        const centre = multiplayerTubeCenterline(z, activeCourse);
+        const clearance = Math.min(centre.radius - Math.hypot(x - centre.x, y - centre.y),
+          z - MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z - z);
+        if (clearance > 40) return clearance;
+      }
+      return multiplayerTubeClearance(x, y, z, activeCourse);
+    }
     function visibleTubePoint(x, y, z) {
       const dx = x - ship.x;
       const dy = y - ship.altitude;
@@ -5101,7 +5200,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         if (distance >= length) return true;
         distance = Math.min(length, distance + Math.max(10, clearance * 0.85));
         const t = distance / length;
-        clearance = multiplayerTubeClearance(ship.x + dx * t, ship.altitude + dy * t, ship.z + dz * t, activeCourse);
+        clearance = tubeRayClearance(ship.x + dx * t, ship.altitude + dy * t, ship.z + dz * t);
       }
       return false;
     }
@@ -5198,6 +5297,38 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillText('FINISH', x, y);
     }
 
+    function drawRepairRune(gate, screen) {
+      const centre = cameraPoint(gate.x, gate.y, gate.z);
+      const { x, y } = rolledPoint(centre.side, centre.up, centre.depth);
+      const radius = rearView ? clamp(gate.radius * focal / screen.depth, 3, 18)
+        : clamp(gate.radius * focal / screen.depth, 5, 42);
+      const opacity = clamp((gateDrawRange - screen.depth) / Math.min(2200, gateDrawRange * 0.24), 0, 1);
+      const arm = radius * 0.41;
+      context.save();
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.globalAlpha = opacity;
+      context.lineWidth = rearView ? 1 : 1.5;
+      context.lineJoin = 'round';
+      context.fillStyle = '#132a24';
+      context.strokeStyle = RUNE_TINT;
+      context.beginPath();
+      context.moveTo(x, y - radius);
+      context.lineTo(x + radius, y);
+      context.lineTo(x, y + radius);
+      context.lineTo(x - radius, y);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.lineCap = 'round';
+      context.beginPath();
+      context.moveTo(x - arm, y);
+      context.lineTo(x + arm, y);
+      context.moveTo(x, y - arm);
+      context.lineTo(x, y + arm);
+      context.stroke();
+      context.restore();
+    }
+
     const gates = [];
     const ringWindow = multiplayer ? multiplayerRingWindow(ship.z) : {
       from: Math.floor((ship.z - gateRange) / GATE_SPACING),
@@ -5205,26 +5336,32 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     };
     const firstGate = showFinishGate ? Math.max(ringWindow.from, 0) : ringWindow.from;
     const lastGate = showFinishGate ? Math.min(ringWindow.to, MULTIPLAYER_FINISH_INDEX) : ringWindow.to;
+    const denseRunes = activeCourse?.version >= 3;
     function addGate(gate, index, isRune) {
       if (!isCourseObjectInBounds(gate, multiplayer)) return;
       const screen = project(gate.x, gate.y, gate.z);
       if (!screen || screen.depth > gateDrawRange) return;
       const margin = gate.radius * focal / screen.depth * 3 + 32;
       if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) return;
-      if ((!multiplayer || isRune) && !visible(gate, screen)) return;
+      if ((!multiplayer || isRune) && !visible(gate, screen, multiplayer && isRune)) return;
       gates.push({ gate, index, isRune, screen });
+    }
+    function addRune(index) {
+      if (ship.collectedRunes.has(index)) return;
+      let rune = runeCache.get(index);
+      if (!rune) {
+        rune = runeAt(index, multiplayer, activeCourse);
+        runeCache.set(index, rune);
+      }
+      addGate(rune, index, true);
     }
     for (let index = firstGate; index <= lastGate; index += 1) {
       addGate(ringAt(index, multiplayer, activeCourse), index, false);
-      if (index % 2 === 0 && !ship.collectedRunes.has(index / 2)) {
-        const runeIndex = index / 2;
-        let rune = runeCache.get(runeIndex);
-        if (!rune) {
-          rune = runeAt(runeIndex, multiplayer, activeCourse);
-          runeCache.set(runeIndex, rune);
-        }
-        addGate(rune, runeIndex, true);
-      }
+      if (!denseRunes && index % 2 === 0) addRune(index / 2);
+    }
+    if (denseRunes) {
+      const { from, to } = multiplayerRuneWindow(ship.z - gateDrawRange, ship.z + gateDrawRange, activeCourse);
+      for (let index = from; index <= to; index += 1) addRune(index);
     }
 
     if (multiplayer) {
@@ -5283,8 +5420,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         return { camera, screen: camera.depth >= NEAR_PLANE ? perspective(camera) : null, frame: frameNumber };
       }
       const projectedRadius = model.bounds * focal * SHIP_MODEL_SCALE / screen.depth;
-      const small = rearView ? screen.depth > 500 && projectedRadius < 36 : projectedRadius < (qualityLevel === 0 ? 52 : 35);
-      const mesh = small && model.simplified ? model.simplified : model;
+      // Use projected size to preserve the silhouette, rather than drawing
+      // rivets and engine rings that occupy less than one device pixel.
+      const far = projectedRadius < (modelQuality === 0 ? 32 : 18)
+        && (!rearView || screen.depth > 500);
+      const close = modelQuality === 2 && projectedRadius >= 44;
+      const mesh = far ? model.distant ?? model.simplified ?? model : close ? model : model.simplified ?? model;
+      const outlineFaces = !rearView && modelQuality === 2 && qualityLevel > 0;
       const points = (mesh.points ?? model.points).map(craftPoint);
       const faces = [];
       for (const face of mesh.faces) {
@@ -5330,15 +5472,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         : clamp((rivalRange - screen.depth) / Math.min(3500, rivalRange * 0.3), 0, 1);
       context.lineJoin = 'round';
       context.lineWidth = 0.7;
+      if (outlineFaces) context.strokeStyle = human ? 'rgba(168,224,255,0.4)' : 'rgba(250,224,164,0.3)';
       for (const face of faces) {
         // Reuse the terrain clipper so a close pass cannot project vertices
         // behind the near plane into giant or inverted faces.
         const projected = projectTerrain(face.corners);
         if (projected.length < 3) continue;
-        if (polygon(projected, color(face.tint, fog * (1 - face.emission))) && qualityLevel > 0) {
-          context.strokeStyle = human ? 'rgba(168,224,255,0.4)' : 'rgba(250,224,164,0.3)';
-          context.stroke();
-        }
+        if (polygon(projected, color(face.tint, fog * (1 - face.emission))) && outlineFaces) context.stroke();
       }
       if (powered && rearFacing) {
         context.save();
@@ -5408,6 +5548,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         continue;
       }
       const { gate, index, isRune, isPortal, screen } = object;
+      if (multiplayer && isRune) {
+        drawRepairRune(gate, screen);
+        continue;
+      }
       const scale = focal / screen.depth;
       const isCourseRing = !isRune && !isPortal;
       const isFinish = showFinishGate && isCourseRing && index === MULTIPLAYER_FINISH_INDEX;
@@ -5415,7 +5559,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const struck = isCourseRing && ship.touchingRings.has(index);
       const radius = multiplayer && isCourseRing ? gate.radius - gate.tube - 26 : gate.radius;
       const sides = isRune ? 4 : clamp(Math.ceil(radius * scale * 0.7), quality.ringMin, quality.ringMax);
-      const tint = isPortal ? PORTAL_CORE : isFinish ? FINISH_TINT : isRune ? '#adf86a' : struck ? '#ff635f' : passed ? '#677f9f' : '#62ffe2';
+      const tint = isPortal ? PORTAL_CORE : isFinish ? FINISH_TINT : isRune ? RUNE_TINT : struck ? '#ff635f' : passed ? '#677f9f' : '#62ffe2';
       const normalWidth = isPortal ? clamp(radius * scale * 0.07, 1.6, 8)
         : Math.max(1.5, Math.min(isRune ? 12 : 24, (isRune ? 6 : gate.tube * 2) * scale));
       const lineWidth = isCourseRing ? normalWidth / 3 : normalWidth;
@@ -5453,6 +5597,16 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       let priorDepth;
       let priorTubeVisibility;
       function drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth) {
+        // At steep pitch and close range much of a ring is outside the frame.
+        // Reject those arcs before expensive curved-tube ray marching.
+        const start = rolledPoint(aSide, aUp, aDepth);
+        const end = rolledPoint(bSide, bUp, bDepth);
+        if (!clipStrokeSegment(start.x, start.y, end.x, end.y, -pad, -pad, width + pad, height + pad, strokeClip)) {
+          uncut = false;
+          drawing = false;
+          priorTubeVisibility = undefined;
+          return;
+        }
         const visibleAt = t => visibleTubeView(mix(aSide, bSide, t), mix(aUp, bUp, t), mix(aDepth, bDepth, t));
         const firstVisible = (aDepth === priorDepth ? priorTubeVisibility : undefined) ?? visibleAt(0);
         const lastVisible = visibleAt(1);
@@ -5815,7 +5969,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         const angle = Math.atan2(head.y - behind.y, head.x - behind.x);
         const dx = Math.cos(angle);
         const dy = Math.sin(angle);
-        const size = clamp(focal * 4 / tip.point.depth, rearView ? 1.6 : 2.8, rearView ? 4 : 7);
+        const size = MISSILE_BODY_SCALE * clamp(focal * 4 / tip.point.depth, rearView ? 1.6 : 2.8, rearView ? 4 : 7);
         context.globalAlpha = fade;
         context.fillStyle = MISSILE_CORE;
         context.beginPath();
@@ -5870,7 +6024,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   }
 
   resize();
-  return { resize, render, setQuality, get portalsAnimating() { return portalsAnimating; } };
+  return { resize, render, setQuality, setResolutionScale, get portalsAnimating() { return portalsAnimating; } };
 }
 
 return {createRenderer};
@@ -5941,9 +6095,12 @@ const FRAME_INTERVAL = 1000 / 60;
 const SAMPLE_MS = 400;
 const UPGRADE_MS = 8000;
 const DOWNGRADE_COOLDOWN_MS = 20000;
+const RESOLUTION_SCALES = [1, 0.8, 0.67];
 
 function createAdaptiveGraphics(initialLevel = 2) {
   let level = Number.isFinite(initialLevel) ? Math.max(0, Math.min(QUALITY_NAMES.length - 1, Math.round(initialLevel))) : 2;
+  let resolutionLevel = 0;
+  let craftQuality = level === 0 ? 0 : level >= 3 ? 2 : 1;
   let elapsed = 0;
   let measuredElapsed = 0;
   let measuredFps = null;
@@ -5953,6 +6110,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
   let lowWindows = 0;
   let headroom = 0;
   let cooldown = 0;
+  let craftHeadroom = 0;
 
   function resetSamples() {
     elapsed = 0;
@@ -5978,10 +6136,14 @@ function createAdaptiveGraphics(initialLevel = 2) {
     if (interval > 40) slowFrames += 1;
     // Rescue a genuinely stalled startup before a full sample window. Three
     // frames prevent one cold shader/cache frame from forcing an early drop.
-    if (level > 0 && elapsed >= 200 && frames >= 3 && (frames * 1000 / elapsed < 24 || renderTotal / frames > 40)) {
+    if ((level > 0 || resolutionLevel < RESOLUTION_SCALES.length - 1) && elapsed >= 200 && frames >= 3
+      && (frames * 1000 / elapsed < 24 || renderTotal / frames > 40)) {
       const severe = frames * 1000 / elapsed < 18 || renderTotal / frames > 65;
       measuredFps = Math.round(frames * 1000 / measuredElapsed);
-      level = Math.max(0, level - (severe ? 2 : 1));
+      if (level > 0) level = Math.max(0, level - (severe ? 2 : 1));
+      else resolutionLevel += 1;
+      craftQuality = 0;
+      craftHeadroom = 0;
       cooldown = DOWNGRADE_COOLDOWN_MS;
       resetTrend();
       return true;
@@ -5994,8 +6156,15 @@ function createAdaptiveGraphics(initialLevel = 2) {
     const averageRender = renderTotal / frames;
     cooldown = Math.max(0, cooldown - elapsed);
     lowWindows = fps < 38 ? lowWindows + 1 : 0;
-    // A display capped at40–50fps with cheap renders is already in the target
-    // range. Only spend more detail after sustained near60fps headroom.
+    const previousCraftQuality = craftQuality;
+    const targetCraftQuality = fps < 34 ? 0 : fps < 51 ? 1 : 2;
+    craftHeadroom = targetCraftQuality > craftQuality && averageRender <= 12 ? craftHeadroom + elapsed : 0;
+    if (targetCraftQuality < craftQuality) craftQuality = targetCraftQuality;
+    else if (craftHeadroom >= 1600) {
+      craftQuality += 1;
+      craftHeadroom = 0;
+    }
+    // A display capped at 40–50 fps can stay in the target range.
     const canRaise = fps >= 57 && slowRatio < 0.05 && averageRender <= 7 && cooldown === 0;
     headroom = canRaise ? headroom + elapsed : 0;
     resetSamples();
@@ -6003,10 +6172,15 @@ function createAdaptiveGraphics(initialLevel = 2) {
     if (level > 0 && (fps < 35 || slowRatio > 0.4 || lowWindows >= 2 || (fps < 52 && averageRender > 18))) {
       level -= 1;
       cooldown = DOWNGRADE_COOLDOWN_MS;
+    } else if (level === 0 && resolutionLevel < RESOLUTION_SCALES.length - 1 && lowWindows >= 2 && fps < 32) {
+      resolutionLevel += 1;
+      cooldown = DOWNGRADE_COOLDOWN_MS;
+    } else if (resolutionLevel > 0 && headroom >= UPGRADE_MS) {
+      resolutionLevel -= 1;
     } else if (level < QUALITY_NAMES.length - 1 && headroom >= UPGRADE_MS) {
       level += 1;
     } else {
-      return false;
+      return previousCraftQuality !== craftQuality;
     }
     resetTrend();
     return true;
@@ -6017,7 +6191,10 @@ function createAdaptiveGraphics(initialLevel = 2) {
     measuredFps = null;
   }
 
-  return { get level() { return level; }, get fps() { return measuredFps; }, observe, reset };
+  return {
+    get level() { return level; }, get fps() { return measuredFps; }, get craftQuality() { return craftQuality; },
+    get resolutionScale() { return RESOLUTION_SCALES[resolutionLevel]; }, observe, reset,
+  };
 }
 
 return {QUALITY_NAMES, FRAME_INTERVAL, createAdaptiveGraphics};
@@ -6556,17 +6733,26 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       candidates.push(body);
       if (enableSmoothTube) {
         const smoothEntry = { ...candidates[0], smoothTube: true };
-        candidates.unshift(smoothEntry);
-        if (tubeCourseVersion > 1) candidates.unshift({ ...smoothEntry, tubeCourseVersion });
+        const recoveryEntry = enableRaceRecovery && portals ? { raceRecovery: true } : null;
+        const smoothCandidates = [];
+        for (let version = tubeCourseVersion; version >= 1; version -= 1) {
+          const candidate = version > 1 ? { ...smoothEntry, tubeCourseVersion: version } : smoothEntry;
+          if (recoveryEntry) smoothCandidates.push({ ...candidate, ...recoveryEntry });
+          smoothCandidates.push(candidate);
+        }
+        candidates.unshift(...smoothCandidates);
+      } else if (enableRaceRecovery && portals) {
+        candidates.unshift({ ...candidates[0], raceRecovery: true });
       }
-      if (enableRaceRecovery && portals) candidates.unshift({ ...candidates[0], raceRecovery: true });
       for (const candidate of candidates) {
         try {
           entry = await call(action, candidate);
           break;
         } catch (error) {
           // Older deployments reject capability fields before starting or joining a room.
-          if (candidate === body || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
+          const unsupportedCapability = error.message === 'Unexpected or missing request fields.'
+            || (candidate.tubeCourseVersion && error.message === 'Unsupported tube course version.');
+          if (candidate === body || error.status !== 400 || !unsupportedCapability) throw error;
         }
       }
       const { token, playerId, ...snapshot } = entry;
@@ -6845,6 +7031,7 @@ const ROOM_RESULT_MS = 1500;
 const LASER_TAIL_MS = 42;
 const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 let drawnQuality = graphics.level;
+let drawnResolution = 1;
 shell.dataset.graphics = String(drawnQuality);
 let flight = createFlightState();
 let roomCourse = null;
@@ -7564,10 +7751,16 @@ function drawFrame(time, moving) {
     shell.dataset.graphics = String(drawnQuality);
     graphicsDetail.textContent = `Auto · ${QUALITY_NAMES[drawnQuality]}`;
   }
+  const resolution = graphics.resolutionScale;
+  if (drawnResolution !== resolution) {
+    drawnResolution = resolution;
+    renderer.setResolutionScale(drawnResolution);
+  }
   const laserShots = room.combat?.shots;
   const serverTime = room.combatTime;
   renderer.render(finishView?.camera ?? cameraForFrame(moving), pilot?.ship, remotePilots, room.active, {
     course: roomCourse,
+    craftQuality: graphics.craftQuality,
     finishGate: Number.isFinite(roomPilot()?.progress),
     ownCraft: finishView && finishView.elapsed < FINISH_FLYBY_SECONDS ? finishView.craft : null,
     opponentGaps,
@@ -7609,14 +7802,16 @@ function frame(time) {
     flightTime += Math.min(delta, 0.1);
     // Local flight controls are independent of drawing and network updates.
     while (!finishView && flightTime + 1e-9 >= FLIGHT_STEP) {
+      const wasTouchingTube = flight.tubeContact;
       if (relay) {
         cameraFlight = flight;
         for (const field of CAMERA_FIELDS) cameraBeforeStep[field] = flight[field];
       }
       simulate(input, relay);
       if (relay) {
-        // Interpolate the view only. A respawn replaces the ship and its camera together.
-        cameraChanges = cameraFlight === flight && CAMERA_FIELDS.some(field => cameraBeforeStep[field] !== flight[field]);
+        // Snap to the post-impact pose, then resume interpolation on the next step.
+        const rebounded = roomCourse?.version >= 3 && flight.tubeContact && !wasTouchingTube;
+        cameraChanges = !rebounded && cameraFlight === flight && CAMERA_FIELDS.some(field => cameraBeforeStep[field] !== flight[field]);
       }
       flightTime = Math.max(0, flightTime - FLIGHT_STEP);
       if (wasMoving || activeInput) sceneDirty = true;
