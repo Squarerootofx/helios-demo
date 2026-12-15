@@ -2512,6 +2512,35 @@ input {
   line-height: 1.5;
 }
 
+.recover-flight {
+  width: min(100%, 180px);
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border: 1px solid #ffae93;
+  border-radius: 7px;
+  background: #7a3b33;
+  color: #fff0e9;
+  cursor: pointer;
+  pointer-events: auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.recover-flight:hover:not(:disabled) {
+  background: #93493c;
+}
+
+.recover-flight:focus-visible {
+  outline: 2px solid #ffe3d9;
+  outline-offset: 3px;
+}
+
+.recover-flight:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .site-shell.is-crashed .damage-rim {
   opacity: 0.4;
 }
@@ -2970,10 +2999,13 @@ input {
             <button class="training-restart" id="training-restart" type="button">Train again</button>
           </div>
         </section>
-        <section class="crash-alert" role="status" aria-live="polite" aria-atomic="true">
-          <span class="crash-caption">HULL BREACH</span>
-          <h2 id="crash-title">SHIP DISABLED</h2>
-          <p id="crash-message">Select Training to fly again.</p>
+        <section class="crash-alert" aria-labelledby="crash-title">
+          <div role="status" aria-atomic="true">
+            <span class="crash-caption">HULL BREACH</span>
+            <h2 id="crash-title">SHIP DISABLED</h2>
+            <p id="crash-message">Select Training to fly again.</p>
+          </div>
+          <button class="recover-flight" id="recover-flight" type="button" aria-describedby="crash-message" hidden>Recover ship</button>
         </section>
       </main>
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -6058,7 +6090,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -6260,7 +6292,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
       session.portalGates = portalState.gates;
       const { jump } = portalState;
       if (jump && jump.id > session.portalAck) {
-        onPortalJump(jump.pose);
+        if (jump.kind === 'respawn') session.pendingHits.clear();
+        onPortalJump(jump.pose, jump);
         session.portalAck = jump.id;
         changed = true;
       }
@@ -6363,6 +6396,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         candidates.unshift(smoothEntry);
         if (tubeCourseVersion > 1) candidates.unshift({ ...smoothEntry, tubeCourseVersion });
       }
+      if (enableRaceRecovery && portals) candidates.unshift({ ...candidates[0], raceRecovery: true });
       for (const candidate of candidates) {
         try {
           entry = await call(action, candidate);
@@ -6390,6 +6424,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
         poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
         finishSegment: snapshot.finishSegment === true,
         raceScore: poseRelay && snapshot.raceScore === true,
+        raceRecovery: poseRelay && enableRaceRecovery && snapshot.raceRecovery === true,
+        recoverySequence: 0, recovering: false,
         laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
         missileCombat: poseRelay && enableMissiles && snapshot.missileCombat === true,
         missileFlight: poseRelay && enableMissiles && snapshot.missileFlight === true,
@@ -6414,6 +6450,27 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     const { token } = session;
     reset();
     void call('leave', { token }).catch(() => {});
+  }
+
+  async function respawn() {
+    const current = session;
+    if (!current?.raceRecovery || current.recovering) return false;
+    current.recovering = true;
+    const began = performance.now();
+    try {
+      const snapshot = await call('respawn', { token: current.token, sequence: ++current.recoverySequence }, {
+        signal: current.controller.signal,
+      });
+      if (current !== session) return false;
+      current.lastResponse = performance.now();
+      if (snapshot.revision > current.lastRevision) {
+        accept(snapshot, began);
+        current.lastRevision = snapshot.revision;
+      }
+      return snapshot.respawned === true;
+    } finally {
+      current.recovering = false;
+    }
   }
 
   async function fire(weapon = 'laser') {
@@ -6503,6 +6560,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     get tubeCourse() { return session?.tubeCourse ?? null; },
     get laserCombat() { return Boolean(session?.laserCombat); },
     get missileCombat() { return Boolean(session?.missileCombat); },
+    get raceRecovery() { return Boolean(session?.raceRecovery); },
     get combat() { return session?.combat; },
     get combatTime() { return combatDisplayTime(); },
     get portalGates() { return session?.portalGates; },
@@ -6516,7 +6574,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, onSnapshot, on
     quickJoin: (code, name) => enter('quick-join', { name, code }),
     create: name => enter('create', { name }),
     join: (code, name) => enter('join', { code, name }),
-    leave, sample, fire, takeLaserHits,
+    leave, sample, fire, respawn, takeLaserHits,
   };
 }
 
@@ -6559,6 +6617,7 @@ const scoreValue = document.querySelector('#score-value');
 const streakValue = document.querySelector('#streak-value');
 const crashTitle = document.querySelector('#crash-title');
 const crashMessage = document.querySelector('#crash-message');
+const recoverFlight = document.querySelector('#recover-flight');
 const aiPanel = document.querySelector('#ai-panel');
 const aiProgress = document.querySelector('#ai-progress');
 const aiScore = document.querySelector('#ai-score');
@@ -6636,6 +6695,7 @@ let combatWasOnScreen = false;
 let cockpitSparkTimer;
 let roomSpawn = null;
 let roomWreckedFor = 0;
+let recoveryInFlight = null;
 let finishView = null;
 let roomAvailable = false;
 let roomServerReadyUntil = 0;
@@ -6783,7 +6843,13 @@ const room = createMultiplayer({
   enableMissiles: true,
   enableSmoothTube: true,
   tubeCourseVersion: TUBE_COURSE_VERSION,
-  onPortalJump(pose) {
+  enableRaceRecovery: true,
+  onPortalJump(pose, jump) {
+    if (jump?.kind === 'respawn') {
+      resetFlightAtStart(pose, flight, true);
+      completeRecovery();
+      return;
+    }
     recordSkippedMultiplayerRings(flight, pose.z);
     Object.assign(flight, pose, {
       clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z, roomCourse),
@@ -6933,6 +6999,7 @@ function showRoomMatch(match) {
   const previousPhase = roomMatch?.phase;
   const phase = match?.phase;
   roomMatch = match;
+  if (flight.crashState === 'wrecked') updateRecoveryControls();
   if (previousPhase !== phase) {
     countdownDeadline = phase === 'countdown' ? performance.now() + match.remainingMs : 0;
     goUntil = previousPhase === 'countdown' && phase === 'racing' ? performance.now() + 650 : 0;
@@ -7095,14 +7162,63 @@ function updateDamageDisplay(previousCrashState) {
   shell.classList.toggle('is-damaged', flight.damageFlash > 0);
   shell.classList.toggle('is-crashed', Boolean(flight.crashState));
   if (flight.crashState === previousCrashState) return;
+  updateRecoveryControls();
   if (flight.crashState === 'falling') {
     controls.reset();
     crashTitle.textContent = 'SHIP FALLING';
     crashMessage.textContent = 'Flight controls offline.';
   } else if (flight.crashState === 'wrecked') {
     crashTitle.textContent = 'SHIP DOWN';
-    crashMessage.textContent = roomMatch ? 'You are out of this flight.'
-      : room.active ? 'Respawning in your room…' : 'Select Training to fly again.';
+  }
+}
+
+function updateRecoveryControls() {
+  const wrecked = flight.crashState === 'wrecked';
+  const quickRecovery = room.raceRecovery && roomMatch?.phase === 'racing';
+  const available = wrecked && (roomMatch ? quickRecovery && roomPilot()?.recoverable
+    : !room.active || (room.poseRelay && Boolean(roomSpawn)));
+  recoverFlight.hidden = !available;
+  recoverFlight.disabled = recoveryInFlight === flight;
+  updateText(recoverFlight, recoverFlight.disabled ? 'Recovering…' : 'Recover ship');
+  if (!wrecked) return;
+  const seconds = Math.ceil((roomMatch?.recoveryRemainingMs ?? 0) / 1000);
+  const message = available && roomMatch
+    ? (seconds > 0 ? `Return to the starting grid before the race ends in ${seconds}s.`
+      : 'Return to the start and use catch-up portals to rejoin the race.')
+    : available ? 'Return to the start with full hull.'
+      : quickRecovery && roomPilot()?.status === 'active' ? 'Waiting for the race to confirm the wreck…'
+        : room.active && !roomMatch ? 'Respawning in your room…' : 'You are out of this flight.';
+  updateText(crashMessage, message);
+}
+
+function completeRecovery() {
+  controls.reset();
+  resetClock();
+  updateReadouts();
+  updateCockpitOpacity();
+  canvas.focus({ preventScroll: true });
+  showToast('Ship recovered at the start.');
+  redraw();
+}
+
+async function recoverWreckedFlight() {
+  if (recoverFlight.hidden || recoveryInFlight || flight.crashState !== 'wrecked' || !trainingFinish.hidden) return;
+  if (!roomMatch) {
+    resetFlightAtStart(roomSpawn, flight, room.poseRelay);
+    completeRecovery();
+    return;
+  }
+  const wreck = flight;
+  recoveryInFlight = wreck;
+  updateRecoveryControls();
+  try {
+    const recovered = await room.respawn();
+    if (!recovered && flight === wreck) showToast('Recovery unavailable.');
+  } catch (error) {
+    if (flight === wreck) showToast(error.status ? error.message : 'Could not recover the ship. Try again.');
+  } finally {
+    if (recoveryInFlight === wreck) recoveryInFlight = null;
+    if (flight === wreck) updateRecoveryControls();
   }
 }
 
@@ -7157,12 +7273,12 @@ function sceneIsMoving() {
     || roomMoving || aiIsFlying();
 }
 
-function resetRoomFlight(spawn, previous = null) {
-  flight = { ...createFlightState(true, roomCourse), ...spawn };
-  flight.clearedRings = previous?.clearedRings || new Set(spawn.clearedRings);
-  flight.missedRings = previous?.missedRings || new Set(spawn.missedRings);
-  flight.collectedRunes = previous?.collectedRunes || new Set(spawn.collectedRunes);
-  flight.touchingRings = new Set(spawn.touchingRings);
+function resetFlightAtStart(spawn, previous = null, multiplayer = true) {
+  flight = { ...createFlightState(multiplayer, roomCourse), ...spawn };
+  flight.clearedRings = previous?.clearedRings || new Set(spawn?.clearedRings);
+  flight.missedRings = previous?.missedRings || new Set(spawn?.missedRings);
+  flight.collectedRunes = previous?.collectedRunes || new Set(spawn?.collectedRunes);
+  flight.touchingRings = new Set(spawn?.touchingRings);
   flight.score = previous?.score ?? flight.score;
   roomWreckedFor = 0;
   updateDamageDisplay(previous?.crashState);
@@ -7223,7 +7339,7 @@ function simulate(input, relay = false) {
   if (relay && roomMatch?.phase === 'countdown') return;
   if (relay && flight.crashState === 'wrecked') {
     if (!roomMatch && (roomWreckedFor += FLIGHT_STEP) >= ROOM_RESPAWN_SECONDS) {
-      resetRoomFlight(roomSpawn, flight);
+      resetFlightAtStart(roomSpawn, flight);
       controls.reset();
     } else {
       flight.damageFlash = Math.max(0, flight.damageFlash - FLIGHT_STEP);
@@ -7251,7 +7367,7 @@ function updateRoomFlight(delta) {
   if (room.poseRelay) {
     if (roomSpawn === null && own) {
       roomSpawn = own;
-      resetRoomFlight(own);
+      resetFlightAtStart(own);
     }
   } else if (own) {
     flight = own;
@@ -7431,6 +7547,7 @@ function launchAI() {
 }
 
 document.querySelector('#new-game').addEventListener('click', startTraining);
+recoverFlight.addEventListener('click', () => void recoverWreckedFlight());
 trainingRestart.addEventListener('click', () => {
   if (trainingFinished) {
     startTraining();
@@ -7525,6 +7642,7 @@ function exitRoom(message, { keepResults = false } = {}) {
   if (roomMatch) dismissedInvitationCode = roomMenuCode.textContent;
   room.leave();
   roomCourse = null;
+  recoveryInFlight = null;
   lastLockId = null;
   combatWasOnScreen = false;
   window.clearTimeout(cockpitSparkTimer);
