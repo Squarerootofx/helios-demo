@@ -48,6 +48,9 @@ input {
 
 .site-shell {
   --menu-height: 68px;
+  --menu-gutter: 32px;
+  --menu-toggle-size: 44px;
+  --menu-toggle-left: calc(var(--menu-gutter) - 9px);
   --hud-top: calc(var(--menu-height) + 12px);
   --hud-left: clamp(78px, 9vw, 154px);
   --mirror-height: clamp(38px, 7.2dvh, 72px);
@@ -82,10 +85,10 @@ input {
   z-index: 10;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   width: 100%;
   height: var(--menu-height);
-  padding: 0 32px;
+  padding: 0 var(--menu-gutter) 0 calc(var(--menu-gutter) + 106px);
   border-bottom: 1px solid var(--line);
   background: var(--bar);
 }
@@ -99,6 +102,36 @@ input {
   font-weight: 800;
   letter-spacing: 0.16em;
   text-decoration: none;
+}
+
+.menu-toggle {
+  position: absolute;
+  top: max(calc((var(--menu-height) - var(--menu-toggle-size)) / 2), env(safe-area-inset-top));
+  left: max(var(--menu-toggle-left), env(safe-area-inset-left));
+  z-index: 11;
+  min-width: var(--menu-toggle-size);
+  min-height: var(--menu-toggle-size);
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.menu-toggle:hover {
+  border-color: var(--line);
+  background: var(--panel-hover);
+}
+
+.site-shell.is-moving .menu-toggle {
+  top: max(9px, env(safe-area-inset-top));
+  border-color: var(--line);
+  background: var(--bar);
+}
+
+.site-shell.is-moving .menu-toggle .brand-name {
+  display: none;
 }
 
 .brand-mark {
@@ -156,6 +189,7 @@ input {
 }
 
 .menu-button:focus-visible,
+.menu-toggle:focus-visible,
 .setting-row:focus-visible,
 .ship-setting select:focus-visible,
 .profile-input:focus-visible {
@@ -703,9 +737,13 @@ input {
 }
 
 @media (max-width: 700px) {
-  .topbar {
-    padding-right: 12px;
-    padding-left: 12px;
+  .site-shell {
+    --menu-gutter: 12px;
+    --menu-toggle-left: 6px;
+  }
+
+  .site-shell.is-moving .score-hud {
+    left: max(62px, calc(env(safe-area-inset-left) + 54px));
   }
 
   #settings-toggle > span,
@@ -1971,10 +2009,6 @@ input {
     --menu-height: 60px;
   }
 
-  .topbar {
-    padding: 0 12px;
-  }
-
   .brand {
     gap: 8px;
     font-size: 11px;
@@ -2681,11 +2715,11 @@ input {
     top: calc(var(--hud-top) + 63px);
   }
 
-  .topbar .brand {
-    gap: 0;
+  .topbar {
+    padding-left: calc(var(--menu-gutter) + var(--menu-toggle-size));
   }
 
-  .topbar .brand > span:last-child,
+  .menu-toggle .brand-name,
   #settings-toggle > span,
   .user-button > span:not(.user-avatar),
   .user-button .chevron {
@@ -2814,13 +2848,12 @@ input {
   </head>
   <body>
     <div class="site-shell">
+      <button class="brand menu-toggle" id="menu-toggle" type="button" aria-label="Game menu" aria-controls="main-menu" aria-expanded="true">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+        <span class="brand-name" aria-hidden="true">GAME</span>
+      </button>
       <header class="topbar">
-        <a class="brand" href="./" aria-label="Game home">
-          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
-          <span>GAME</span>
-        </a>
-
-        <nav class="top-menu" aria-label="Main menu">
+        <nav class="top-menu" id="main-menu" aria-label="Main menu">
           <button class="menu-button new-game-button" id="new-game" type="button">
             <span class="plus-icon" aria-hidden="true">+</span>
             <span>Training</span>
@@ -7096,6 +7129,7 @@ const cockpitSparks = document.querySelector('#cockpit-sparks');
 const shell = document.querySelector('.site-shell');
 const topbar = document.querySelector('.topbar');
 const settingsToggle = document.querySelector('#settings-toggle');
+const menuToggle = document.querySelector('#menu-toggle');
 const shipModelSelect = document.querySelector('#ship-model');
 const userToggle = document.querySelector('#user-toggle');
 const settingsMenu = document.querySelector('#settings-menu');
@@ -7238,6 +7272,7 @@ let lastReadout = 0;
 const MENU_REVEAL_DELAY = 1;
 let menuStoppedFor = MENU_REVEAL_DELAY;
 let menuIsHidden = false;
+let manualMenu = null;
 
 function scheduleFrame() {
   if (!document.hidden && animationFrame === null) animationFrame = requestAnimationFrame(frame);
@@ -7271,6 +7306,7 @@ function clearTraining() {
   trainingFinished = false;
   trainingClock.hidden = true;
   trainingFinish.hidden = true;
+  menuToggle.disabled = false;
   topbar.inert = menuIsHidden;
 }
 
@@ -7315,6 +7351,7 @@ function showFlightResults(result, elapsedMs, pilotResult = null) {
   resultStandings.hidden = !race;
   trainingRestart.textContent = race ? 'Back to flight' : 'Train again';
   topbar.inert = true;
+  menuToggle.disabled = true;
   trainingFinish.hidden = false;
   roomInvite.hidden = true;
   trainingRestart.focus({ preventScroll: true });
@@ -7450,14 +7487,21 @@ function setMenuHidden(hidden) {
   // Inert removes invisible menu buttons and fields from keyboard navigation.
   topbar.inert = hidden;
   topbar.setAttribute('aria-hidden', String(hidden));
+  menuToggle.setAttribute('aria-expanded', String(!hidden));
   shell.classList.toggle('is-moving', hidden);
+}
+
+function closeGameMenu() {
+  manualMenu = menuStoppedFor >= MENU_REVEAL_DELAY ? false : null;
+  setMenuHidden(true);
+  redraw();
 }
 
 function updateMenuVisibility(delta) {
   const isMoving = finishView ? finishView.elapsed < FINISH_FLYBY_SECONDS
     : flight.crashState === 'falling' || Math.hypot(flight.speed, flight.lateralSpeed) > 0.5;
   menuStoppedFor = isMoving ? 0 : Math.min(MENU_REVEAL_DELAY, menuStoppedFor + Math.max(0, delta));
-  setMenuHidden(isMoving || menuStoppedFor < MENU_REVEAL_DELAY);
+  setMenuHidden(manualMenu === null ? isMoving || menuStoppedFor < MENU_REVEAL_DELAY : !manualMenu);
 }
 
 function updateText(element, value) {
@@ -7981,7 +8025,8 @@ function frame(time) {
     updateFpsReadout();
   }
   drawFrame(time, moving || activeInput);
-  const keepAwake = moving || activeInput || sceneDirty || flight.damageFlash > 0 || menuIsHidden;
+  const keepAwake = moving || activeInput || sceneDirty || flight.damageFlash > 0
+    || (manualMenu === null && menuIsHidden && menuStoppedFor < MENU_REVEAL_DELAY);
   if (!keepAwake || time - lastReadout > 100) {
     updateReadouts();
     updatePilot();
@@ -8015,6 +8060,16 @@ function showToast(message) {
   toastTimer = window.setTimeout(() => { toast.hidden = true; }, 2600);
 }
 
+menuToggle.addEventListener('click', () => {
+  if (!trainingFinish.hidden) return;
+  if (menuIsHidden) {
+    manualMenu = true;
+    setMenuHidden(false);
+    redraw();
+  } else {
+    closeGameMenu();
+  }
+});
 settingsToggle.addEventListener('click', () => toggleMenu(settingsMenu, settingsToggle));
 shipModelSelect.addEventListener('change', () => {
   selectedShipModel = normalizeCraftModelId(shipModelSelect.value);
@@ -8042,6 +8097,7 @@ function startTraining() {
   updateTrainingClock();
   resetClock();
   menuStoppedFor = MENU_REVEAL_DELAY;
+  manualMenu = null;
   setMenuHidden(false);
   updateDamageDisplay(flight.crashState);
   updateReadouts();
@@ -8077,6 +8133,7 @@ trainingRestart.addEventListener('click', () => {
   }
   if (room.active) exitRoom();
   trainingFinish.hidden = true;
+  menuToggle.disabled = false;
   topbar.inert = menuIsHidden;
   controls.reset();
   showQuickInvitation();
@@ -8182,6 +8239,7 @@ function exitRoom(message, { keepResults = false } = {}) {
   if (!keepResults) clearTraining();
   resetClock();
   menuStoppedFor = MENU_REVEAL_DELAY;
+  manualMenu = null;
   setMenuHidden(false);
   if (keepResults) topbar.inert = true;
   updateDamageDisplay(flight.crashState);
@@ -8441,6 +8499,7 @@ async function enterRoom(code, quickAction = null, inviteCode = null) {
     }
     const tube = room.tubeCourse;
     roomCourse = tube ? createMultiplayerCourse(tube.seed, tube.version) : null;
+    manualMenu = null;
     clearTraining();
     pilot = null;
     controls.reset();
@@ -8538,7 +8597,10 @@ document.addEventListener('keydown', event => {
     (focusStandings ? resultStandingsScroll : trainingRestart).focus({ preventScroll: true });
     return;
   }
-  if (event.key === 'Escape') closeMenus();
+  if (event.key === 'Escape') {
+    if (manualMenu === true && !roomDialog.open && trainingFinish.hidden) closeGameMenu();
+    else closeMenus();
+  }
   const key = event.key?.toLowerCase();
   const fireKey = event.code === 'KeyF' || key === 'f'
     || ((event.code === 'Space' || key === ' ') && !event.target.closest('button, a'));
