@@ -320,6 +320,7 @@ input {
 .multiplayer-create,
 .multiplayer-quick,
 .multiplayer-join,
+.multiplayer-start-race,
 .multiplayer-leave {
   min-height: 42px;
   padding: 10px 13px;
@@ -338,12 +339,16 @@ input {
   margin-top: 12px;
 }
 
-.multiplayer-quick {
-  width: 100%;
-  margin-top: 12px;
+.multiplayer-quick,
+.multiplayer-start-race {
   border-color: #8ed9c0;
   background: #357467;
   color: #eefff5;
+}
+
+.multiplayer-quick {
+  width: 100%;
+  margin-top: 12px;
 }
 
 .multiplayer-quick-help {
@@ -361,6 +366,7 @@ input {
 .multiplayer-create:hover,
 .multiplayer-quick:hover,
 .multiplayer-join:hover,
+.multiplayer-start-race:hover:not(:disabled),
 .multiplayer-leave:hover {
   border-color: #a3e7d2;
   background: #315f59;
@@ -756,12 +762,29 @@ input {
   font-size: 11px;
 }
 
+.multiplayer-start-race {
+  min-height: 44px;
+  width: 100%;
+}
+
+.multiplayer-race-status {
+  margin: 6px 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.multiplayer-race-status:empty {
+  margin: 5px 0;
+}
+
 .multiplayer-close:focus-visible,
 .multiplayer-input:focus-visible,
 .multiplayer-create:focus-visible,
 .multiplayer-quick:focus-visible,
 .multiplayer-join:focus-visible,
 .multiplayer-retry:focus-visible,
+.multiplayer-start-race:focus-visible,
 .multiplayer-leave:focus-visible {
   outline: 2px solid #b1f4db;
   outline-offset: 3px;
@@ -769,6 +792,7 @@ input {
 
 .multiplayer-dialog button:disabled,
 .multiplayer-dialog input:disabled,
+.multiplayer-start-race:disabled,
 .multiplayer-leave:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -2940,6 +2964,8 @@ input {
                 <div><span class="multiplayer-room-caption">Room</span><strong id="multiplayer-room-code">------</strong></div>
                 <div><span class="multiplayer-room-caption">Pilots</span><strong id="multiplayer-count">1</strong></div>
               </div>
+              <button class="multiplayer-start-race" id="multiplayer-start-race" type="button" aria-describedby="multiplayer-race-status" disabled hidden>Start race</button>
+              <p class="multiplayer-race-status" id="multiplayer-race-status" role="status" aria-atomic="true" hidden></p>
               <button class="multiplayer-leave" id="multiplayer-leave" type="button">Leave room</button>
             </section>
           </div>
@@ -6732,7 +6758,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, enablePrivateRace = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -6853,8 +6879,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     // Roster and phase transitions need a HUD refresh; subsecond countdown
     // ticks do not need to wake a still canvas on every server response.
     const match = snapshot.match;
+    session.isRace = Boolean(match);
+    session.privateRaceReady = snapshot.privateRaceReady === true;
     const nextMatchKey = match ? JSON.stringify([
       match.phase,
+      match.raceId,
       match.phase === 'countdown' ? Math.ceil(Math.max(0, match.remainingMs) / 1000) : null,
       match.pilots.map(({ id, name, status }) => [id, name, status]),
     ]) : '';
@@ -6935,7 +6964,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       session.portalGates = portalState.gates;
       const { jump } = portalState;
       if (jump && jump.id > session.portalAck) {
-        if (jump.kind === 'respawn') session.pendingHits.clear();
+        if (jump.kind === 'respawn' || jump.kind === 'race-start') session.pendingHits.clear();
+        if (jump.kind === 'race-start') {
+          session.ballisticMissiles.clear();
+          session.pendingMissileAcks.clear();
+          session.combat = null;
+        }
         onPortalJump(jump.pose, jump);
         session.portalAck = jump.id;
         changed = true;
@@ -6978,7 +7012,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           speed: document.hidden ? 0 : speed,
           lateralSpeed: document.hidden ? 0 : lateralSpeed,
         };
-        if (current.raceScore && Number.isSafeInteger(ship.score)) body.score = ship.score;
+        if (current.isRace && current.raceScore && Number.isSafeInteger(ship.score)) body.score = ship.score;
         if (current.poseTimeline) {
           body.sampleTime = began;
           const collisionFlash = ship.damageFlash > 0 && ship.hullWarning !== 'LASER HIT';
@@ -7049,6 +7083,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       } else if (enableRaceRecovery && portals) {
         candidates.unshift({ ...candidates[0], raceRecovery: true });
       }
+      if (enablePrivateRace && readPose && onPortalJump && !portals) {
+        candidates.unshift({ ...candidates[0], poseRelay: true, privateRace: true, racePortals: true,
+          ...(enableRaceRecovery && { raceRecovery: true }) });
+      }
       const selectedModelId = readModelId?.();
       for (const candidate of candidates) {
         try {
@@ -7092,6 +7130,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         finishSegment: snapshot.finishSegment === true,
         raceScore: poseRelay && snapshot.raceScore === true,
         raceRecovery: poseRelay && enableRaceRecovery && snapshot.raceRecovery === true,
+        privateRace: poseRelay && enablePrivateRace && snapshot.privateRace === true,
+        privateRaceReady: false, isRace: false, raceSequence: 0, startingRace: false,
         recoverySequence: 0, recovering: false,
         laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
         missileCombat: poseRelay && enableMissiles && snapshot.missileCombat === true,
@@ -7099,7 +7139,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         ballisticMissiles: new Map(), pendingMissileAcks: new Set(),
         combat: null, combatTime: -Infinity, combatOffset: NaN, bestCombatRtt: Infinity, combatDisplayTime: -Infinity,
         laserAck: 0, pendingHits: new Map(), shotSequence: 0, firing: new Set(),
-        portalEnabled: poseRelay && Boolean(onPortalJump) && Array.isArray(snapshot.racePortals?.gates),
+        portalEnabled: poseRelay && Boolean(onPortalJump) && (snapshot.privateRace === true || Array.isArray(snapshot.racePortals?.gates)),
         portalKey: '', portalGates: [], portalAck: 0,
         spawn: poseRelay ? ownPilot.ship : undefined,
         rtt: 0, gap: 50, lastSampleTime: null, ownDelay: 0, remoteDelay: 75,
@@ -7117,6 +7157,25 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     const { token } = session;
     reset();
     void call('leave', { token }).catch(() => {});
+  }
+
+  async function startRace() {
+    const current = session;
+    if (!current?.privateRace || !current.privateRaceReady || current.startingRace) return false;
+    current.startingRace = true;
+    const began = performance.now();
+    try {
+      const snapshot = await call('start-race', { token: current.token, sequence: ++current.raceSequence }, { signal: current.controller.signal });
+      if (current !== session) return false;
+      current.lastResponse = performance.now();
+      if (snapshot.revision > current.lastRevision) {
+        accept(snapshot, began);
+        current.lastRevision = snapshot.revision;
+      }
+      return snapshot.started === true;
+    } finally {
+      current.startingRace = false;
+    }
   }
 
   async function respawn() {
@@ -7228,6 +7287,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     get laserCombat() { return Boolean(session?.laserCombat); },
     get missileCombat() { return Boolean(session?.missileCombat); },
     get raceRecovery() { return Boolean(session?.raceRecovery); },
+    get privateRace() { return Boolean(session?.privateRace); },
+    get privateRaceReady() { return Boolean(session?.privateRaceReady); },
     get combat() { return session?.combat; },
     get combatTime() { return combatDisplayTime(); },
     get portalGates() { return session?.portalGates; },
@@ -7243,8 +7304,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     }),
     quickJoin: (code, name) => enter('quick-join', { name, code }),
     create: name => enter('create', { name }),
-    join: (code, name, options) => enter('join', { code, name }, options),
-    leave, sample, fire, respawn, takeLaserHits,
+    join: (code, name, options) => enter('join', {
+      code, name, ...(options?.raceInviteId && { raceInviteId: options.raceInviteId }),
+    }, options),
+    leave, sample, fire, startRace, respawn, takeLaserHits,
   };
 }
 
@@ -7334,6 +7397,8 @@ const roomToggle = document.querySelector('#multiplayer-toggle');
 const roomMenu = document.querySelector('#multiplayer-menu');
 const roomMenuCode = document.querySelector('#multiplayer-room-code');
 const roomCount = document.querySelector('#multiplayer-count');
+const roomStartRace = document.querySelector('#multiplayer-start-race');
+const roomRaceStatus = document.querySelector('#multiplayer-race-status');
 const roomInvite = document.querySelector('#multiplayer-invite');
 const roomInviteText = document.querySelector('#multiplayer-invite-text');
 const roomInviteAccept = document.querySelector('#multiplayer-invite-accept');
@@ -7400,6 +7465,9 @@ let roomEntryKind = '';
 let roomCheckController = null;
 let roomEntryController = null;
 let roomMatch = null;
+let roomPilotCount = 0;
+let startingPrivateRace = false;
+let dismissedPrivateRaceId;
 let roomExitTimer;
 let resultsSignature = '';
 let opponentGaps = new Map();
@@ -7416,7 +7484,10 @@ let defaultRoomInvitation = null;
 let dismissedDefaultActivation;
 let defaultRoomController;
 let defaultRoomTimer;
+let defaultRoomInviteDeadline = 0;
+let defaultRoomInviteTimer;
 let defaultRoomSwitch = false;
+let selectedRaceInviteId;
 let autoJoinWaiting = false;
 let toastTimer;
 let trainingTimer;
@@ -7549,7 +7620,12 @@ const room = createMultiplayer({
   enableSmoothTube: true,
   tubeCourseVersion: TUBE_COURSE_VERSION,
   enableRaceRecovery: true,
+  enablePrivateRace: true,
   onPortalJump(pose, jump) {
+    if (jump?.kind === 'race-start') {
+      if (roomSpawn) preparePrivateRace(pose);
+      return;
+    }
     if (jump?.kind === 'respawn') {
       resetFlightAtStart(pose, flight, true);
       completeRecovery();
@@ -7590,9 +7666,11 @@ const room = createMultiplayer({
   },
   onSnapshot(snapshot, changed, needsFrame) {
     if (roomMenuCode.textContent !== snapshot.code) roomMenuCode.textContent = snapshot.code;
-    const count = `${snapshot.players.length} / 6`;
+    roomPilotCount = snapshot.players.length;
+    const count = `${roomPilotCount} / 6`;
     if (roomCount.textContent !== count) roomCount.textContent = count;
     showRoomMatch(snapshot.match || null);
+    updatePrivateRaceButton();
     if (defaultRoomInvitation) showDefaultRoomInvitation();
     if (changed) redraw();
     else if (needsFrame) scheduleFrame();
@@ -7676,7 +7754,14 @@ function updateRoomCountdown() {
   window.clearTimeout(countdownTimer);
   countdownTimer = undefined;
   let label = '';
-  if (roomMatch?.phase === 'waiting') label = 'Waiting for a second pilot';
+  if (roomMatch?.phase === 'waiting') {
+    if (roomMatch.privateRace) {
+      const remaining = countdownDeadline - performance.now();
+      const seconds = Math.max(0, Math.ceil(remaining / 1000));
+      label = seconds ? `Waiting for pilots · ${seconds}s` : 'Waiting for pilots';
+      if (seconds > 0) countdownTimer = window.setTimeout(updateRoomCountdown, Math.max(1, remaining - (seconds - 1) * 1000));
+    } else label = 'Waiting for a second pilot';
+  }
   else if (roomMatch?.phase === 'countdown') {
     const remaining = countdownDeadline - performance.now();
     const seconds = Math.max(1, Math.min(3, Math.ceil(remaining / 1000)));
@@ -7710,11 +7795,13 @@ function shortGap(gap) {
 
 function showRoomMatch(match) {
   const previousPhase = roomMatch?.phase;
+  const previousRaceId = roomMatch?.raceId;
   const phase = match?.phase;
   roomMatch = match;
   if (flight.crashState === 'wrecked') updateRecoveryControls();
-  if (previousPhase !== phase) {
-    countdownDeadline = phase === 'countdown' ? performance.now() + match.remainingMs : 0;
+  if (previousPhase !== phase || previousRaceId !== match?.raceId) {
+    countdownDeadline = phase === 'countdown' || (phase === 'waiting' && match.privateRace)
+      ? performance.now() + match.remainingMs : 0;
     goUntil = previousPhase === 'countdown' && phase === 'racing' ? performance.now() + 650 : 0;
     updateRoomCountdown();
   }
@@ -7802,9 +7889,14 @@ function updateRoomAutoExit() {
     roomExitTimer = undefined;
     return;
   }
+  if (roomMatch.privateRace && dismissedPrivateRaceId === roomMatch.raceId) return;
   if (trainingFinish.hidden) showFlightResults(flight, own.elapsedMs ?? own.finishMs, own);
   showRaceStandings(roomMatch, own);
   if (!matchComplete) return;
+  if (roomMatch.privateRace) {
+    updateText(trainingRestart, 'Back to room');
+    return;
+  }
   if (roomExitTimer !== undefined) return;
   roomExitTimer = window.setTimeout(() => exitRoom(undefined, { keepResults: true }), ROOM_RESULT_MS);
 }
@@ -7997,6 +8089,32 @@ function resetFlightAtStart(spawn, previous = null, multiplayer = true) {
   updateDamageDisplay(previous?.crashState);
 }
 
+function preparePrivateRace(pose) {
+  const previous = flight;
+  finishView = null;
+  dismissedPrivateRaceId = undefined;
+  recoveryInFlight = null;
+  lastLockId = null;
+  combatWasOnScreen = false;
+  shell.classList.toggle('is-finish-view', false);
+  shell.classList.toggle('is-targeted', false);
+  window.clearTimeout(cockpitSparkTimer);
+  cockpitSparks.replaceChildren();
+  roomSpawn = pose;
+  resetFlightAtStart(pose);
+  clearTraining();
+  closeMenus();
+  controls.reset();
+  resetClock();
+  menuStoppedFor = MENU_REVEAL_DELAY;
+  manualMenu = null;
+  setMenuHidden(false);
+  updateDamageDisplay(previous.crashState);
+  updateReadouts();
+  canvas.focus({ preventScroll: true });
+  redraw();
+}
+
 function startFinishView(previous = null) {
   if (finishView) return;
   const camera = { ...flight };
@@ -8050,6 +8168,7 @@ function simulate(input, relay = false) {
   const previousCrashState = flight.crashState;
   if (relay && roomMatch?.phase === 'waiting') return;
   if (relay && roomMatch?.phase === 'countdown') return;
+  if (relay && roomMatch?.privateRace && roomMatch.phase === 'finished') return;
   if (relay && flight.crashState === 'wrecked') {
     if (!roomMatch && (roomWreckedFor += FLIGHT_STEP) >= ROOM_RESPAWN_SECONDS) {
       resetFlightAtStart(roomSpawn, flight);
@@ -8129,7 +8248,7 @@ function drawFrame(time, moving) {
     serverTime,
     lockedTargetId: !finishView && !flight.crashState ? room.combat?.lock?.id : null,
     racePortals: room.portalGates,
-    portalRoomId: room.active ? roomMenuCode.textContent : null,
+    portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
   });
   combatWasOnScreen = hasVisibleShots(laserShots, serverTime);
   updateCockpitOpacity();
@@ -8294,7 +8413,17 @@ trainingRestart.addEventListener('click', () => {
     startTraining();
     return;
   }
-  if (room.active) exitRoom();
+  if (room.active && roomMatch?.privateRace && roomMatch.phase === 'finished') {
+    dismissedPrivateRaceId = roomMatch.raceId;
+    finishView = null;
+    shell.classList.toggle('is-finish-view', false);
+    updateRoomCountdown();
+    menuStoppedFor = MENU_REVEAL_DELAY;
+    manualMenu = null;
+    setMenuHidden(false);
+  } else if (room.active) {
+    exitRoom();
+  }
   trainingFinish.hidden = true;
   menuToggle.disabled = false;
   topbar.inert = menuIsHidden;
@@ -8378,11 +8507,48 @@ function updateRoomMenuButton() {
     roomToggle.setAttribute('aria-haspopup', 'dialog');
     roomToggle.removeAttribute('aria-expanded');
   }
+  updatePrivateRaceButton();
+}
+
+function updatePrivateRaceButton() {
+  const available = room.active && room.privateRace && room.code === defaultRoomCode;
+  if (!available && roomStartRace.hidden) return;
+  roomStartRace.hidden = !available;
+  roomRaceStatus.hidden = !available;
+  if (!available) return;
+  roomStartRace.disabled = startingPrivateRace || !room.privateRaceReady;
+  const status = startingPrivateRace ? 'Starting…'
+    : roomMatch?.phase === 'waiting' ? 'Waiting for friends to join.'
+      : roomMatch?.phase === 'countdown' ? 'Countdown in progress.'
+      : roomMatch?.phase === 'racing' ? 'Race in progress.'
+        : !room.privateRaceReady ? 'Waiting for all pilots to use the latest version.'
+          : roomPilotCount < 2 ? 'Invite friends for 5 seconds.' : 'Ready to race.';
+  updateText(roomRaceStatus, status);
+}
+
+async function startPrivateRace() {
+  if (roomStartRace.hidden || roomStartRace.disabled) return;
+  const player = room.playerId;
+  startingPrivateRace = true;
+  updatePrivateRaceButton();
+  try {
+    await room.startRace();
+  } catch (error) {
+    if (room.playerId === player) showToast(error.status ? error.message : 'Could not start the race. Please try again.');
+  } finally {
+    if (room.playerId === player) {
+      startingPrivateRace = false;
+      updatePrivateRaceButton();
+    }
+  }
 }
 
 function exitRoom(message, { keepResults = false } = {}) {
   if (roomMatch) dismissedInvitationCode = roomMenuCode.textContent;
   room.leave();
+  startingPrivateRace = false;
+  dismissedPrivateRaceId = undefined;
+  roomPilotCount = 0;
   roomCourse = null;
   recoveryInFlight = null;
   lastLockId = null;
@@ -8416,6 +8582,7 @@ function exitRoom(message, { keepResults = false } = {}) {
   if (message) showToast(message);
   scheduleInvitationCheck(0);
   showDefaultRoomInvitation();
+  updatePrivateRaceButton();
   scheduleDefaultRoomCheck(0);
 }
 
@@ -8486,15 +8653,24 @@ function showQuickInvitation() {
 
 function showDefaultRoomInvitation() {
   const invitation = defaultRoomInvitation;
+  window.clearTimeout(defaultRoomInviteTimer);
+  const raceInvite = invitation?.phase === 'waiting' || invitation?.phase === 'countdown';
+  const remaining = raceInvite ? defaultRoomInviteDeadline - performance.now() : 0;
   const show = invitation?.code === defaultRoomCode && invitation.activationId !== dismissedDefaultActivation
-    && room.code !== defaultRoomCode && !roomDialog.open && !document.hidden && trainingFinish.hidden;
+    && (!raceInvite || remaining > 0) && room.code !== defaultRoomCode && !roomDialog.open && !document.hidden && trainingFinish.hidden;
   defaultRoomInvite.hidden = !show;
   if (!show) return;
-  updateText(defaultRoomInviteText, `${invitation.hostName} is in ${invitation.code} · ${invitation.playerCount} ${invitation.playerCount === 1 ? 'pilot' : 'pilots'}`);
-  updateText(defaultRoomInviteAccept, room.active ? 'Switch room' : 'Join room');
+  const seconds = Math.ceil(remaining / 1000);
+  if (raceInvite) {
+    updateText(defaultRoomInviteText, `${invitation.hostName} invited you to race in ${invitation.code} · ${seconds}s`);
+    defaultRoomInviteTimer = window.setTimeout(showDefaultRoomInvitation, Math.max(1, remaining - (seconds - 1) * 1000));
+  } else {
+    updateText(defaultRoomInviteText, `${invitation.hostName} is in ${invitation.code} · ${invitation.playerCount} ${invitation.playerCount === 1 ? 'pilot' : 'pilots'}`);
+  }
+  updateText(defaultRoomInviteAccept, raceInvite ? 'Join race' : room.active ? 'Switch room' : 'Join room');
 }
 
-function scheduleDefaultRoomCheck(delay = 2200) {
+function scheduleDefaultRoomCheck(delay = 1250) {
   window.clearTimeout(defaultRoomTimer);
   if (!defaultRoomCode || room.code === defaultRoomCode || document.hidden || isStaticRoomPage()) return;
   defaultRoomTimer = window.setTimeout(checkDefaultRoomInvitation, delay);
@@ -8505,12 +8681,13 @@ async function checkDefaultRoomInvitation() {
   const code = defaultRoomCode;
   const controller = new AbortController();
   defaultRoomController = controller;
-  let delay = 2200;
+  let delay = 1250;
   try {
     const { invitation } = await room.roomStatus(code, { signal: controller.signal });
     if (!controller.signal.aborted && code === defaultRoomCode) {
       roomServerReadyUntil = performance.now() + 15000;
       defaultRoomInvitation = invitation;
+      defaultRoomInviteDeadline = performance.now() + (invitation?.remainingMs || 0);
       showDefaultRoomInvitation();
     }
   } catch {
@@ -8546,6 +8723,7 @@ function saveDefaultRoom() {
     // Keep the in-memory choice for this page.
   }
   showDefaultRoomInvitation();
+  updatePrivateRaceButton();
   scheduleDefaultRoomCheck(0);
 }
 
@@ -8702,7 +8880,7 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
   const name = roomName.value.trim() || 'Player 1';
   const joinCode = code?.trim().toUpperCase();
   const version = ++roomRequestVersion;
-  const switchController = switchRoom ? new AbortController() : null;
+  const switchController = switchRoom || selectedRaceInviteId ? new AbortController() : null;
   if (switchController) roomEntryController = switchController;
   let ownsEntry = false;
   roomBusy = true;
@@ -8728,7 +8906,10 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     if (quickAction === 'join') await room.quickJoin(inviteCode, name);
     else if (quickAction === 'start') await room.quickStart(name, inviteCode);
     else if (joinCode) {
-      if (switchRoom) await room.join(joinCode, name, { switchRoom: true, signal: switchController.signal });
+      const raceInviteId = selectedRaceInviteId;
+      if (switchRoom || raceInviteId) await room.join(joinCode, name, {
+        switchRoom, signal: switchController?.signal, raceInviteId,
+      });
       else await room.join(joinCode, name);
     }
     else await room.create(name);
@@ -8744,6 +8925,8 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
       finishView = null;
       lastLockId = null;
       combatWasOnScreen = false;
+      startingPrivateRace = false;
+      dismissedPrivateRaceId = undefined;
       shell.classList.toggle('is-finish-view', false);
       shell.classList.toggle('is-targeted', false);
       window.clearTimeout(cockpitSparkTimer);
@@ -8796,7 +8979,10 @@ roomToggle.addEventListener('click', () => {
   if (room.active) toggleMenu(roomMenu, roomToggle);
   else void openRoomDialog(true);
 });
-roomCode.addEventListener('input', () => { autoJoinWaiting = false; });
+roomCode.addEventListener('input', () => {
+  autoJoinWaiting = false;
+  selectedRaceInviteId = undefined;
+});
 roomQuick.addEventListener('click', () => {
   const invitation = quickInvitation;
   void enterRoom(null, invitation ? 'join' : 'start', invitation?.code);
@@ -8820,6 +9006,8 @@ defaultRoomInviteAccept.addEventListener('click', () => {
   if (!defaultRoomInvitation || defaultRoomInvite.hidden || roomDialog.open || roomPendingEntry) return;
   const switchRoom = room.active;
   const code = defaultRoomInvitation.code;
+  const raceInvite = defaultRoomInvitation.phase === 'waiting' || defaultRoomInvitation.phase === 'countdown';
+  selectedRaceInviteId = raceInvite ? defaultRoomInvitation.activationId : undefined;
   defaultRoomSwitch = switchRoom;
   closeMenus();
   roomName.value ||= playerNameInput.value.trim() || 'Player 1';
@@ -8845,6 +9033,7 @@ roomDialog.addEventListener('close', () => {
   roomEntryController?.abort();
   autoJoinWaiting = false;
   defaultRoomSwitch = false;
+  selectedRaceInviteId = undefined;
   ++roomRequestVersion;
   roomBusy = false;
   setRoomControls();
@@ -8858,6 +9047,7 @@ document.querySelector('#multiplayer-leave').addEventListener('click', () => {
   exitRoom('You left the room.');
   canvas.focus({ preventScroll: true });
 });
+roomStartRace.addEventListener('click', () => void startPrivateRace());
 
 playerNameInput.addEventListener('input', updatePlayerName);
 updatePlayerName();
@@ -8892,6 +9082,7 @@ document.addEventListener('visibilitychange', () => {
     window.clearTimeout(invitationTimer);
     invitationController?.abort();
     window.clearTimeout(defaultRoomTimer);
+    window.clearTimeout(defaultRoomInviteTimer);
     defaultRoomController?.abort();
     showQuickInvitation();
     showDefaultRoomInvitation();
@@ -8920,6 +9111,7 @@ window.addEventListener('pagehide', () => {
   window.clearTimeout(invitationTimer);
   invitationController?.abort();
   window.clearTimeout(defaultRoomTimer);
+  window.clearTimeout(defaultRoomInviteTimer);
   defaultRoomController?.abort();
 });
 

@@ -910,6 +910,7 @@ const PLAYER_TIMEOUT = 45 * 1000;
 const INPUT_TIMEOUT = 500;
 const RESPAWN_DELAY = 3000;
 const QUICK_COUNTDOWN_MS = 3000;
+const PRIVATE_RACE_WAIT_MS = 5000;
 const QUICK_RECOVERY_MS = 20000;
 const MAX_BODY_BYTES = 4096;
 const MAX_PENDING_REQUESTS = 64;
@@ -918,7 +919,7 @@ const MAX_HISTORY_ITEMS = 8192;
 const RACE_RING_COUNT = MULTIPLAYER_FINISH_INDEX + 1;
 const MAX_RACE_SCORE = 5 * RACE_RING_COUNT * (RACE_RING_COUNT + 1);
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const WRITE_ACTIONS = new Set(['create', 'join', 'quick-start', 'quick-join', 'sync', 'fire', 'respawn', 'leave']);
+const WRITE_ACTIONS = new Set(['create', 'join', 'quick-start', 'quick-join', 'start-race', 'sync', 'fire', 'respawn', 'leave']);
 const LOCK_RANGE = 7000;
 const LOCK_FACING = Math.cos(Math.PI / 4);
 const LASER_SPEED = 39000;
@@ -1129,6 +1130,7 @@ function entryCapabilities(body, fields) {
   const missileCombat = laserCombat && body.missileCombat === true;
   const racePortals = poseRelay && body.racePortals === true;
   const raceRecovery = racePortals && body.raceRecovery === true;
+  const privateRace = racePortals && body.privateRace === true;
   const smoothTube = body.smoothTube === true;
   const hasModel = Object.hasOwn(body, 'modelId');
   if (poseRelay) fields.push('poseRelay');
@@ -1136,6 +1138,7 @@ function entryCapabilities(body, fields) {
   if (missileCombat) fields.push('missileCombat');
   if (racePortals) fields.push('racePortals');
   if (raceRecovery) fields.push('raceRecovery');
+  if (privateRace) fields.push('privateRace');
   if (smoothTube) fields.push('smoothTube');
   if (hasModel) fields.push('modelId');
   const versionedTube = smoothTube && Object.hasOwn(body, 'tubeCourseVersion');
@@ -1147,7 +1150,7 @@ function entryCapabilities(body, fields) {
     throw new RequestError(400, 'Unsupported tube course version.');
   }
   const tubeCourseVersion = smoothTube ? (body.tubeCourseVersion ?? 1) : 0;
-  return { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, tubeCourseVersion, modelId };
+  return { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, privateRace, tubeCourseVersion, modelId };
 }
 
 function parseOrigin(value, name, protocols = ['http:', 'https:']) {
@@ -1207,17 +1210,26 @@ function raceStandings(room) {
   }));
 }
 
+function canStartPrivateRace(room) {
+  return Boolean(room.activationId && (!room.quick || room.quick.phase === 'finished') && room.players.size > 0
+    && [...room.players.values()].every(player => player.privateRace));
+}
+
 function snapshot(room, revision, players, viewer, now) {
   return {
     code: room.code,
     transportVersion: 2, revision,
     match: room.quick ? {
       phase: room.quick.phase,
-      remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - now)) : 0,
+      remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - now))
+        : room.quick.waitEndsAt !== null ? Math.max(0, Math.ceil(room.quick.waitEndsAt - now)) : 0,
+      ...(room.quick.privateRace && { privateRace: true, raceId: room.quick.raceId }),
       ...(room.quick.recoveryEndsAt !== null && { recoveryRemainingMs: Math.max(0, Math.ceil(room.quick.recoveryEndsAt - now)) }),
       pilots: raceStandings(room),
     } : null,
     players,
+    ...(viewer.privateRace && { privateRaceReady: canStartPrivateRace(room) }),
+    ...(viewer.privateRace && room.activationId && { finishSegment: true, raceScore: true, ...(viewer.raceRecovery && { raceRecovery: true }) }),
     ...(viewer.laserCombat && { combat: combatSnapshot(room, viewer, now) }),
     ...(viewer.racePortals && { racePortals: racePortalSnapshot(room, viewer, now) }),
   };
@@ -1777,7 +1789,7 @@ function recordPortalCourse(room, player, previous, next, now, sourceGapMs) {
 }
 
 function racePortalSnapshot(room, viewer, now) {
-  const leaderId = racePortalLeader(room)?.id ?? null;
+  const leaderId = room.quick ? (racePortalLeader(room)?.id ?? null) : null;
   const gates = [];
   if (leaderId) {
     for (const gate of room.quick.portalRace.gates) {
@@ -1840,8 +1852,16 @@ function createMultiplayerService({
   function advanceQuick(room, now) {
     const match = room.quick;
     if (!match) return;
+    if (match.phase === 'waiting' && match.waitEndsAt !== null && now >= match.waitEndsAt) {
+      room.quick = match.previousMatch;
+      return;
+    }
     if (match.phase === 'countdown') {
       if (room.players.size < 2) {
+        if (match.privateRace) {
+          room.quick = null;
+          return;
+        }
         match.phase = 'waiting';
         match.startsAt = null;
       } else if (now >= match.startsAt) {
@@ -1900,24 +1920,31 @@ function createMultiplayerService({
     ship.clearedRings = oldShip.clearedRings;
     ship.missedRings = oldShip.missedRings;
     ship.collectedRunes = oldShip.collectedRunes;
+    resetRaceShip(player, ship, 'respawn', now);
+    pilot.status = 'active';
+    pilot.progress = multiplayerRaceProgress(ship, room.course);
+    delete pilot.elapsedMs;
+    room.quick.recoveryEndsAt = null;
+    room.combatLocks.clear();
+  }
+
+  function resetRaceShip(player, ship, kind, now) {
     player.ship = ship;
-    player.portalJump = { id: ++player.portalJumpId, kind: 'respawn', pose: publicPose(ship) };
+    player.portalJump = { id: ++player.portalJumpId, kind, pose: publicPose(ship) };
     player.portalCooldownUntil = now;
     player.portalSnapUntil = now + PORTAL_SNAP_MS;
     player.usedPortals.clear();
     addPortalTrail(player, ship, now, true);
     player.poseBlocked = true;
+    player.wreckedAt = null;
+    player.input = NEUTRAL_INPUT;
+    player.lastInput = now;
     // Other browsers immediately snap to the new ship. Keep the publisher's
     // timeline, since its performance clock need not match the server clock.
     player.poseSample = { sequence: player.lastSequence + 1, time: (player.poseSample?.time ?? now) + 0.001,
       discontinuity: true, portalJumpId: player.portalJumpId };
     player.poseReceivedAt = now;
     player.laserHits = [];
-    pilot.status = 'active';
-    pilot.progress = multiplayerRaceProgress(ship, room.course);
-    delete pilot.elapsedMs;
-    room.quick.recoveryEndsAt = null;
-    room.combatLocks.clear();
   }
 
   function advertisedQuickRoom(now) {
@@ -1942,11 +1969,56 @@ function createMultiplayerService({
     };
   }
 
-  function regularInvitation(code) {
+  function regularInvitation(code, now) {
     const room = rooms.get(code);
-    if (!room || room.quick || room.players.size === 0 || room.players.size >= ROOM_CAPACITY) return null;
-    return { code: room.code, hostName: room.players.values().next().value.name, playerCount: room.players.size,
-      phase: 'open', activationId: room.activationId };
+    if (room) advanceQuick(room, now);
+    if (!room?.activationId || room.quick?.phase === 'racing' || room.players.size === 0 || room.players.size >= ROOM_CAPACITY) return null;
+    if (room.quick?.phase === 'countdown' && room.quick.pilots.size >= ROOM_CAPACITY) return null;
+    const pendingRace = room.quick?.phase === 'waiting' || room.quick?.phase === 'countdown' ? room.quick : null;
+    return { code: room.code, hostName: pendingRace?.hostName ?? room.players.values().next().value.name, playerCount: room.players.size,
+      phase: pendingRace?.phase ?? 'open', activationId: pendingRace?.activationId ?? room.activationId,
+      ...(pendingRace && { remainingMs: Math.max(0, Math.ceil((pendingRace.startsAt ?? pendingRace.waitEndsAt) - now)) }) };
+  }
+
+  function newRace(privateRace = false, raceId = 0) {
+    return { phase: 'waiting', startsAt: null, startedAt: null, waitEndsAt: null, recoveryEndsAt: null,
+      pilots: new Map(), hostId: null, hostName: '', finishCount: 0,
+      privateRace, raceId, portalRace: { enabled: false, winner: null, gates: [], lastGateZ: 0, lastGateAt: -Infinity,
+        offsetAngle: randomInt(6284) / 1000 } };
+  }
+
+  function addRacePilot(match, player) {
+    if (player.racePortals) match.portalRace.enabled = true;
+    match.pilots.set(player.id, { id: player.id, name: player.name, status: 'active', slot: player.slot, progress: 0, finishMs: null,
+      score: 0, hitsDealt: 0, hitsReceived: 0 });
+    if (!match.hostId) { match.hostId = player.id; match.hostName = player.name; }
+  }
+
+  function beginPrivateCountdown(room, now) {
+    const match = room.quick;
+    room.combatLocks.clear();
+    room.shots = [];
+    for (const player of room.players.values()) {
+      resetRaceShip(player, createFlightState(true, room.course), 'race-start', now);
+      player.lastFiredAt.laser = -Infinity;
+      player.lastFiredAt.missile = -Infinity;
+    }
+    match.phase = 'countdown';
+    match.startsAt = now + QUICK_COUNTDOWN_MS;
+    match.waitEndsAt = null;
+    match.previousMatch = null;
+  }
+
+  function startPrivateRace(room, starter, now) {
+    const match = newRace(true, ++room.raceId);
+    match.activationId = randomUUID();
+    match.previousMatch = room.quick ?? null;
+    match.hostId = starter.id;
+    match.hostName = starter.name;
+    room.quick = match;
+    for (const player of room.players.values()) addRacePilot(match, player);
+    if (room.players.size >= 2) beginPrivateCountdown(room, now);
+    else match.waitEndsAt = now + PRIVATE_RACE_WAIT_MS;
   }
 
   function newRoom(now, { code, quick = false, tubeCourseVersion = 0 } = {}) {
@@ -1959,11 +2031,12 @@ function createMultiplayerService({
     const course = tubeCourseVersion ? createMultiplayerCourse(randomInt(0x100000000), tubeCourseVersion) : null;
     const room = { code, course, createdAt: now, players: new Map(), combatLocks: new Map(), shots: [], nextSalvo: 0 };
     if (quick) {
-      room.quick = { phase: 'waiting', startsAt: null, startedAt: null, recoveryEndsAt: null, pilots: new Map(), hostId: null, hostName: '', finishCount: 0 };
-      room.quick.portalRace = { enabled: false, winner: null, gates: [], lastGateZ: 0, lastGateAt: -Infinity,
-        offsetAngle: randomInt(6284) / 1000 };
+      room.quick = newRace();
       advertisedQuickCode = code;
-    } else room.activationId = randomUUID();
+    } else {
+      room.activationId = randomUUID();
+      room.raceId = 0;
+    }
     rooms.set(code, room);
     return room;
   }
@@ -1974,15 +2047,22 @@ function createMultiplayerService({
     }
   }
 
-  function joinableRoom(code, tubeCourseVersion, now, quickOnly = false) {
+  function joinableRoom(code, { tubeCourseVersion, privateRace }, now, quickOnly = false, raceInviteId = null) {
     const room = rooms.get(code);
+    if (room) advanceQuick(room, now);
+    if (raceInviteId !== null && (!room?.quick?.privateRace || room.quick.activationId !== raceInviteId
+      || !['waiting', 'countdown'].includes(room.quick.phase))) throw new RequestError(409, 'This race invitation has expired.');
     if (!room && !quickOnly) return newRoom(now, { code, tubeCourseVersion });
-    if (!room || (quickOnly && !room.quick)) throw new RequestError(404, 'Room not found or expired.');
+    if (!room || (quickOnly && (!room.quick || room.quick.privateRace))) throw new RequestError(404, 'Room not found or expired.');
     checkRoomCourse(room, tubeCourseVersion);
-    advanceQuick(room, now);
-    if (room.quick?.phase === 'finished') throw new RequestError(409, 'This quick game has finished. Start a new quick game.');
-    if (room.quick?.recoveryEndsAt != null) throw new RequestError(409, 'This quick game is waiting for pilot recovery.');
-    const count = room.quick ? room.quick.pilots.size : room.players.size;
+    if (room.quick?.privateRace) {
+      if (room.quick.phase === 'racing') throw new RequestError(409, 'This room is racing. Join after the race finishes.');
+      if (room.quick.phase !== 'finished' && !privateRace) throw new RequestError(409, 'Update Helios to join this room’s race.');
+    } else {
+      if (room.quick?.phase === 'finished') throw new RequestError(409, 'This quick game has finished. Start a new quick game.');
+      if (room.quick?.recoveryEndsAt != null) throw new RequestError(409, 'This quick game is waiting for pilot recovery.');
+    }
+    const count = room.quick && room.quick.phase !== 'finished' ? room.quick.pilots.size : room.players.size;
     if (count >= ROOM_CAPACITY) throw new RequestError(409, 'This room is full (six pilots).');
     return room;
   }
@@ -2115,34 +2195,36 @@ function createMultiplayerService({
   const timer = setInterval(tick, 1000 / 60);
   timer.unref();
 
-  function newPlayer(room, name, now, { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, tubeCourseVersion, modelId }) {
-    const usedSlots = new Set([...(room.quick?.pilots.values() || room.players.values())].map(player => player.slot));
+  function newPlayer(room, name, now, { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, privateRace, tubeCourseVersion, modelId }) {
+    const slots = room.quick && room.quick.phase !== 'finished' ? room.quick.pilots : room.players;
+    const usedSlots = new Set([...slots.values()].map(player => player.slot));
     let slot = 0;
     while (usedSlots.has(slot)) slot += 1;
     const player = {
       id: randomUUID(), token: randomBytes(32).toString('base64url'), name, slot, poseRelay, laserCombat, missileCombat,
       modelId,
-      racePortals: Boolean(room.quick && racePortals), raceRecovery: Boolean(room.quick && raceRecovery), tubeCourseVersion,
+      racePortals: Boolean((room.quick || privateRace) && racePortals), raceRecovery: Boolean((room.quick || privateRace) && raceRecovery),
+      privateRace, tubeCourseVersion,
       ship: createFlightState(true, room.course), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
       lastSequence: 0, poseSequence: 0, poseSample: null, poseBlocked: false, poseReceivedAt: now,
       lastFireSequence: { laser: 0, missile: 0 }, lastFiredAt: { laser: -Infinity, missile: -Infinity }, lastLaserHit: 0, laserHits: [],
-      lastRespawnSequence: 0,
+      lastRespawnSequence: 0, lastStartRaceSequence: 0,
       portalTrail: [], usedPortals: new Set(), portalJump: null, portalJumpId: 0, portalCooldownUntil: 0, portalSnapUntil: 0,
       historySignature: '', historyRevision: 0,
     };
     room.players.set(player.id, player);
     room.combatLocks.clear();
     sessions.set(player.token, { room, player });
-    if (room.quick) {
+    if (room.quick && room.quick.phase !== 'finished') {
       const match = room.quick;
-      if (player.racePortals) match.portalRace.enabled = true;
-      match.pilots.set(player.id, { id: player.id, name, status: 'active', slot, progress: 0, finishMs: null,
-        score: 0, hitsDealt: 0, hitsReceived: 0 });
-      if (!match.hostId) { match.hostId = player.id; match.hostName = name; }
+      addRacePilot(match, player);
       if (match.phase === 'waiting' && room.players.size >= 2) {
-        match.phase = 'countdown';
-        match.startsAt = now + QUICK_COUNTDOWN_MS;
+        if (match.privateRace) beginPrivateCountdown(room, now);
+        else {
+          match.phase = 'countdown';
+          match.startsAt = now + QUICK_COUNTDOWN_MS;
+        }
       }
       // A full match is permanently retired from public advertising, even if
       // someone later leaves. A new lobby can then be hosted without cycling.
@@ -2155,7 +2237,8 @@ function createMultiplayerService({
     sendJson(response, 200, {
       token: player.token, playerId: player.id,
       ...(player.poseRelay && { poseRelay: true, poseTimeline: true }),
-      ...(player.poseRelay && room.quick && { finishSegment: true, raceScore: true }),
+      ...(player.poseRelay && (room.quick || player.privateRace) && { finishSegment: true, raceScore: true }),
+      ...(player.privateRace && room.activationId && { privateRace: true }),
       ...(player.raceRecovery && { raceRecovery: true }),
       ...(player.laserCombat && { laserCombat: true }),
       ...(player.missileCombat && { missileCombat: true, missileFlight: true }),
@@ -2206,7 +2289,7 @@ function createMultiplayerService({
         available: true, flightBounds: true, quickMultiplayer: true, flightTube: true,
         poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true,
-        smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true,
+        smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true,
       });
       return true;
     }
@@ -2221,8 +2304,9 @@ function createMultiplayerService({
           const params = new URL(request.url, 'http://localhost').searchParams;
           const codes = params.getAll('code');
           const code = roomCode(codes.length === 1 ? codes[0] : null);
-          expire(performance.now());
-          sendJson(response, 200, { invitation: regularInvitation(code) });
+          const now = performance.now();
+          expire(now);
+          sendJson(response, 200, { invitation: regularInvitation(code, now) });
         } catch (error) {
           sendJson(response, error instanceof RequestError ? error.status : 400,
             { error: error instanceof RequestError ? error.message : 'Invalid room status request.' });
@@ -2261,9 +2345,14 @@ function createMultiplayerService({
         const room = newRoom(now, { tubeCourseVersion: capabilities.tubeCourseVersion });
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'join') {
-        const capabilities = entryCapabilities(body, ['code', 'name']);
+        const hasRaceInvite = Object.hasOwn(body, 'raceInviteId');
+        const capabilities = entryCapabilities(body, hasRaceInvite ? ['code', 'name', 'raceInviteId'] : ['code', 'name']);
         const name = playerName(body.name);
-        const room = joinableRoom(roomCode(body.code), capabilities.tubeCourseVersion, now);
+        const invitation = body.raceInviteId;
+        if (hasRaceInvite && (typeof invitation !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(invitation))) {
+          throw new RequestError(400, 'Invalid race invitation.');
+        }
+        const room = joinableRoom(roomCode(body.code), capabilities, now, false, hasRaceInvite ? invitation : null);
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
       } else if (action === 'quick-start') {
         const expectsRoom = Object.hasOwn(body, 'code');
@@ -2283,8 +2372,24 @@ function createMultiplayerService({
       } else if (action === 'quick-join') {
         const capabilities = entryCapabilities(body, ['name', 'code']);
         const name = playerName(body.name);
-        const room = joinableRoom(roomCode(body.code), capabilities.tubeCourseVersion, now, true);
+        const room = joinableRoom(roomCode(body.code), capabilities, now, true);
         sendRoomEntry(response, room, newPlayer(room, name, now, capabilities));
+      } else if (action === 'start-race') {
+        checkKeys(body, ['token', 'sequence']);
+        if (!Number.isSafeInteger(body.sequence) || body.sequence < 1) throw new RequestError(400, 'Invalid race start sequence.');
+        const { room, player } = sessionFor(body.token, now);
+        if (!room.activationId || !player.privateRace) throw new RequestError(409, 'This room does not support private races.');
+        advanceQuick(room, now);
+        let started = false;
+        if (body.sequence > player.lastStartRaceSequence) {
+          player.lastStartRaceSequence = body.sequence;
+          if (canStartPrivateRace(room)) {
+            startPrivateRace(room, player, now);
+            started = true;
+          }
+        }
+        player.lastSeen = now;
+        sendJson(response, 200, { started, ...roomSnapshot(room, player) });
       } else if (action === 'fire') {
         const carriesWeapon = Object.hasOwn(body, 'weapon');
         checkKeys(body, carriesWeapon ? ['token', 'sequence', 'weapon'] : ['token', 'sequence']);
@@ -2316,7 +2421,7 @@ function createMultiplayerService({
         checkKeys(body, ['token', 'sequence']);
         if (!Number.isSafeInteger(body.sequence) || body.sequence < 1) throw new RequestError(400, 'Invalid recovery sequence.');
         const { room, player } = sessionFor(body.token, now);
-        if (!player.raceRecovery) throw new RequestError(409, 'This room does not support pilot recovery.');
+        if (!player.raceRecovery || !room.quick) throw new RequestError(409, 'This room does not support pilot recovery.');
         advanceQuick(room, now);
         const pilot = room.quick.pilots.get(player.id);
         let respawned = false;
@@ -2387,9 +2492,14 @@ function createMultiplayerService({
           const canFly = !room.quick || (room.quick.phase === 'racing' && pilot?.status === 'active');
           if (relay) {
             const portalCurrent = player.portalJumpId === 0 || body.portalAck === player.portalJumpId;
+            const raceStartAck = player.portalJump?.kind === 'race-start' && room.quick?.phase === 'countdown';
+            const resetsShip = player.portalJump?.kind === 'race-start' || player.portalJump?.kind === 'respawn';
             const resuming = player.portalJump !== null && portalCurrent && positionDistance(update, player.portalJump.pose) <= PORTAL_ACK_RADIUS
-              && (player.portalJump.kind !== 'respawn' || !update.crashState);
-            if (canFly && portalCurrent && (!player.portalJump || resuming)) {
+              && (!resetsShip || !update.crashState);
+            if (raceStartAck && resuming) {
+              // An early reset ack must not move a pilot before GO or score.
+              player.portalJump = null;
+            } else if (canFly && portalCurrent && (!player.portalJump || resuming)) {
               if (resuming) {
                 player.portalJump = null;
                 room.combatLocks.clear();
