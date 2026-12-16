@@ -1675,7 +1675,7 @@ function portalStation(point, course) {
     if (portalPlaneDepth(portalCenter(middle, course), point) >= 0) before = middle;
     else after = middle;
   }
-  return (before + after) * 0.5;
+  return before;
 }
 
 function portalPointAt(from, to, t) {
@@ -1768,6 +1768,15 @@ function recordPortalCourse(room, player, previous, next, now, sourceGapMs) {
   }
   if (pilot?.status !== 'active' || next.crashState || !continuous || racePortalLeader(room)?.id !== player.id) return;
 
+  for (const gate of race.gates) {
+    if (gate.station > next.z + PORTAL_MIN_SPACING) break;
+    if (gate.opensAt !== null || gate.station < previous.z - PORTAL_MIN_SPACING) continue;
+    const startDepth = portalPlaneDepth(gate, previous);
+    const endDepth = portalPlaneDepth(gate, next);
+    const crossing = startDepth <= 0 && endDepth > 0 ? -startDepth / (endDepth - startDepth) : null;
+    if (crossing !== null) gate.opensAt = sampleTime + (now - sampleTime) * crossing + PORTAL_DELAY_MS;
+  }
+
   const earliest = Math.max(sampleTime, race.lastGateAt + PORTAL_INTERVAL_MS);
   if (earliest > now) return;
   const firstZ = race.lastGateZ + PORTAL_MIN_SPACING;
@@ -1783,20 +1792,25 @@ function recordPortalCourse(room, player, previous, next, now, sourceGapMs) {
   if (fraction === null) return;
   const passedAt = sampleTime + (now - sampleTime) * fraction;
   if (passedAt + 0.001 < earliest) return;
-  race.gates.push(scatteredPortal(race, station, passedAt, room.course));
+  const gate = scatteredPortal(race, station, passedAt, room.course);
+  if (portalPlaneDepth(gate, next) <= 0) return;
+  race.gates.push(gate);
   race.lastGateZ = station;
   race.lastGateAt = passedAt;
 }
 
 function racePortalSnapshot(room, viewer, now) {
-  const leaderId = room.quick ? (racePortalLeader(room)?.id ?? null) : null;
+  const leader = room.quick && racePortalLeader(room);
+  const leaderId = leader?.id ?? null;
+  const leaderShip = !leader?.exit && room.players.get(leaderId)?.ship;
   const gates = [];
-  if (leaderId) {
-    for (const gate of room.quick.portalRace.gates) {
-      if (gate.station > viewer.ship.z + PORTAL_RENDER_DISTANCE) break;
-      if (gate.opensAt > now || gate.station < viewer.ship.z - 4500) continue;
-      gates.push(gate);
-    }
+  for (const gate of room.quick?.portalRace.gates ?? []) {
+    // A retreating or newly leading ship may be behind gates opened by an earlier pass.
+    const depth = leaderShip ? portalPlaneDepth(gate, leaderShip) : Infinity;
+    if (!leader || depth < 0) gate.opensAt = null;
+    if (depth <= 0 || gate.opensAt === null || gate.opensAt > now || gate.station < viewer.ship.z - 4500
+      || gate.station > viewer.ship.z + PORTAL_RENDER_DISTANCE) continue;
+    gates.push(gate);
   }
   return { leaderId, gates, jump: viewer.portalJump };
 }
@@ -1807,22 +1821,26 @@ function portalDestination(room, player, next, now, sourceGapMs) {
     || !continuousPortalMotion(previous, next, now - player.poseReceivedAt, sourceGapMs)) return null;
   const leader = racePortalLeader(room);
   if (!leader || leader.id === player.id || leader.progress <= multiplayerRaceProgress(next, room.course)) return null;
-  const reference = room.quick.portalRace.winner ? leader.exit : delayedPortalExit(room.players.get(leader.id), now);
+  const leaderPlayer = room.players.get(leader.id);
+  const reference = leader.exit ?? delayedPortalExit(leaderPlayer, now);
   if (!reference) return null;
   const finish = ringAt(MULTIPLAYER_FINISH_INDEX, true, room.course);
   // The exit can go as far as the winner's recent trail while staying well
   // before the tilted finish plane, even if the winner crawled over the line.
   const exit = finishPlaneDistance(finish, reference) <= -PORTAL_FINISH_CLEARANCE ? reference : portalCenter(finish.z - PORTAL_MIN_SPACING, room.course);
-  if (multiplayerRaceProgress(exit, room.course) < multiplayerRaceProgress(next, room.course) + PORTAL_MIN_GAIN) return null;
+  const exitProgress = multiplayerRaceProgress(exit, room.course);
+  if (exitProgress < multiplayerRaceProgress(next, room.course) + PORTAL_MIN_GAIN || exitProgress >= leader.progress) return null;
 
   for (const gate of room.quick.portalRace.gates) {
     if (gate.station > Math.max(previous.z, next.z) + PORTAL_MIN_SPACING) break;
-    if (gate.station < Math.min(previous.z, next.z) - PORTAL_MIN_SPACING || gate.opensAt > now || player.usedPortals.has(gate.id)) continue;
+    if (gate.station < Math.min(previous.z, next.z) - PORTAL_MIN_SPACING || gate.opensAt === null || gate.opensAt > now
+      || (!leader.exit && portalPlaneDepth(gate, leaderPlayer.ship) <= 0) || player.usedPortals.has(gate.id)) continue;
     const crossing = portalPlaneCrossing(gate, previous, next);
     if (crossing === null || gate.opensAt > player.poseReceivedAt + (now - player.poseReceivedAt) * crossing
       || positionDistance(gate, portalPointAt(previous, next, crossing)) > gate.radius) continue;
     const center = portalCenter(exit.z, room.course);
     const safe = multiplayerTubeClearance(exit.x, exit.altitude, exit.z, room.course) >= PORTAL_EXIT_CLEARANCE ? exit : center;
+    if (safe !== exit && multiplayerRaceProgress(safe, room.course) >= leader.progress) return null;
     const pose = { x: safe.x, altitude: safe.altitude, z: safe.z, heading: center.heading,
       pitch: Math.max(POSE_LIMITS.pitch[0], Math.min(POSE_LIMITS.pitch[1], center.pitch)),
       speed: next.speed, bank: 0, lateralSpeed: 0, crashState: '' };

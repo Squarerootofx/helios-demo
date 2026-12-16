@@ -191,6 +191,7 @@ input {
 .menu-button:focus-visible,
 .menu-toggle:focus-visible,
 .setting-row:focus-visible,
+.auto-recovery-setting input:focus-visible,
 .ship-setting select:focus-visible,
 .room-code-setting input:focus-visible,
 .profile-input:focus-visible {
@@ -1042,6 +1043,19 @@ input {
 .profile-note {
   color: var(--muted);
   font-size: 11px;
+}
+
+.auto-recovery-setting {
+  min-height: 44px;
+}
+
+.auto-recovery-setting input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .row-action {
@@ -3014,6 +3028,10 @@ input {
                 </select>
                 <small id="ship-setting-note">Applies when you join a room.</small>
               </div>
+              <label class="setting-row auto-recovery-setting" for="auto-recovery">
+                <span><strong>Auto-recover ship</strong><small id="auto-recovery-note">Return to the start when your ship is destroyed.</small></span>
+                <input id="auto-recovery" type="checkbox" aria-describedby="auto-recovery-note" />
+              </label>
               <div class="ship-setting room-code-setting">
                 <label for="default-room-code">Default room code</label>
                 <input id="default-room-code" type="text" minlength="6" maxlength="6" pattern="[A-Za-z0-9]{6}" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234" aria-describedby="default-room-code-help" />
@@ -5237,18 +5255,20 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     portalsAnimating = false;
     if (multiplayer) {
       for (const portal of racePortals) {
-        if (!reveal.has(portal.id)) {
+        let opening = reveal.get(portal.id);
+        if (!opening || opening.opensAt !== portal.opensAt) {
           const age = Number.isFinite(serverTime) && Number.isFinite(portal.opensAt)
             ? clamp(serverTime - portal.opensAt, 0, PORTAL_REVEAL_MS) : 0;
-          reveal.set(portal.id, now - age);
+          opening = { opensAt: portal.opensAt, displayedAt: now - age };
+          reveal.set(portal.id, opening);
         }
-        portalsAnimating ||= now - reveal.get(portal.id) < PORTAL_REVEAL_MS;
+        portalsAnimating ||= now - opening.displayedAt < PORTAL_REVEAL_MS;
       }
     } else if (!portalReveal) {
       portalOpened.clear();
     }
     if (rearRenderer) {
-      const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => portal.id).join(',') : '';
+      const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => `${portal.id}:${portal.opensAt}`).join(',') : '';
       const rearInterval = resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
       if (lastRearMultiplayer !== multiplayer || lastRearStandardCraftOnly !== standardCraftOnly
         || lastRearPortals !== portalIds || now - lastRearTime >= rearInterval
@@ -5901,7 +5921,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       for (const portal of racePortals) {
         const { x, altitude: y, z, radius, heading, pitch } = portal;
         if (![x, y, z, radius, heading, pitch].every(Number.isFinite) || radius <= 0) continue;
-        const progress = clamp((now - reveal.get(portal.id)) / PORTAL_REVEAL_MS, 0, 1);
+        const progress = clamp((now - reveal.get(portal.id).displayedAt) / PORTAL_REVEAL_MS, 0, 1);
         if (progress === 0) continue;
         const portalOpacity = progress * progress * (3 - 2 * progress);
         const centre = cameraPoint(x, y, z);
@@ -7189,7 +7209,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     }
     const portalState = session.portalEnabled && snapshot.racePortals;
     if (portalState) {
-      const key = [portalState.leaderId, ...portalState.gates.map(gate => gate.id)].join(',');
+      const key = [portalState.leaderId, ...portalState.gates.map(gate => `${gate.id}:${gate.opensAt}`)].join(',');
       changed ||= key !== session.portalKey;
       session.portalKey = key;
       session.portalGates = portalState.gates;
@@ -7569,6 +7589,7 @@ const topbar = document.querySelector('.topbar');
 const settingsToggle = document.querySelector('#settings-toggle');
 const menuToggle = document.querySelector('#menu-toggle');
 const shipModelSelect = document.querySelector('#ship-model');
+const autoRecoveryInput = document.querySelector('#auto-recovery');
 const userToggle = document.querySelector('#user-toggle');
 const settingsMenu = document.querySelector('#settings-menu');
 const userMenu = document.querySelector('#user-menu');
@@ -7650,13 +7671,13 @@ const FLIGHT_STEP = 1 / 60;
 const CAMERA_FIELDS = ['x', 'altitude', 'z', 'heading', 'pitch', 'bank', 'cameraFov'];
 const DRAW_DEADLINE_TOLERANCE_MS = 2;
 const TRAINING_DURATION = 180000;
-const ROOM_RESPAWN_SECONDS = 3;
 const FINISH_FLYBY_SECONDS = 2.5;
 const ROOM_RESULT_MS = 1500;
 const LASER_TAIL_MS = 42;
 const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const SHIP_MODEL_STORAGE_KEY = 'helios-ship-model';
 const DEFAULT_ROOM_STORAGE_KEY = 'helios-default-room';
+const AUTO_RECOVERY_STORAGE_KEY = 'helios-auto-recovery';
 const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/;
 let selectedShipModel = normalizeCraftModelId(null);
 let defaultRoomCode = '';
@@ -7664,6 +7685,7 @@ try {
   selectedShipModel = normalizeCraftModelId(localStorage.getItem(SHIP_MODEL_STORAGE_KEY));
   const rememberedCode = localStorage.getItem(DEFAULT_ROOM_STORAGE_KEY)?.trim().toUpperCase();
   if (ROOM_CODE_PATTERN.test(rememberedCode)) defaultRoomCode = rememberedCode;
+  autoRecoveryInput.checked = localStorage.getItem(AUTO_RECOVERY_STORAGE_KEY) === 'true';
 } catch {
   // The next room can still use the in-memory choice if storage is unavailable.
 }
@@ -7685,8 +7707,8 @@ let lastLockId = null;
 let combatWasOnScreen = false;
 let cockpitSparkTimer;
 let roomSpawn = null;
-let roomWreckedFor = 0;
 let recoveryInFlight = null;
+const autoRecoveryAttempts = new WeakSet();
 let finishView = null;
 let roomAvailable = false;
 let roomServerReadyUntil = 0;
@@ -8226,6 +8248,18 @@ function updateRecoveryControls() {
       : quickRecovery && roomPilot()?.status === 'active' ? 'Waiting for the race to confirm the wreck…'
         : room.active && !roomMatch ? 'Respawning in your room…' : 'You are out of this flight.';
   updateText(crashMessage, message);
+  if (!available || !autoRecoveryInput.checked || recoveryInFlight || roomPendingEntry || !trainingFinish.hidden
+    || autoRecoveryAttempts.has(flight)) return;
+  const wreck = flight;
+  autoRecoveryAttempts.add(wreck);
+  // A local reset changes the flight object. Let the current physics step or snapshot finish first.
+  queueMicrotask(() => {
+    if (flight === wreck && autoRecoveryInput.checked && !roomPendingEntry && !recoverFlight.hidden && trainingFinish.hidden) {
+      void recoverWreckedFlight();
+    } else {
+      autoRecoveryAttempts.delete(wreck);
+    }
+  });
 }
 
 function completeRecovery() {
@@ -8303,7 +8337,7 @@ function sceneIsMoving() {
   if (finishView) return finishView.elapsed < FINISH_FLYBY_SECONDS || roomMoving || shotsMoving;
   if (shotsMoving || renderer.portalsAnimating) return true;
   if (room.active && !room.poseRelay) return roomMoving;
-  if (flight.crashState === 'wrecked') return roomMoving || (room.poseRelay && !roomMatch) || aiIsFlying();
+  if (flight.crashState === 'wrecked') return roomMoving || aiIsFlying();
   return flight.crashState === 'falling' || Math.abs(flight.speed) > 0.001
     || Math.abs(flight.lateralSpeed) > 0.001 || Math.abs(flight.bank) > 0.001
     || Math.abs(flight.cameraFov - BASE_FOV) > 0.01
@@ -8317,7 +8351,6 @@ function resetFlightAtStart(spawn, previous = null, multiplayer = true) {
   flight.collectedRunes = previous?.collectedRunes || new Set(spawn?.collectedRunes);
   flight.touchingRings = new Set(spawn?.touchingRings);
   flight.score = previous?.score ?? flight.score;
-  roomWreckedFor = 0;
   updateDamageDisplay(previous?.crashState);
 }
 
@@ -8402,13 +8435,8 @@ function simulate(input, relay = false) {
   if (relay && roomMatch?.phase === 'countdown') return;
   if (relay && roomMatch?.privateRace && roomMatch.phase === 'finished') return;
   if (relay && flight.crashState === 'wrecked') {
-    if (!roomMatch && (roomWreckedFor += FLIGHT_STEP) >= ROOM_RESPAWN_SECONDS) {
-      resetFlightAtStart(roomSpawn, flight);
-      controls.reset();
-    } else {
-      flight.damageFlash = Math.max(0, flight.damageFlash - FLIGHT_STEP);
-      updateDamageDisplay(previousCrashState);
-    }
+    flight.damageFlash = Math.max(0, flight.damageFlash - FLIGHT_STEP);
+    updateDamageDisplay(previousCrashState);
     return;
   }
   const leader = relay ? findSlipstreamLeader(flight, remotePilots) : pilot?.ship;
@@ -8593,6 +8621,14 @@ shipModelSelect.addEventListener('change', () => {
   } catch {
     // Keep the in-memory choice for this page.
   }
+});
+autoRecoveryInput.addEventListener('change', () => {
+  try {
+    localStorage.setItem(AUTO_RECOVERY_STORAGE_KEY, String(autoRecoveryInput.checked));
+  } catch {
+    // Keep the in-memory choice for this page.
+  }
+  updateRecoveryControls();
 });
 userToggle.addEventListener('click', () => {
   toggleMenu(userMenu, userToggle);
