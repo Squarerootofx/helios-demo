@@ -45,6 +45,9 @@ const GROUND_IMPACT_DAMAGE = 15;
 const IMPACT_SPEED_FACTOR = 0.8;
 const REPAIR_AMOUNT = 5;
 const SLIPSTREAM_GAIN = 30;
+const LASER_DAMAGE = 5;
+const MISSILE_DAMAGE = 20;
+const REAR_MISSILE_DAMAGE = 10;
 
 // A continuous track in world coordinates, so it stays fixed as the ship moves.
 function trackX(z) {
@@ -483,12 +486,12 @@ function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = t
 }
 
 function applyLaserHit(state, impactX, impactY) {
-  if (!state.crashState) damage(state, 10, 'LASER HIT', impactX, impactY, false);
+  if (!state.crashState) damage(state, LASER_DAMAGE, 'LASER HIT', impactX, impactY, false);
 }
 
-function applyMissileHit(state, impactX, impactY) {
+function applyMissileHit(state, impactX, impactY, rear = false) {
   if (state.crashState) return;
-  damage(state, 30, 'MISSILE HIT', impactX, impactY, false);
+  damage(state, rear ? REAR_MISSILE_DAMAGE : MISSILE_DAMAGE, 'MISSILE HIT', impactX, impactY, false);
   state.heading = (state.heading - impactX * Math.PI / 60 + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch - impactY * Math.PI / 90, -MAX_PITCH, MAX_PITCH);
 }
@@ -940,7 +943,7 @@ const LASER_BURST_GAP_MS = 160;
 const LASER_RELOAD_MS = 1000;
 const MISSILE_SPEED = 12500;
 const MISSILE_LIFETIME_MS = 850;
-const MISSILE_COOLDOWN_MS = 1000;
+const MISSILE_COOLDOWN_MS = 2000;
 const PORTAL_WEAPON_RELOAD_MS = 1000;
 const MISSILE_TURN_PER_SECOND = 3 * Math.PI / 4;
 const MISSILE_MAX_STEP_MS = 1000 / 60;
@@ -1510,6 +1513,7 @@ function newRearMissile(room, player, lock, now) {
   const muzzle = { ...tail, fx: -tail.fx, fy: -tail.fy, fz: -tail.fz };
   const shot = newMissile(room, player, lock, now, muzzle);
   if (shot) {
+    shot.rear = true;
     const point = shot.positions[0];
     if (point.vx * muzzle.fx + point.vy * muzzle.fy + point.vz * muzzle.fz <= 0) {
       Object.assign(point, aimWeapon(muzzle, null, MISSILE_SPEED, now));
@@ -1552,12 +1556,16 @@ function registerShotHit(room, player, shot, bolt) {
     + bolt.vz * Math.cos(heading) * Math.cos(pitch) > 0;
   const impactY = directional ? (up * Math.cos(bank) - side * Math.sin(bank)) / size : aft ? -1 : 1;
   if (!player.poseRelay) {
-    if (missile) applyMissileHit(player.ship, impactX, impactY);
+    if (missile) applyMissileHit(player.ship, impactX, impactY, shot.rear);
     else applyLaserHit(player.ship, impactX, impactY);
     return;
   }
   if (player.laserHits.length < MAX_QUEUED_HITS) {
-    player.laserHits.push({ id: ++player.lastLaserHit, impactX, impactY, ...(missile && { kind: 'missile' }) });
+    player.laserHits.push({
+      id: ++player.lastLaserHit, impactX, impactY,
+      ...(missile && { kind: 'missile' }),
+      ...(shot.rear && { rear: true }),
+    });
   }
 }
 

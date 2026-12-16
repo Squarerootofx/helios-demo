@@ -1537,28 +1537,6 @@ input {
   pointer-events: none;
 }
 
-.rear-missile-button.is-locked {
-  border-color: #ffc385;
-  color: #ffd9a3;
-}
-
-.rear-missile-button[aria-pressed="true"] {
-  box-shadow: inset 0 -2px #68d9c0;
-}
-
-.rear-missile-auto {
-  display: none;
-  color: #68d9c0;
-}
-
-.rear-missile-button[aria-pressed="true"] .rear-missile-auto {
-  display: inline;
-}
-
-.rear-missile-button.is-arming:not(:disabled) {
-  border-color: #68d9c0;
-}
-
 .rear-missile-button:disabled {
   opacity: 0.55;
   cursor: default;
@@ -1859,7 +1837,7 @@ input {
   border-radius: 6px;
   background: linear-gradient(180deg, #4b2b25, #241c21);
   color: #ffdbb6;
-  box-shadow: inset 0 1px 0 #ffc79637, 0 2px 4px #0007;
+  box-shadow: 0 2px 4px #0007;
   font: 700 10px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
   letter-spacing: 0.02em;
   transform: translateX(-50%);
@@ -1883,12 +1861,6 @@ input {
   stroke-width: 1.5;
 }
 
-.gun-button:enabled:hover,
-.gun-button:enabled:active {
-  border-color: #ffc68d;
-  background: linear-gradient(180deg, #8b4830, #45252a);
-}
-
 .gun-button:focus-visible {
   outline: 2px solid #ffd4ac;
   outline-offset: 3px;
@@ -1903,19 +1875,21 @@ input {
   color: #f0ab8a;
 }
 
-.gun-button.is-reloading > svg {
-  opacity: 0.45;
+:is(.gun-button, .rear-missile-button).is-reloading {
+  opacity: 0.5;
 }
 
-:is(.gun-button, .rear-missile-button)[aria-pressed="true"] {
-  border-color: #75d8bd;
-  color: #d5ffef;
-  box-shadow: inset 0 -3px #68d9c0;
+.weapon-auto,
+:is(.gun-button, .rear-missile-button)[aria-pressed="true"] > .weapon-label {
+  display: none;
+}
+
+:is(.gun-button, .rear-missile-button)[aria-pressed="true"] > .weapon-auto {
+  display: inline;
 }
 
 :is(.gun-button, .rear-missile-button).is-arming {
-  outline: 1px solid #a5e8e0;
-  outline-offset: 2px;
+  cursor: progress;
 }
 
 .gun-button[hidden] {
@@ -3261,7 +3235,7 @@ input {
     min-width: 0;
   }
 
-  .gun-button span {
+  .gun-button .weapon-label {
     display: none;
   }
 }
@@ -3408,7 +3382,7 @@ input {
         <button class="rear-missile-button" id="rear-missile" type="button" aria-label="Launch rear missile"
           aria-pressed="false" aria-describedby="rear-missile-lock" title="Tap to fire. Hold for 2 seconds to toggle automatic fire." hidden disabled>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 18c2-2 3-4 3-7V7H7v4c0 3 1 5 3 7ZM7 11 4 8V5h3m6 6 3-3V5h-3m-3 0V2"/></svg>
-          <span>REAR</span><span class="rear-missile-auto" aria-hidden="true">AUTO</span><span id="rear-missile-lock">NO LOCK</span>
+          <span class="weapon-label">REAR</span><span class="weapon-auto" aria-hidden="true">AUTO</span><span id="rear-missile-lock">NO LOCK</span>
         </button>
         <div class="fps-readout" title="Actual rendered frames per second. A dash means no active rendering.">
           <span id="fps-value">—</span> <span>FPS</span>
@@ -3495,11 +3469,11 @@ input {
         <div class="gun-controls" id="gun-controls" role="group" aria-label="Weapon controls" hidden>
           <button class="gun-button gun-left" id="gun-left" type="button" data-fire="missile" aria-label="Launch missile" aria-pressed="false" title="Tap to fire at a locked target. Hold for 2 seconds to toggle automatic fire." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2c2 2 3 4 3 7v4H7V9c0-3 1-5 3-7ZM7 9l-3 3v3h3m6-6 3 3v3h-3m-3 0v3"/></svg>
-            <span>MISSILE</span>
+            <span class="weapon-label">MISSILE</span><span class="weapon-auto" aria-hidden="true">AUTO</span>
           </button>
           <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-pressed="false" aria-keyshortcuts="Space F" title="Tap for a three-shot burst. Hold for 2 seconds to toggle automatic fire." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
-            <span>LASERS</span>
+            <span class="weapon-label">LASERS</span><span class="weapon-auto" aria-hidden="true">AUTO</span>
           </button>
         </div>
         <section class="hull-status" aria-label="Hull integrity">
@@ -3630,6 +3604,9 @@ const GROUND_IMPACT_DAMAGE = 15;
 const IMPACT_SPEED_FACTOR = 0.8;
 const REPAIR_AMOUNT = 5;
 const SLIPSTREAM_GAIN = 30;
+const LASER_DAMAGE = 5;
+const MISSILE_DAMAGE = 20;
+const REAR_MISSILE_DAMAGE = 10;
 
 // A continuous track in world coordinates, so it stays fixed as the ship moves.
 function trackX(z) {
@@ -4068,12 +4045,12 @@ function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = t
 }
 
 function applyLaserHit(state, impactX, impactY) {
-  if (!state.crashState) damage(state, 10, 'LASER HIT', impactX, impactY, false);
+  if (!state.crashState) damage(state, LASER_DAMAGE, 'LASER HIT', impactX, impactY, false);
 }
 
-function applyMissileHit(state, impactX, impactY) {
+function applyMissileHit(state, impactX, impactY, rear = false) {
   if (state.crashState) return;
-  damage(state, 30, 'MISSILE HIT', impactX, impactY, false);
+  damage(state, rear ? REAR_MISSILE_DAMAGE : MISSILE_DAMAGE, 'MISSILE HIT', impactX, impactY, false);
   state.heading = (state.heading - impactX * Math.PI / 60 + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch - impactY * Math.PI / 90, -MAX_PITCH, MAX_PITCH);
 }
@@ -8279,10 +8256,10 @@ const room = createMultiplayer({
     ].join(':');
     const previousCrashState = flight.crashState;
     const hits = room.takeLaserHits();
-    for (const { kind, impactX, impactY } of hits) {
+    for (const { kind, impactX, impactY, rear } of hits) {
       if (kind === 'missile') {
         if (!flight.crashState) showCockpitSparks(impactX, impactY);
-        applyMissileHit(flight, impactX, impactY);
+        applyMissileHit(flight, impactX, impactY, rear);
       } else applyLaserHit(flight, impactX, impactY);
     }
     if (hits.length) updateDamageDisplay(previousCrashState);
@@ -8402,7 +8379,17 @@ function bindWeaponButton(button, weapon) {
       hold.toggled = true;
       button.classList.toggle('is-arming', false);
       if (!room.combat?.autoFire) return;
-      control.setAutomatic(!control.automatic);
+      const enabling = !control.automatic;
+      if (enabling) {
+        const isLaser = weapon === 'laser';
+        for (const [otherWeapon, otherControl] of weaponControls) {
+          if ((otherWeapon === 'laser') !== isLaser) {
+            otherControl.setAutomatic(false);
+            otherControl.endHold();
+          }
+        }
+      }
+      control.setAutomatic(enabling);
       updateAutoFire();
     }, WEAPON_AUTO_HOLD_MS);
     hold = { id, timer, toggled: false };
@@ -8672,12 +8659,13 @@ function rearMissileLock() {
 
 function updateRearMissileReadout() {
   const available = room.missileCombat && Array.isArray(room.combat?.rearTargets);
-  const reloading = weaponsReloadingAfterPortal();
-  const ready = Boolean(available && gunsReady() && !reloading);
+  const portalReloading = weaponsReloadingAfterPortal();
+  const reloading = portalReloading || room.combat?.autoFire?.['rear-missile'] > 0;
+  const ready = Boolean(available && gunsReady() && !portalReloading);
   const locked = ready && Boolean(rearMissileLock());
   rearMissileButton.hidden = !available;
   rearMissileButton.disabled = !ready;
-  rearMissileButton.classList.toggle('is-locked', locked);
+  rearMissileButton.classList.toggle('is-reloading', reloading);
   updateText(rearMissileLockText, reloading ? 'RELOAD' : locked ? 'LOCKED' : 'NO LOCK');
 }
 
