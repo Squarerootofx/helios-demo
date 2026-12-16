@@ -127,7 +127,7 @@ const multiplayerRingCache = new Map();
 const tubeSections = new Map();
 const FIRST_TUBE_SECTION = -1;
 const LAST_TUBE_SECTION = MULTIPLAYER_FINISH_INDEX + 2;
-const TUBE_COURSE_VERSION = 3;
+const TUBE_COURSE_VERSION = 4;
 const TUBE_PROJECTION_REACH = 900;
 const TUBE_LATERAL_VARIATION = [1450, 1680, 2100];
 const REPAIR_RUNE_RADIUS = 65;
@@ -152,12 +152,19 @@ function createMultiplayerCourse(seed, version = 1) {
     return Math.floor(random / 0x100000000 * (2 * variation + 1)) - variation;
   }
   const count = LAST_TUBE_SECTION - FIRST_TUBE_SECTION + 1;
-  const lateralVariation = TUBE_LATERAL_VARIATION[version - 1];
-  const controls = Array.from({ length: count + 3 }, () => ({
-    x: nextOffset(lateralVariation),
-    y: -260 + nextOffset(390),
-    radius: 512 + nextOffset(76),
-  }));
+  const lateralVariation = TUBE_LATERAL_VARIATION[version - 1] ?? TUBE_LATERAL_VARIATION.at(-1);
+  const controls = Array.from({ length: count + 3 }, (_, index) => {
+    const x = nextOffset(lateralVariation);
+    const height = nextOffset(390);
+    const radius = 512 + nextOffset(76);
+    // Preserve the starting stretch and build up the stronger bends over the next spans.
+    const bend = version >= 4 ? clamp((index - 4) / 3, 0, 1) : 0;
+    return {
+      x: x + Math.round(0.3 * x * bend),
+      y: -260 + height + Math.round(0.5 * height * bend),
+      radius,
+    };
+  });
   const spans = Array.from({ length: count }, (_, index) => {
     const [before, start, end, after] = controls.slice(index, index + 4);
     return {
@@ -1083,7 +1090,7 @@ function playerPose(value, course) {
   checkKeys(value, POSE_FIELDS);
   const pose = {};
   for (const [field, bounds] of Object.entries(POSE_LIMITS)) {
-    const [min, max] = field === 'lateralSpeed' && course?.version === 3 ? [-MULTIPLAYER_DODGE_SPEED, MULTIPLAYER_DODGE_SPEED] : bounds;
+    const [min, max] = field === 'lateralSpeed' && course?.version >= 3 ? [-MULTIPLAYER_DODGE_SPEED, MULTIPLAYER_DODGE_SPEED] : bounds;
     if (!Number.isFinite(value[field]) || value[field] < min || value[field] > max) {
       throw new RequestError(400, `Flight pose ${field} is outside its range.`);
     }
@@ -1105,7 +1112,7 @@ function finishPosition(value, destination, course, motionBlocked) {
     }
   }
   if (positionDistance(value, destination) <= MAX_FINISH_STEP) return value;
-  if (motionBlocked && course?.version === 3) {
+  if (motionBlocked && course?.version >= 3) {
     const clearance = multiplayerTubeClearance(value.x, value.altitude, value.z, course);
     if (clearance >= -FINISH_STEP_TOLERANCE && clearance <= MAX_V3_FLIGHT_STEP + FINISH_STEP_TOLERANCE) {
       // Reverse only the same-Z rebound displacement. The actual motion from

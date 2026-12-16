@@ -1872,6 +1872,10 @@ input {
   -webkit-tap-highlight-color: transparent;
 }
 
+.stick-hit-area {
+  display: none;
+}
+
 .movement-pad:focus-visible {
   outline: 2px solid #b1f4db;
   outline-offset: 5px;
@@ -2966,6 +2970,163 @@ input {
   }
 }
 
+@media (max-width: 500px) and (any-pointer: coarse),
+  (orientation: landscape) and (max-width: 980px) and (max-height: 500px) and (any-pointer: coarse) {
+  .game-shell {
+    --phone-bottom-inset: env(safe-area-inset-bottom, 0px);
+    --phone-console-height: calc(clamp(62px, 11dvh, 84px) + var(--phone-bottom-inset));
+    --phone-frame-width: clamp(10px, 3vw, 22px);
+    --phone-stick-bottom: 13px;
+    --phone-stick-edge: 15px;
+    --phone-gun-offset: clamp(28px, 18vw, 156px);
+  }
+
+  .frame-top {
+    height: 7px;
+  }
+
+  .frame-side {
+    bottom: var(--phone-console-height);
+    width: var(--phone-frame-width);
+    clip-path: none;
+    filter: none;
+  }
+
+  .frame-rail {
+    bottom: var(--phone-console-height);
+    transform: none;
+  }
+
+  .frame-rail-left { left: calc(var(--phone-frame-width) - 2px); }
+  .frame-rail-right { right: calc(var(--phone-frame-width) - 2px); }
+
+  .cockpit-console {
+    height: var(--phone-console-height);
+    min-height: 0;
+    clip-path: none;
+  }
+
+  .cockpit-console::after {
+    clip-path: polygon(0 0, 13% 0, 21% 24%, 79% 24%, 87% 0, 100% 0, 100% 100%, 0 100%);
+  }
+
+  .cockpit-console::before {
+    top: 24%;
+    right: 21%;
+    left: 21%;
+    height: 1px;
+  }
+
+  .console-topline {
+    display: none;
+  }
+
+  .cockpit-console .console-controls {
+    inset: auto 0 calc(var(--phone-bottom-inset) + 27px);
+  }
+
+  .cockpit-console .console-display {
+    flex-direction: row;
+    gap: 5px;
+    padding: 3px 6px;
+  }
+
+  .console-display strong {
+    font-size: 11px;
+  }
+
+  .flight-control {
+    bottom: calc(var(--phone-bottom-inset) + var(--phone-stick-bottom));
+  }
+
+  .flight-control-left {
+    left: max(var(--phone-stick-edge), calc(env(safe-area-inset-left, 0px) + 14px));
+  }
+
+  .flight-control-right {
+    right: max(var(--phone-stick-edge), calc(env(safe-area-inset-right, 0px) + 14px));
+  }
+
+  .control-circle {
+    --stick-touch-scale: 1.25;
+  }
+
+  .stick-hit-area {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: block;
+    width: calc(var(--control-size) * var(--stick-touch-scale));
+    aspect-ratio: 1;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  .gun-button {
+    bottom: calc(var(--phone-bottom-inset) + 5px);
+    min-width: 54px;
+    gap: 3px;
+    padding: 0 3px;
+    font-size: 9px;
+  }
+
+  .gun-left { left: calc(50% - var(--phone-gun-offset)); }
+  .gun-right { left: calc(50% + var(--phone-gun-offset)); }
+  .hull-status { bottom: calc(var(--phone-bottom-inset) + 6px); }
+
+  .flight-readout {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(var(--phone-bottom-inset) + var(--phone-stick-bottom) + 148px);
+    gap: 3px;
+    width: 116px;
+    padding: 5px 7px;
+  }
+}
+
+@media (max-width: 500px) and (any-pointer: coarse) {
+  .game-shell {
+    --phone-gun-offset: 28px;
+  }
+
+  .game-shell:has(.gun-controls:not([hidden])) .console-controls {
+    bottom: calc(var(--phone-bottom-inset) + 74px);
+  }
+
+  .game-shell:has(.gun-controls:not([hidden])) .hull-status {
+    bottom: calc(var(--phone-bottom-inset) + 53px);
+  }
+}
+
+@media (max-width: 360px) and (any-pointer: coarse) {
+  .game-shell {
+    --phone-stick-bottom: 27px;
+    --phone-gun-offset: 26px;
+  }
+
+  .gun-button {
+    width: 48px;
+    min-width: 0;
+  }
+
+  .gun-button span {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (min-width: 501px) and (max-width: 980px) and (max-height: 500px) and (any-pointer: coarse) {
+  .flight-readout {
+    right: max(calc(4vw + 137px), calc(env(safe-area-inset-right, 0px) + 137px));
+    bottom: calc(var(--phone-bottom-inset) + 64px);
+  }
+}
+
+@media (orientation: landscape) and (min-width: 701px) and (max-width: 980px) and (max-height: 500px) and (any-pointer: coarse) {
+  .game-shell {
+    --phone-stick-bottom: 12px;
+    --phone-stick-edge: clamp(16px, 3.7vw, 76px);
+  }
+}
+
 </style>
     
   </head>
@@ -3155,6 +3316,7 @@ input {
         <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
           <div class="control-caption"><span class="control-number">01</span> W/S SPEED &middot; A/D MOVE</div>
           <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, D to move right, or drag the left stick." aria-describedby="movement-help" title="Drag to control speed and sideways movement.">
+            <span class="stick-hit-area" aria-hidden="true"></span>
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="control-hub" aria-hidden="true"><i></i></span>
             <span class="stick-thumb" aria-hidden="true"><span></span></span>
@@ -3164,6 +3326,7 @@ input {
         <section class="flight-control flight-control-right" aria-label="Ship nose control">
           <div class="control-caption"><span class="control-number">02</span> NOSE / ATTITUDE</div>
           <div class="control-circle look-pad" id="look-pad" tabindex="0" role="group" aria-label="Use arrow keys or I J K L to steer the ship nose, or drag the right stick. Double-tap to fire both lasers in multiplayer." aria-describedby="look-help" title="Drag to steer the ship nose. Double-tap to fire both lasers in multiplayer.">
+            <span class="stick-hit-area" aria-hidden="true"></span>
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="look-marker look-marker-up" aria-hidden="true">N</span>
             <span class="look-marker look-marker-right" aria-hidden="true">+</span>
@@ -3391,7 +3554,7 @@ const multiplayerRingCache = new Map();
 const tubeSections = new Map();
 const FIRST_TUBE_SECTION = -1;
 const LAST_TUBE_SECTION = MULTIPLAYER_FINISH_INDEX + 2;
-const TUBE_COURSE_VERSION = 3;
+const TUBE_COURSE_VERSION = 4;
 const TUBE_PROJECTION_REACH = 900;
 const TUBE_LATERAL_VARIATION = [1450, 1680, 2100];
 const REPAIR_RUNE_RADIUS = 65;
@@ -3416,12 +3579,19 @@ function createMultiplayerCourse(seed, version = 1) {
     return Math.floor(random / 0x100000000 * (2 * variation + 1)) - variation;
   }
   const count = LAST_TUBE_SECTION - FIRST_TUBE_SECTION + 1;
-  const lateralVariation = TUBE_LATERAL_VARIATION[version - 1];
-  const controls = Array.from({ length: count + 3 }, () => ({
-    x: nextOffset(lateralVariation),
-    y: -260 + nextOffset(390),
-    radius: 512 + nextOffset(76),
-  }));
+  const lateralVariation = TUBE_LATERAL_VARIATION[version - 1] ?? TUBE_LATERAL_VARIATION.at(-1);
+  const controls = Array.from({ length: count + 3 }, (_, index) => {
+    const x = nextOffset(lateralVariation);
+    const height = nextOffset(390);
+    const radius = 512 + nextOffset(76);
+    // Preserve the starting stretch and build up the stronger bends over the next spans.
+    const bend = version >= 4 ? clamp((index - 4) / 3, 0, 1) : 0;
+    return {
+      x: x + Math.round(0.3 * x * bend),
+      y: -260 + height + Math.round(0.5 * height * bend),
+      radius,
+    };
+  });
   const spans = Array.from({ length: count }, (_, index) => {
     const [before, start, end, after] = controls.slice(index, index + 4);
     return {
@@ -4206,15 +4376,19 @@ function bindStick(pad, move, release, onDoubleTap) {
     const doubleTap = lastTap && lastTap.type === event.pointerType
       && now - lastTap.time <= DOUBLE_TAP_GAP_MS && distance(event, lastTap) <= DOUBLE_TAP_DISTANCE_PX;
     lastTap = null;
-    press = { id: event.pointerId, type: event.pointerType, x: event.clientX, y: event.clientY, time: now, tap: Boolean(onDoubleTap) && !doubleTap };
+    const touchScale = event.pointerType === 'touch'
+      ? Number.parseFloat(window.getComputedStyle?.(pad).getPropertyValue('--stick-touch-scale')) || 1
+      : 1;
+    press = { id: event.pointerId, type: event.pointerType, x: event.clientX, y: event.clientY, time: now,
+      tap: Boolean(onDoubleTap) && !doubleTap, touchScale };
     pad.setPointerCapture(event.pointerId);
-    move(event);
+    move(event, touchScale);
     if (doubleTap) onDoubleTap();
   });
   pad.addEventListener("pointermove", event => {
     if (event.pointerId !== press?.id) return;
     if (press.tap && distance(event, press) > TAP_TRAVEL_PX) press.tap = false;
-    move(event);
+    move(event, press.touchScale);
   });
   function end(event) {
     if (event.pointerId !== press?.id) return;
@@ -4317,9 +4491,9 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     renderInputs();
   }
 
-  function setMovement(event) {
+  function setMovement(event, touchScale) {
     const bounds = movementPad.getBoundingClientRect();
-    const travel = bounds.width * 0.29;
+    const travel = bounds.width * 0.29 * touchScale;
     const dx = (event.clientX - bounds.left - bounds.width / 2) / travel;
     const dy = (event.clientY - bounds.top - bounds.height / 2) / travel;
     const distance = Math.hypot(dx, dy);
@@ -4372,9 +4546,9 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     button.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 
-  function setLook(event) {
+  function setLook(event, touchScale) {
     const bounds = lookPad.getBoundingClientRect();
-    const travel = bounds.width * 0.29;
+    const travel = bounds.width * 0.29 * touchScale;
     const dx = (event.clientX - bounds.left - bounds.width / 2) / travel;
     const dy = (event.clientY - bounds.top - bounds.height / 2) / travel;
     const distance = Math.hypot(dx, dy);
@@ -7335,8 +7509,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         candidates.unshift({ ...candidates[0], raceRecovery: true });
       }
       if (enablePrivateRace && readPose && onPortalJump && !portals) {
-        candidates.unshift({ ...candidates[0], poseRelay: true, privateRace: true, racePortals: true,
-          ...(enableRaceRecovery && { raceRecovery: true }) });
+        // Try older tube versions with the same race features during a staggered deployment.
+        const privateCandidates = enableSmoothTube ? candidates.filter(candidate => candidate.smoothTube) : [candidates[0]];
+        candidates.unshift(...privateCandidates.map(candidate => ({ ...candidate, poseRelay: true, privateRace: true, racePortals: true,
+          ...(enableRaceRecovery && { raceRecovery: true }) })));
       }
       const selectedModelId = readModelId?.();
       for (const candidate of candidates) {
