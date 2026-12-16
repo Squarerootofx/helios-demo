@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#111827" />
     <title>New Game</title>
     <style>
@@ -47,7 +47,8 @@ input {
 }
 
 .site-shell {
-  --menu-height: 68px;
+  --menu-content-height: 68px;
+  --menu-height: calc(var(--menu-content-height) + var(--menu-safe-top, 0px));
   --menu-gutter: 32px;
   --menu-toggle-size: 44px;
   --menu-toggle-left: calc(var(--menu-gutter) - 9px);
@@ -106,7 +107,7 @@ input {
 
 .menu-toggle {
   position: absolute;
-  top: max(calc((var(--menu-height) - var(--menu-toggle-size)) / 2), env(safe-area-inset-top));
+  top: calc((var(--menu-content-height) - var(--menu-toggle-size)) / 2 + var(--menu-safe-top, 0px));
   left: max(var(--menu-toggle-left), env(safe-area-inset-left));
   z-index: 11;
   min-width: var(--menu-toggle-size);
@@ -1502,6 +1503,80 @@ input {
   color: #ffd9a3;
 }
 
+.rear-missile-button {
+  position: absolute;
+  top: calc(var(--hud-top) + var(--mirror-height) + 24px);
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 8px;
+  transform: translateX(-50%);
+  border: 1px solid #698692;
+  border-radius: 6px;
+  color: #c1d5dc;
+  background: #0c1b24e6;
+  font: 700 9px/1 ui-monospace, monospace;
+  white-space: nowrap;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.rear-missile-button[hidden] {
+  display: none;
+}
+
+.rear-missile-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  pointer-events: none;
+}
+
+.rear-missile-button.is-locked {
+  border-color: #ffc385;
+  color: #ffd9a3;
+}
+
+.rear-missile-button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px #68d9c0;
+}
+
+.rear-missile-auto {
+  display: none;
+  color: #68d9c0;
+}
+
+.rear-missile-button[aria-pressed="true"] .rear-missile-auto {
+  display: inline;
+}
+
+.rear-missile-button.is-arming:not(:disabled) {
+  border-color: #68d9c0;
+}
+
+.rear-missile-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.rear-missile-button:focus-visible {
+  outline: 2px solid #b1f4db;
+  outline-offset: 2px;
+}
+
+@media (orientation: landscape) and (min-width: 501px) {
+  .rear-missile-button {
+    top: var(--hud-top);
+    left: calc(50% + clamp(48px, 13vw, 180px) + 6px);
+    transform: none;
+  }
+}
+
 .flight-reticle {
   top: 45%;
   left: 50%;
@@ -1824,6 +1899,25 @@ input {
   cursor: default;
 }
 
+.gun-button.is-awaiting-target {
+  color: #f0ab8a;
+}
+
+.gun-button.is-reloading > svg {
+  opacity: 0.45;
+}
+
+:is(.gun-button, .rear-missile-button)[aria-pressed="true"] {
+  border-color: #75d8bd;
+  color: #d5ffef;
+  box-shadow: inset 0 -3px #68d9c0;
+}
+
+:is(.gun-button, .rear-missile-button).is-arming {
+  outline: 1px solid #a5e8e0;
+  outline-offset: 2px;
+}
+
 .gun-button[hidden] {
   display: none;
 }
@@ -2133,7 +2227,7 @@ input {
 
 @media (max-width: 600px) {
   .site-shell {
-    --menu-height: 60px;
+    --menu-content-height: 60px;
   }
 
   .brand {
@@ -2767,6 +2861,7 @@ input {
 .site-shell.is-finish-view .damage-rim,
 .site-shell.is-finish-view #cockpit-sparks,
 .site-shell.is-finish-view .rear-view-display,
+.site-shell.is-finish-view .rear-missile-button,
 .site-shell.is-finish-view .target-lock,
 .site-shell.is-finish-view .target-warning,
 .site-shell.is-finish-view .gun-controls {
@@ -2953,7 +3048,7 @@ input {
 
 @media (max-width: 420px) {
   .site-shell {
-    --menu-height: 104px;
+    --menu-content-height: 104px;
   }
 
   .topbar {
@@ -2967,6 +3062,62 @@ input {
     gap: 4px;
     height: auto;
     min-width: 0;
+  }
+}
+
+@media (any-pointer: coarse) {
+  html,
+  body {
+    min-width: 0;
+    overscroll-behavior: none;
+  }
+
+  .site-shell {
+    --menu-safe-top: env(safe-area-inset-top, 0px);
+    --menu-safe-left: max(12px, env(safe-area-inset-left, 0px));
+    --menu-safe-right: max(12px, env(safe-area-inset-right, 0px));
+    --menu-safe-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    --mobile-dropdown-top: clamp(var(--menu-safe-top), calc(var(--viewport-height, 100dvh) - var(--menu-safe-bottom) - 170px), calc(var(--menu-height) + 6px));
+    position: fixed;
+    top: var(--viewport-top, 0px);
+    left: var(--viewport-left, 0px);
+    width: var(--viewport-width, 100%);
+    height: 100%;
+    height: var(--viewport-height, 100dvh);
+    min-height: 0;
+  }
+
+  .topbar {
+    padding-top: var(--menu-safe-top);
+    padding-left: max(calc(var(--menu-gutter) + var(--menu-toggle-size)), calc(var(--menu-safe-left) + var(--menu-toggle-size) + 6px));
+    padding-right: max(var(--menu-gutter), var(--menu-safe-right));
+  }
+
+  .menu-group:has(> .settings-dropdown, > .user-dropdown) {
+    position: static;
+  }
+
+  .dropdown:is(.settings-dropdown, .user-dropdown) {
+    top: var(--mobile-dropdown-top);
+    right: var(--menu-safe-right);
+    left: var(--menu-safe-left);
+    width: auto;
+    max-width: 320px;
+    max-height: max(0px, calc(var(--viewport-height, 100dvh) - var(--mobile-dropdown-top) - var(--menu-safe-bottom)));
+    margin-inline: auto;
+  }
+
+  .profile-input,
+  .auth-input,
+  .multiplayer-input {
+    font-size: 16px;
+  }
+
+  .toast {
+    position: absolute;
+    right: max(24px, var(--menu-safe-right));
+    bottom: max(24px, var(--menu-safe-bottom));
+    max-width: calc(100% - var(--menu-safe-left) - var(--menu-safe-right) - 24px);
   }
 }
 
@@ -3254,6 +3405,11 @@ input {
           <span aria-hidden="true">REAR VIEW</span>
         </section>
         <div class="target-lock" id="target-lock" role="status" aria-atomic="true" hidden>SEARCHING</div>
+        <button class="rear-missile-button" id="rear-missile" type="button" aria-label="Launch rear missile"
+          aria-pressed="false" aria-describedby="rear-missile-lock" title="Tap to fire. Hold for 2 seconds to toggle automatic fire." hidden disabled>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 18c2-2 3-4 3-7V7H7v4c0 3 1 5 3 7ZM7 11 4 8V5h3m6 6 3-3V5h-3m-3 0V2"/></svg>
+          <span>REAR</span><span class="rear-missile-auto" aria-hidden="true">AUTO</span><span id="rear-missile-lock">NO LOCK</span>
+        </button>
         <div class="fps-readout" title="Actual rendered frames per second. A dash means no active rendering.">
           <span id="fps-value">—</span> <span>FPS</span>
         </div>
@@ -3337,11 +3493,11 @@ input {
           <div class="control-footer" id="look-help"><span>ARROWS / DRAG</span><span class="alternate-keys">I J K L</span></div>
         </section>
         <div class="gun-controls" id="gun-controls" role="group" aria-label="Weapon controls" hidden>
-          <button class="gun-button gun-left" id="gun-left" type="button" data-fire="missile" aria-label="Launch missile" title="Launch a missile at the locked target" disabled>
+          <button class="gun-button gun-left" id="gun-left" type="button" data-fire="missile" aria-label="Launch missile" aria-pressed="false" title="Tap to fire at a locked target. Hold for 2 seconds to toggle automatic fire." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2c2 2 3 4 3 7v4H7V9c0-3 1-5 3-7ZM7 9l-3 3v3h3m6-6 3 3v3h-3m-3 0v3"/></svg>
             <span>MISSILE</span>
           </button>
-          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-keyshortcuts="Space F" title="Fire both lasers (Space or F)" disabled>
+          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-pressed="false" aria-keyshortcuts="Space F" title="Tap for a three-shot burst. Hold for 2 seconds to toggle automatic fire." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
             <span>LASERS</span>
           </button>
@@ -3433,6 +3589,9 @@ const gameFlight = (() => {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
 const BASE_FOV = 74;
+const REAR_VIEW_RANGE = 4200;
+const REAR_VIEW_HORIZONTAL_FOCAL = 0.52;
+const REAR_VIEW_VERTICAL_FOCAL = 0.85;
 const GATE_SPACING = 1100;
 const MULTIPLAYER_GATE_SPACING = GATE_SPACING * 3;
 const MULTIPLAYER_FINISH_INDEX = 79;
@@ -4331,7 +4490,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MULTIPLAYER_DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MULTIPLAYER_DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -5106,7 +5265,7 @@ return {standardCraftModel, normalizeCraftModelId, craftModelFor};
 })();
 
 const gameRenderer = (() => {
-const { BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
+const { BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
 const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
@@ -5133,7 +5292,6 @@ const MISSILE_IMPACT_MS = 250;
 const MISSILE_SPARK_TINT = '#ffd58f';
 const LOCK_FOG_START = 7000;
 const LOCK_DRAW_RANGE = 7700;
-const REAR_RANGE = 4200;
 const REAR_FRAME_INTERVAL = 1000 / 15;
 const REAR_LOW_FRAME_INTERVAL = 1000 / 10;
 const TUBE_FOG = [32, 26, 33];
@@ -5319,9 +5477,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let repeatedBackground = 0;
   let qualityLevel = Number.isFinite(initialLevel) ? clamp(Math.round(initialLevel), 0, QUALITY_TIERS.length - 1) : 2;
   let quality = QUALITY_TIERS[qualityLevel];
-  let terrainRange = rearView ? REAR_RANGE : quality.range;
-  let roadRange = rearView ? REAR_RANGE : quality.road;
-  let gateRange = rearView ? REAR_RANGE : quality.gates;
+  let terrainRange = rearView ? REAR_VIEW_RANGE : quality.range;
+  let roadRange = rearView ? REAR_VIEW_RANGE : quality.road;
+  let gateRange = rearView ? REAR_VIEW_RANGE : quality.gates;
+  let visibleRearLockId = null;
+  let lastRearTargetIds = '';
   let lastRenderTime = 0;
   let lastRearTime = -Infinity;
   let lastRearMultiplayer;
@@ -5348,6 +5508,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   function resize() {
     rearRenderer?.resize();
     lastRearTime = -Infinity;
+    visibleRearLockId = null;
     backgroundBitmap = null;
     backgroundKey = '';
     const bounds = canvas.getBoundingClientRect();
@@ -5402,6 +5563,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, ownCraft = null, opponentGaps, laserShots = [], lockedTargetId = null, serverTime,
     racePortals = NO_PORTALS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
+    rearTargets,
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
@@ -5446,24 +5608,27 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (rearRenderer) {
       const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => `${portal.id}:${portal.opensAt}`).join(',') : '';
       const rearInterval = resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
+      const rearTargetIds = rearTargets?.map(target => target.id).join(',') ?? '';
       if (lastRearMultiplayer !== multiplayer || lastRearStandardCraftOnly !== standardCraftOnly
-        || lastRearPortals !== portalIds || now - lastRearTime >= rearInterval
+        || lastRearPortals !== portalIds || lastRearTargetIds !== rearTargetIds || now - lastRearTime >= rearInterval
         || (wasAnimatingPortals && !portalsAnimating)) {
         lastRearTime = now;
         lastRearMultiplayer = multiplayer;
         lastRearStandardCraftOnly = standardCraftOnly;
         lastRearPortals = portalIds;
+        lastRearTargetIds = rearTargetIds;
         rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
           bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer,
         { laserShots, serverTime, racePortals, portalRoomId, portalReveal: reveal, course: activeCourse,
-          craftQuality: Math.min(1, modelQuality), standardCraftOnly });
+          craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets });
+        visibleRearLockId = rearRenderer.rearLockId;
       }
     }
     const blend = frameNumber === 0 ? 1 : 1 - Math.exp(-6 * clamp((now - lastRenderTime) / 1000, 0, 0.1));
     lastRenderTime = now;
-    const terrainTarget = rearView ? REAR_RANGE : quality.range;
-    const roadTarget = rearView ? REAR_RANGE : quality.road;
-    const gateTarget = rearView ? REAR_RANGE : quality.gates;
+    const terrainTarget = rearView ? REAR_VIEW_RANGE : quality.range;
+    const roadTarget = rearView ? REAR_VIEW_RANGE : quality.road;
+    const gateTarget = rearView ? REAR_VIEW_RANGE : quality.gates;
     terrainRange = mix(terrainRange, terrainTarget, blend);
     roadRange = mix(roadRange, roadTarget, blend);
     gateRange = mix(gateRange, gateTarget, blend);
@@ -5487,7 +5652,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     const fovScale = Math.tan(BASE_FOV * Math.PI / 360) / Math.tan(ship.cameraFov * Math.PI / 360);
-    const focal = Math.max(width * (rearView ? 0.52 : 0.67), height * 0.85) * fovScale;
+    const focal = Math.max(width * (rearView ? REAR_VIEW_HORIZONTAL_FOCAL : 0.67), height * REAR_VIEW_VERTICAL_FOCAL) * fovScale;
     const middleY = height * (rearView ? 0.5 : 0.45);
     const horizon = middleY + Math.tan(ship.pitch) * focal;
     const sinYaw = Math.sin(ship.heading);
@@ -5705,7 +5870,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
     function drawTube() {
       const { step, sides } = TUBE_MESH[qualityLevel];
-      const distance = rearView ? REAR_RANGE : Math.max(7200, terrainRange);
+      const distance = rearView ? REAR_VIEW_RANGE : Math.max(7200, terrainRange);
       const first = Math.max(MULTIPLAYER_TUBE_START_Z, Math.floor((ship.z - distance) / step) * step);
       const last = Math.min(MULTIPLAYER_TUBE_END_Z, Math.ceil((ship.z + distance) / step) * step);
       const faces = [];
@@ -6271,11 +6436,23 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     addCraft(rival, 'AI');
     addCraft(ownCraft, null, true);
     let lockedCraft;
+    let rearLockDistance = Infinity;
+    if (rearView) visibleRearLockId = null;
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
       if (!pilot?.ship || pilot.ship === localShip) continue;
       const locked = !rearView && pilot.id === lockedTargetId;
       const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), true, locked, pilot.modelId ?? pilot.ship.modelId);
       if (added && locked) lockedCraft = pilot.ship;
+      if (!rearView || !multiplayer || !added) continue;
+      const candidate = rearTargets?.find(target => target.id === pilot.id);
+      if (!candidate || candidate.distance >= rearLockDistance) continue;
+      const { side, up, depth } = cameraPoint(pilot.ship.x, pilot.ship.altitude, pilot.ship.z);
+      const { x, y } = rolledPoint(side, up, depth);
+      if (x < 2 || x > width - 2 || y < 2 || y > height - 2
+        || !visibleTubePoint(pilot.ship.x, pilot.ship.altitude, pilot.ship.z)) continue;
+      rearLockDistance = candidate.distance;
+      visibleRearLockId = pilot.id;
+      lockedCraft = pilot.ship;
     }
     gates.sort((a, b) => b.screen.depth - a.screen.depth);
 
@@ -6735,8 +6912,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (lockedCraft && visibleTubePoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z)) {
       const { side, up, depth } = cameraPoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z);
       const { x, y } = rolledPoint(side, up, depth);
-      const half = clamp(focal * 80 / depth + 8, 16, 100);
-      const arm = clamp(half * 0.48, 5, 15);
+      const half = rearView ? clamp(focal * 55 / depth + 5, 6, 16) : clamp(focal * 80 / depth + 8, 16, 100);
+      const arm = clamp(half * 0.48, rearView ? 3 : 5, rearView ? 7 : 15);
       context.save();
       context.strokeStyle = '#ffd278';
       context.lineWidth = 1.5;
@@ -6761,7 +6938,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   }
 
   resize();
-  return { resize, render, setQuality, setResolutionScale, get portalsAnimating() { return portalsAnimating; } };
+  return { resize, render, setQuality, setResolutionScale, get portalsAnimating() { return portalsAnimating; },
+    get rearLockId() { return visibleRearLockId; } };
 }
 
 return {createRenderer};
@@ -7085,7 +7263,7 @@ function createAccountMenu(menu, { onUserChange, config = firebaseConfig, connec
   toggle.addEventListener('click', () => {
     setMode(!registering);
     showStatus('');
-    email.focus();
+    email.focus({ preventScroll: true });
   });
   signOut.addEventListener('click', () => { void run('signOut', auth => auth.signOut()); });
   reset.addEventListener('click', () => {
@@ -7628,14 +7806,17 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     }
   }
 
-  async function fire(weapon = 'laser') {
+  async function fire(weapon = 'laser', targetId) {
     const current = session;
-    if (!current?.laserCombat || (weapon === 'missile' && !current.missileCombat) || current.firing.has(weapon)) return false;
+    if (!current?.laserCombat || (weapon !== 'laser' && !current.missileCombat) || current.firing.has(weapon)) return false;
+    if (weapon === 'rear-missile' && (!targetId || !Array.isArray(current.combat?.rearTargets))) return false;
+    if (targetId && weapon !== 'rear-missile' && !current.combat?.autoFire) return false;
     current.firing.add(weapon);
     const sentAt = performance.now();
     try {
       const result = await call('fire', { token: current.token, sequence: ++current.shotSequence,
-        ...(weapon === 'missile' && { weapon }),
+        ...(weapon !== 'laser' && { weapon }),
+        ...(targetId && { targetId }),
       }, {
         signal: current.controller.signal,
       });
@@ -7755,6 +7936,8 @@ const { createMultiplayer, MISSILE_IMPACT_MS } = multiplayer;
 const canvas = document.querySelector('#game');
 const gameSurface = document.querySelector('.game-shell');
 const rearCanvas = document.querySelector('#rear-view');
+const rearMissileButton = document.querySelector('#rear-missile');
+const rearMissileLockText = document.querySelector('#rear-missile-lock');
 const gunControls = document.querySelector('#gun-controls');
 const missileButton = document.querySelector('#gun-left');
 const laserButton = document.querySelector('#gun-right');
@@ -7852,6 +8035,9 @@ const TRAINING_DURATION = 180000;
 const FINISH_FLYBY_SECONDS = 2.5;
 const ROOM_RESULT_MS = 1500;
 const LASER_TAIL_MS = 42;
+const WEAPON_AUTO_HOLD_MS = 2000;
+const AUTO_FIRE_RETRY_MS = 250;
+const PORTAL_WEAPON_PAUSE_MS = 1000;
 const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const SHIP_MODEL_STORAGE_KEY = 'helios-ship-model';
 const DEFAULT_ROOM_STORAGE_KEY = 'helios-default-room';
@@ -7882,6 +8068,8 @@ let pilot = null;
 let remotePilots = [];
 let roomMoving = false;
 let lastLockId = null;
+let portalWeaponsReadyAt = 0;
+let portalWeaponsTimer;
 let combatWasOnScreen = false;
 let cockpitSparkTimer;
 let roomSpawn = null;
@@ -8064,6 +8252,10 @@ const room = createMultiplayer({
       return;
     }
     recordSkippedMultiplayerRings(flight, pose.z);
+    portalWeaponsReadyAt = performance.now() + PORTAL_WEAPON_PAUSE_MS;
+    window.clearTimeout(portalWeaponsTimer);
+    portalWeaponsTimer = window.setTimeout(updateCombatReadout, PORTAL_WEAPON_PAUSE_MS);
+    cancelWeaponHolds();
     Object.assign(flight, pose, {
       clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z, roomCourse),
       tubeContact: false, boundaryContact: false, groundContact: false, slipstreamBoost: 0,
@@ -8079,7 +8271,12 @@ const room = createMultiplayer({
   },
   onCombat() {
     const combat = room.combat;
-    const lockId = combat?.lock ? `${combat.lock.id}:${Boolean(combat.lock.missile)}` : null;
+    const cooldowns = combat?.autoFire;
+    const lockId = [
+      combat?.lock?.id, combat?.lock?.missile, weaponsReloadingAfterPortal(),
+      cooldowns?.laser > 0, cooldowns?.missile > 0,
+      ...(combat?.rearTargets?.map(target => target.id) ?? []),
+    ].join(':');
     const previousCrashState = flight.crashState;
     const hits = room.takeLaserHits();
     for (const { kind, impactX, impactY } of hits) {
@@ -8090,6 +8287,7 @@ const room = createMultiplayer({
     }
     if (hits.length) updateDamageDisplay(previousCrashState);
     if (lockId !== lastLockId) updateCombatReadout();
+    updateRearMissileReadout();
     const displayTime = room.combatTime;
     if (lockId !== lastLockId || hasVisibleShots(combat?.shots, displayTime)
       || combatWasOnScreen || hits.length) redraw();
@@ -8102,6 +8300,7 @@ const room = createMultiplayer({
     const count = `${roomPilotCount} / 6`;
     if (roomCount.textContent !== count) roomCount.textContent = count;
     showRoomMatch(snapshot.match || null);
+    updateAutoFire();
     updatePrivateRaceButton();
     if (defaultRoomInvitation) showDefaultRoomInvitation();
     if (changed) redraw();
@@ -8125,30 +8324,135 @@ function gunsReady() {
     && (!roomMatch || (roomMatch.phase === 'racing' && pilotStatus === 'active'));
 }
 
+function weaponsReloadingAfterPortal() {
+  return performance.now() < portalWeaponsReadyAt || room.combat?.autoFire?.portal > 0;
+}
+
+function weaponLock(weapon) {
+  if (weapon === 'rear-missile') return rearMissileLock();
+  const lock = room.combat?.lock;
+  return weapon === 'laser' || lock?.missile ? lock : null;
+}
+
 function fireLasers() {
   fireWeapon('laser');
 }
 
-function fireWeapon(weapon) {
-  if (!gunsReady()) return;
-  if (weapon === 'missile' && (!room.missileCombat || !room.combat?.lock?.missile)) return;
-  void room.fire(weapon).catch(error => {
-    if (room.active && error.name !== 'AbortError') showToast('Could not fire. Check the room connection.');
+function fireWeapon(weapon, automatic = false) {
+  if (!gunsReady() || document.hidden || weaponsReloadingAfterPortal()) return;
+  const lock = weaponLock(weapon);
+  if (weapon !== 'laser' && (!room.missileCombat || !lock)) return;
+  if (automatic && !lock) return;
+  const targetId = automatic || weapon === 'rear-missile' ? lock.id : undefined;
+  return room.fire(weapon, targetId).catch(error => {
+    if (!automatic && room.active && error.name !== 'AbortError') showToast('Could not fire. Check the room connection.');
   });
 }
 
-for (const [button, weapon] of [[missileButton, 'missile'], [laserButton, 'laser']]) {
+const weaponControls = new Map();
+
+function cancelWeaponHolds() {
+  for (const control of weaponControls.values()) control.endHold();
+}
+
+function resetWeaponControls() {
+  cancelWeaponHolds();
+  for (const control of weaponControls.values()) {
+    control.setAutomatic(false);
+    control.retryAt = 0;
+  }
+}
+
+function updateAutoFire() {
+  const cooldowns = room.combat?.autoFire;
+  if (!cooldowns || !gunsReady() || document.hidden || weaponsReloadingAfterPortal()) return;
+  const now = performance.now();
+  for (const [weapon, control] of weaponControls) {
+    if (!control.automatic || control.retryAt > now || cooldowns[weapon] !== 0 || !weaponLock(weapon)) continue;
+    control.retryAt = now + AUTO_FIRE_RETRY_MS;
+    void fireWeapon(weapon, true);
+  }
+}
+
+function bindWeaponButton(button, weapon) {
+  let hold;
+  const control = {
+    automatic: false,
+    retryAt: 0,
+    setAutomatic(value) {
+      if (this.automatic === value) return;
+      this.automatic = value;
+      button.setAttribute('aria-pressed', String(value));
+    },
+    endHold() {
+      if (!hold) return false;
+      const { id, timer, toggled } = hold;
+      hold = undefined;
+      window.clearTimeout(timer);
+      button.classList.toggle('is-arming', false);
+      if (typeof id === 'number' && button.hasPointerCapture(id)) button.releasePointerCapture(id);
+      return !toggled;
+    },
+  };
+  weaponControls.set(weapon, control);
+  function startHold(id) {
+    if (hold || !gunsReady() || button.disabled) return false;
+    const timer = window.setTimeout(() => {
+      if (!hold || !gunsReady() || button.disabled || document.hidden) return;
+      hold.toggled = true;
+      button.classList.toggle('is-arming', false);
+      if (!room.combat?.autoFire) return;
+      control.setAutomatic(!control.automatic);
+      updateAutoFire();
+    }, WEAPON_AUTO_HOLD_MS);
+    hold = { id, timer, toggled: false };
+    button.classList.toggle('is-arming', true);
+    return true;
+  }
+  function pointerOnButton(event) {
+    if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return true;
+    const { left, right, top, bottom } = button.getBoundingClientRect();
+    return event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
+  }
   button.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || !gunsReady()) return;
-    // A second touch can fire while either stick still owns its own pointer.
+    if (event.button !== 0 || !startHold(event.pointerId)) return;
     event.preventDefault();
-    fireWeapon(weapon);
+    button.setPointerCapture(event.pointerId);
+  });
+  button.addEventListener('pointerup', event => {
+    if (hold?.id !== event.pointerId) return;
+    if (control.endHold() && pointerOnButton(event)) fireWeapon(weapon);
+  });
+  button.addEventListener('pointermove', event => {
+    if (hold?.id === event.pointerId && !pointerOnButton(event)) control.endHold();
+  });
+  const cancelPointer = event => {
+    if (hold?.id === event.pointerId) control.endHold();
+  };
+  button.addEventListener('pointercancel', cancelPointer);
+  button.addEventListener('lostpointercapture', cancelPointer);
+  button.addEventListener('contextmenu', event => event.preventDefault());
+  button.addEventListener('blur', () => control.endHold());
+  button.addEventListener('keydown', event => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.preventDefault();
+    if (!event.repeat) startHold(event.key);
+  });
+  button.addEventListener('keyup', event => {
+    if (hold?.id !== event.key) return;
+    event.preventDefault();
+    if (control.endHold()) fireWeapon(weapon);
   });
   button.addEventListener('click', event => {
-    // Keyboard and assistive controls activate the button with a click.
+    // Assistive technology can activate the button without a pointer or key.
     if (event.detail === 0) fireWeapon(weapon);
   });
 }
+
+bindWeaponButton(missileButton, 'missile');
+bindWeaponButton(laserButton, 'laser');
+bindWeaponButton(rearMissileButton, 'rear-missile');
+window.addEventListener('blur', cancelWeaponHolds);
 
 function setMenuHidden(hidden) {
   if (hidden === menuIsHidden) return;
@@ -8230,6 +8534,7 @@ function showRoomMatch(match) {
   const previousRaceId = roomMatch?.raceId;
   const phase = match?.phase;
   roomMatch = match;
+  if (previousRaceId !== match?.raceId || (previousPhase === 'racing' && phase !== 'racing')) resetWeaponControls();
   if (flight.crashState === 'wrecked') updateRecoveryControls();
   if (previousPhase !== phase || previousRaceId !== match?.raceId) {
     countdownDeadline = phase === 'countdown' || (phase === 'waiting' && match.privateRace)
@@ -8358,6 +8663,22 @@ function updateReadouts() {
   slipstreamIndicator.hidden = boost === 0;
   if (boost > 0) updateText(slipstreamGain, `+${boost} m/s`);
   updateCombatReadout();
+  updateRearMissileReadout();
+}
+
+function rearMissileLock() {
+  return room.combat?.rearTargets?.find(target => target.id === renderer.rearLockId);
+}
+
+function updateRearMissileReadout() {
+  const available = room.missileCombat && Array.isArray(room.combat?.rearTargets);
+  const reloading = weaponsReloadingAfterPortal();
+  const ready = Boolean(available && gunsReady() && !reloading);
+  const locked = ready && Boolean(rearMissileLock());
+  rearMissileButton.hidden = !available;
+  rearMissileButton.disabled = !ready;
+  rearMissileButton.classList.toggle('is-locked', locked);
+  updateText(rearMissileLockText, reloading ? 'RELOAD' : locked ? 'LOCKED' : 'NO LOCK');
 }
 
 function updateCombatReadout() {
@@ -8365,13 +8686,18 @@ function updateCombatReadout() {
   gunControls.hidden = !room.laserCombat;
   const ready = Boolean(gunsReady());
   const lock = ready && room.combat?.lock;
+  const portalReloading = weaponsReloadingAfterPortal();
+  const cooldowns = room.combat?.autoFire;
   missileButton.hidden = !room.missileCombat;
-  missileButton.disabled = !lock?.missile;
+  missileButton.disabled = !ready || !room.missileCombat;
+  missileButton.classList.toggle('is-awaiting-target', !lock?.missile);
+  missileButton.classList.toggle('is-reloading', cooldowns?.missile > 0 || portalReloading);
   laserButton.disabled = !ready;
+  laserButton.classList.toggle('is-reloading', cooldowns?.laser > 0 || portalReloading);
   const pilot = lock && remotePilots.find(pilot => pilot.id === lock.id);
   targetLock.hidden = !ready;
-  targetLock.classList.toggle('is-locked', Boolean(lock));
-  updateText(targetLock, lock ? `LOCKED · ${pilot?.name || 'PILOT'}` : 'NO TARGET');
+  targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
+  updateText(targetLock, portalReloading ? 'WEAPONS RELOADING' : lock ? `LOCKED · ${pilot?.name || 'PILOT'}` : 'NO TARGET');
   if (!ready) shell.classList.toggle('is-targeted', false);
 }
 
@@ -8401,6 +8727,7 @@ function updateDamageDisplay(previousCrashState) {
   if (flight.crashState === previousCrashState) return;
   updateRecoveryControls();
   if (flight.crashState === 'falling') {
+    resetWeaponControls();
     controls.reset();
     crashTitle.textContent = 'SHIP FALLING';
     crashMessage.textContent = 'Flight controls offline.';
@@ -8560,6 +8887,7 @@ function preparePrivateRace(pose) {
 
 function startFinishView(previous = null) {
   if (finishView) return;
+  resetWeaponControls();
   const camera = { ...flight };
   const cosPitch = Math.cos(flight.pitch);
   const dx = Math.sin(flight.heading) * cosPitch;
@@ -8686,9 +9014,12 @@ function drawFrame(time, moving) {
     laserShots,
     serverTime,
     lockedTargetId: !finishView && !flight.crashState ? room.combat?.lock?.id : null,
+    rearTargets: gunsReady() && !weaponsReloadingAfterPortal() ? room.combat?.rearTargets : undefined,
     racePortals: room.portalGates,
     portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
   });
+  updateRearMissileReadout();
+  updateAutoFire();
   combatWasOnScreen = hasVisibleShots(laserShots, serverTime);
   updateCockpitOpacity();
   const renderTime = performance.now() - drawStart;
@@ -8993,6 +9324,9 @@ async function startPrivateRace() {
 function exitRoom(message, { keepResults = false } = {}) {
   if (roomMatch) dismissedInvitationCode = roomMenuCode.textContent;
   room.leave();
+  resetWeaponControls();
+  portalWeaponsReadyAt = 0;
+  window.clearTimeout(portalWeaponsTimer);
   startingPrivateRace = false;
   dismissedPrivateRaceId = undefined;
   roomPilotCount = 0;
@@ -9400,6 +9734,9 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     const tube = room.tubeCourse;
     roomCourse = tube ? createMultiplayerCourse(tube.seed, tube.version) : null;
     if (switchRoom) {
+      resetWeaponControls();
+      portalWeaponsReadyAt = 0;
+      window.clearTimeout(portalWeaponsTimer);
       roomSpawn = null;
       recoveryInFlight = null;
       finishView = null;
@@ -9566,6 +9903,7 @@ document.addEventListener('keydown', event => {
 document.addEventListener('visibilitychange', () => {
   resetClock();
   if (document.hidden) {
+    cancelWeaponHolds();
     window.clearTimeout(invitationTimer);
     invitationController?.abort();
     window.clearTimeout(defaultRoomTimer);
@@ -9607,7 +9945,52 @@ function resizeGame() {
   redraw();
 }
 
-window.addEventListener('resize', resizeGame);
+function installVisualViewport() {
+  const viewport = window.visualViewport;
+  if (!viewport || !window.matchMedia('(any-pointer: coarse)').matches) {
+    window.addEventListener('resize', resizeGame);
+    return;
+  }
+
+  let previous = {};
+  let updatePending = false;
+  const round = value => Math.round(value * 2) / 2;
+
+  function syncViewport() {
+    updatePending = false;
+    // Leave deliberate pinch zoom under the browser's control.
+    if (viewport.scale > 1.01 || viewport.width <= 0 || viewport.height <= 0) return;
+    const current = {
+      left: round(Math.max(0, viewport.offsetLeft)),
+      top: round(Math.max(0, viewport.offsetTop)),
+      width: round(viewport.width),
+      height: round(viewport.height),
+    };
+    for (const [name, value] of Object.entries(current)) {
+      if (value !== previous[name]) shell.style.setProperty(`--viewport-${name}`, `${value}px`);
+    }
+    const resized = current.width !== previous.width || current.height !== previous.height;
+    previous = current;
+    if (resized) resizeGame();
+  }
+
+  function requestViewportSync() {
+    if (updatePending) return;
+    updatePending = true;
+    requestAnimationFrame(syncViewport);
+  }
+
+  viewport.addEventListener('resize', requestViewportSync);
+  viewport.addEventListener('scroll', requestViewportSync);
+  window.addEventListener('resize', requestViewportSync);
+  window.addEventListener('orientationchange', requestViewportSync);
+  window.addEventListener('pageshow', requestViewportSync);
+  document.addEventListener('focusin', requestViewportSync);
+  document.addEventListener('focusout', requestViewportSync);
+  syncViewport();
+}
+
+installVisualViewport();
 updateReadouts();
 scheduleFrame();
 

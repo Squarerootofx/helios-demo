@@ -4,6 +4,9 @@
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
 const BASE_FOV = 74;
+const REAR_VIEW_RANGE = 4200;
+const REAR_VIEW_HORIZONTAL_FOCAL = 0.52;
+const REAR_VIEW_VERTICAL_FOCAL = 0.85;
 const GATE_SPACING = 1100;
 const MULTIPLAYER_GATE_SPACING = GATE_SPACING * 3;
 const MULTIPLAYER_FINISH_INDEX = 79;
@@ -932,10 +935,13 @@ const LOCK_FACING = Math.cos(Math.PI / 4);
 const LASER_SPEED = 39000;
 const LASER_LIFETIME_MS = 8000 / LASER_SPEED * 1000;
 const SHOT_TRAIL_HISTORY_MS = 180;
-const LASER_COOLDOWN_MS = 400;
+const LASER_BURST_SIZE = 3;
+const LASER_BURST_GAP_MS = 160;
+const LASER_RELOAD_MS = 1000;
 const MISSILE_SPEED = 12500;
 const MISSILE_LIFETIME_MS = 850;
-const MISSILE_COOLDOWN_MS = 1700;
+const MISSILE_COOLDOWN_MS = 1000;
+const PORTAL_WEAPON_RELOAD_MS = 1000;
 const MISSILE_TURN_PER_SECOND = 3 * Math.PI / 4;
 const MISSILE_MAX_STEP_MS = 1000 / 60;
 const MISSILE_TERMINAL_RANGE = 2800;
@@ -1352,6 +1358,43 @@ function combatLock(room, player) {
   return lock;
 }
 
+function rearCombatTargets(room, player) {
+  const key = `rear:${player.id}`;
+  if (room.combatLocks.has(key)) return room.combatLocks.get(key);
+  const targets = [];
+  if (player.missileCombat && playableCombatPilot(room, player)) {
+    const { x, altitude, z, heading, pitch, bank } = player.ship;
+    const sinYaw = Math.sin(heading);
+    const cosYaw = Math.cos(heading);
+    const sinPitch = Math.sin(pitch);
+    const cosPitch = Math.cos(pitch);
+    const sinRoll = Math.sin(bank);
+    const cosRoll = Math.cos(bank);
+    for (const target of room.players.values()) {
+      if (target === player || !target.missileCombat || !playableCombatPilot(room, target)) continue;
+      const dx = target.ship.x - x;
+      const dy = target.ship.altitude - altitude;
+      const dz = target.ship.z - z;
+      const along = dx * sinYaw + dz * cosYaw;
+      const depth = -(along * cosPitch + dy * sinPitch);
+      if (depth <= SHIP_HIT_RADIUS + 4 || depth >= REAR_VIEW_RANGE) continue;
+      const side = dz * sinYaw - dx * cosYaw;
+      const up = dy * cosPitch - along * sinPitch;
+      // The canvas uses its actual aspect ratio to narrow these bounds further.
+      if (Math.abs(side * cosRoll - up * sinRoll) * 2 * REAR_VIEW_HORIZONTAL_FOCAL > depth
+        || Math.abs(up * cosRoll + side * sinRoll) * 2 * REAR_VIEW_VERTICAL_FOCAL > depth) continue;
+      if (laserWallTime(x, altitude, z, dx, dy, dz, room.course) !== Infinity) continue;
+      targets.push({ id: target.id, distance: Math.hypot(dx, dy, dz), missile: true });
+    }
+  }
+  room.combatLocks.set(key, targets);
+  return targets;
+}
+
+function rearCombatLock(room, player, targetId) {
+  return rearCombatTargets(room, player).find(target => target.id === targetId);
+}
+
 function combatSnapshot(room, viewer, now) {
   const shots = [];
   for (const { id, shooterId, targetId, kind, startTime, endTime, bolts, positions, flight, wallImpact, hitShip, flightAcks } of room.shots) {
@@ -1364,10 +1407,18 @@ function combatSnapshot(room, viewer, now) {
   }
   const targeted = playableCombatPilot(room, viewer) && [...room.players.values()]
     .some(pilot => pilot !== viewer && combatLock(room, pilot)?.id === viewer.id);
-  return { time: now, shots, lock: combatLock(room, viewer), targeted, hits: viewer.laserHits };
+  return { time: now, shots, lock: combatLock(room, viewer), targeted, hits: viewer.laserHits,
+    ...(viewer.missileCombat && { rearTargets: rearCombatTargets(room, viewer) }),
+    autoFire: {
+      laser: Math.max(0, viewer.laserReloadUntil - now, viewer.weaponsBlockedUntil - now),
+      missile: Math.max(0, viewer.lastFiredAt.missile + MISSILE_COOLDOWN_MS - now, viewer.weaponsBlockedUntil - now),
+      'rear-missile': Math.max(0, viewer.lastFiredAt['rear-missile'] + MISSILE_COOLDOWN_MS - now, viewer.weaponsBlockedUntil - now),
+      portal: Math.max(0, viewer.weaponsBlockedUntil - now),
+    },
+  };
 }
 
-function weaponMuzzle(ship, side) {
+function weaponMuzzle(ship, side, forwardOffset = 48) {
   const { x, altitude, z, heading, pitch, bank } = ship;
   const sinYaw = Math.sin(heading);
   const cosYaw = Math.cos(heading);
@@ -1381,8 +1432,8 @@ function weaponMuzzle(ship, side) {
   const rx = cosYaw * cosBank - sinYaw * sinPitch * sinBank;
   const ry = cosPitch * sinBank;
   const rz = -sinYaw * cosBank - cosYaw * sinPitch * sinBank;
-  return { x: x + 48 * fx + side * 44 * rx, altitude: altitude + 48 * fy + side * 44 * ry,
-    z: z + 48 * fz + side * 44 * rz, fx, fy, fz };
+  return { x: x + forwardOffset * fx + side * 44 * rx, altitude: altitude + forwardOffset * fy + side * 44 * ry,
+    z: z + forwardOffset * fz + side * 44 * rz, fx, fy, fz };
 }
 
 function aimWeapon(muzzle, target, speed, now, maxLead = Infinity) {
@@ -1409,8 +1460,8 @@ function muzzleObstructed(ship, muzzle, course) {
   return laserWallTime(ship.x, ship.altitude, ship.z, muzzle.x - ship.x, muzzle.altitude - ship.altitude, muzzle.z - ship.z, course) !== Infinity;
 }
 
-function newLaserSalvo(room, player, now) {
-  const target = room.players.get(combatLock(room, player)?.id);
+function newLaserSalvo(room, player, now, lock) {
+  const target = room.players.get(lock?.id);
   const endTime = now + LASER_LIFETIME_MS;
   const bolts = [-1, 1].map(side => {
     const muzzle = weaponMuzzle(player.ship, side);
@@ -1421,13 +1472,50 @@ function newLaserSalvo(room, player, now) {
     bolts, checkedAt: now, hits: new Set() };
 }
 
-function newMissile(room, player, lock, now) {
-  const muzzle = weaponMuzzle(player.ship, -1);
+function fireLaserVolley(room, player, now, targetId) {
+  const lock = combatLock(room, player);
+  if (targetId && lock?.id !== targetId) return false;
+  const shot = newLaserSalvo(room, player, now, lock);
+  if (shot.endTime <= shot.startTime) return false;
+  room.shots.push(shot);
+  return true;
+}
+
+function continueLaserBursts(room, now) {
+  for (const player of room.players.values()) {
+    const burst = player.laserBurst;
+    if (!burst || now < burst.nextAt) continue;
+    if (!playableCombatPilot(room, player) || now < player.weaponsBlockedUntil
+      || !fireLaserVolley(room, player, now, burst.targetId)) {
+      player.laserBurst = null;
+      continue;
+    }
+    player.laserReloadUntil = now + LASER_RELOAD_MS;
+    burst.remaining -= 1;
+    if (burst.remaining === 0) player.laserBurst = null;
+    else burst.nextAt = now + LASER_BURST_GAP_MS;
+  }
+}
+
+function newMissile(room, player, lock, now, muzzle = weaponMuzzle(player.ship, -1)) {
   if (muzzleObstructed(player.ship, muzzle, room.course)) return null;
   const target = room.players.get(lock.id);
   const { x, altitude, z } = muzzle;
   return { id: ++room.nextSalvo, shooterId: player.id, targetId: target.id, kind: 'missile', startTime: now,
     endTime: now + MISSILE_LIFETIME_MS, positions: [{ time: now, x, altitude, z, ...aimWeapon(muzzle, target, MISSILE_SPEED, now, 0.2) }] };
+}
+
+function newRearMissile(room, player, lock, now) {
+  const tail = weaponMuzzle(player.ship, 0, -48);
+  const muzzle = { ...tail, fx: -tail.fx, fy: -tail.fy, fz: -tail.fz };
+  const shot = newMissile(room, player, lock, now, muzzle);
+  if (shot) {
+    const point = shot.positions[0];
+    if (point.vx * muzzle.fx + point.vy * muzzle.fy + point.vz * muzzle.fz <= 0) {
+      Object.assign(point, aimWeapon(muzzle, null, MISSILE_SPEED, now));
+    }
+  }
+  return shot;
 }
 
 function hitTime(x, y, z, dx, dy, dz, radius) {
@@ -1957,6 +2045,8 @@ function createMultiplayerService({
     player.ship = ship;
     player.portalJump = { id: ++player.portalJumpId, kind, pose: publicPose(ship) };
     player.portalCooldownUntil = now;
+    player.laserBurst = null;
+    player.weaponsBlockedUntil = 0;
     player.portalSnapUntil = now + PORTAL_SNAP_MS;
     player.usedPortals.clear();
     addPortalTrail(player, ship, now, true);
@@ -2025,8 +2115,9 @@ function createMultiplayerService({
     room.shots = [];
     for (const player of room.players.values()) {
       resetRaceShip(player, createFlightState(true, room.course), 'race-start', now);
-      player.lastFiredAt.laser = -Infinity;
       player.lastFiredAt.missile = -Infinity;
+      player.lastFiredAt['rear-missile'] = -Infinity;
+      player.laserReloadUntil = 0;
     }
     match.phase = 'countdown';
     match.startsAt = now + QUICK_COUNTDOWN_MS;
@@ -2210,6 +2301,7 @@ function createMultiplayerService({
           if (player.ship.clearedRings.size > MAX_HISTORY_ITEMS || player.ship.collectedRunes.size > MAX_HISTORY_ITEMS) removePlayer({ room, player }, now);
         }
         if (simulatePhysics) room.combatLocks.clear();
+        continueLaserBursts(room, now);
         advanceWeapons(room, now);
         advanceQuick(room, now);
       }
@@ -2233,7 +2325,9 @@ function createMultiplayerService({
       ship: createFlightState(true, room.course), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
       lastSequence: 0, poseSequence: 0, poseSample: null, poseBlocked: false, poseReceivedAt: now,
-      lastFireSequence: { laser: 0, missile: 0 }, lastFiredAt: { laser: -Infinity, missile: -Infinity }, lastLaserHit: 0, laserHits: [],
+      lastFireSequence: { laser: 0, missile: 0, 'rear-missile': 0 },
+      lastFiredAt: { missile: -Infinity, 'rear-missile': -Infinity }, lastLaserHit: 0, laserHits: [],
+      laserBurst: null, laserReloadUntil: 0, weaponsBlockedUntil: 0,
       lastRespawnSequence: 0, lastStartRaceSequence: 0,
       portalTrail: [], usedPortals: new Set(), portalJump: null, portalJumpId: 0, portalCooldownUntil: 0, portalSnapUntil: 0,
       historySignature: '', historyRevision: 0,
@@ -2417,26 +2511,39 @@ function createMultiplayerService({
         sendJson(response, 200, { started, ...roomSnapshot(room, player) });
       } else if (action === 'fire') {
         const carriesWeapon = Object.hasOwn(body, 'weapon');
-        checkKeys(body, carriesWeapon ? ['token', 'sequence', 'weapon'] : ['token', 'sequence']);
+        const carriesTarget = Object.hasOwn(body, 'targetId');
+        checkKeys(body, ['token', 'sequence', ...(carriesWeapon ? ['weapon'] : []), ...(carriesTarget ? ['targetId'] : [])]);
         const weapon = carriesWeapon ? body.weapon : 'laser';
-        if (weapon !== 'laser' && weapon !== 'missile') throw new RequestError(400, 'Unknown ship weapon.');
+        const rear = weapon === 'rear-missile';
+        const laser = weapon === 'laser';
+        if (!laser && weapon !== 'missile' && !rear) throw new RequestError(400, 'Unknown ship weapon.');
+        if (carriesTarget && (typeof body.targetId !== 'string' || body.targetId.length !== 36)) throw new RequestError(400, 'Invalid locked pilot.');
+        if (rear && !carriesTarget) throw new RequestError(400, 'Rear missiles require a locked pilot.');
         if (!Number.isSafeInteger(body.sequence) || body.sequence < 1) throw new RequestError(400, 'Invalid fire sequence.');
         const { room, player } = sessionFor(body.token, now);
         if (!player.laserCombat) throw new RequestError(409, 'This pilot has no laser controls.');
-        if (weapon === 'missile' && !player.missileCombat) throw new RequestError(409, 'This pilot has no missile controls.');
+        if (!laser && !player.missileCombat) throw new RequestError(409, 'This pilot has no missile controls.');
         advanceQuick(room, now);
         let fired = false;
         if (body.sequence > player.lastFireSequence[weapon]) {
           player.lastFireSequence[weapon] = body.sequence;
-          const missile = weapon === 'missile';
-          const cooldown = missile ? MISSILE_COOLDOWN_MS : LASER_COOLDOWN_MS;
-          if (playableCombatPilot(room, player) && now - player.lastFiredAt[weapon] >= cooldown) {
-            const lock = missile ? combatLock(room, player) : null;
-            const shot = missile ? (lock?.missile ? newMissile(room, player, lock, now) : null) : newLaserSalvo(room, player, now);
-            if (shot && shot.endTime > shot.startTime) {
-              player.lastFiredAt[weapon] = now;
-              room.shots.push(shot);
-              fired = true;
+          if (playableCombatPilot(room, player) && now >= player.weaponsBlockedUntil) {
+            if (laser && !player.laserBurst && now >= player.laserReloadUntil) {
+              fired = fireLaserVolley(room, player, now, body.targetId);
+              if (fired) {
+                player.laserBurst = { remaining: LASER_BURST_SIZE - 1, nextAt: now + LASER_BURST_GAP_MS, targetId: body.targetId };
+                player.laserReloadUntil = now + LASER_RELOAD_MS;
+              }
+            } else if (!laser && now - player.lastFiredAt[weapon] >= MISSILE_COOLDOWN_MS) {
+              const lock = rear ? rearCombatLock(room, player, body.targetId) : combatLock(room, player);
+              if (lock?.missile && (!carriesTarget || body.targetId === lock.id)) {
+                const shot = rear ? newRearMissile(room, player, lock, now) : newMissile(room, player, lock, now);
+                if (shot && shot.endTime > shot.startTime) {
+                  player.lastFiredAt[weapon] = now;
+                  room.shots.push(shot);
+                  fired = true;
+                }
+              }
             }
           }
         }
@@ -2527,6 +2634,7 @@ function createMultiplayerService({
               player.portalJump = null;
             } else if (canFly && portalCurrent && (!player.portalJump || resuming)) {
               if (resuming) {
+                if (!resetsShip) player.weaponsBlockedUntil = now + PORTAL_WEAPON_RELOAD_MS;
                 player.portalJump = null;
                 room.combatLocks.clear();
               }
@@ -2538,6 +2646,7 @@ function createMultiplayerService({
               const jump = !resuming && pilot?.status === 'active' ? portalDestination(room, player, update, now, sourceGapMs) : null;
               if (jump) {
                 player.portalJump = jump;
+                player.laserBurst = null;
                 player.portalJumpId = jump.id;
                 player.portalCooldownUntil = now + PORTAL_COOLDOWN_MS;
                 player.portalSnapUntil = now + PORTAL_SNAP_MS;
@@ -2549,7 +2658,8 @@ function createMultiplayerService({
               }
               const blocked = Boolean(jump || (timed && body.motionBlocked));
               if (jump || update.x !== previous.x || update.altitude !== previous.altitude || update.z !== previous.z
-                || update.heading !== previous.heading || update.pitch !== previous.pitch || update.crashState !== previous.crashState
+                || update.heading !== previous.heading || update.pitch !== previous.pitch || update.bank !== previous.bank
+                || update.crashState !== previous.crashState
                 || update.speed !== previous.speed || update.lateralSpeed !== previous.lateralSpeed || blocked !== player.poseBlocked) {
                 room.combatLocks.clear();
               }
