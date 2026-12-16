@@ -1867,7 +1867,7 @@ input {
   background:
     radial-gradient(circle at 50% 45%, #1c333e99, #0b1923e6 70%),
     #10202a;
-  box-shadow: 0 0 0 4px #0b131c, 0 0 0 5px #3a525c, inset 0 0 16px #0009, 0 5px 14px #0005;
+  box-shadow: 0 0 0 4px #0b131c, 0 0 0 5px #3a525c, inset 0 0 16px #0009, var(--stick-drop-shadow, 0 5px 14px #0005);
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -3049,6 +3049,7 @@ input {
 
   .control-circle {
     --stick-touch-scale: 1.25;
+    --stick-drop-shadow: 0 2px 5px #0005;
   }
 
   .stick-hit-area {
@@ -3059,6 +3060,7 @@ input {
     width: calc(var(--control-size) * var(--stick-touch-scale));
     aspect-ratio: 1;
     border-radius: 50%;
+    opacity: 0;
     transform: translate(-50%, -50%);
   }
 
