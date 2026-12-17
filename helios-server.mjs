@@ -948,6 +948,9 @@ const PORTAL_WEAPON_RELOAD_MS = 1000;
 const MISSILE_TURN_PER_SECOND = 3 * Math.PI / 4;
 const MISSILE_MAX_STEP_MS = 1000 / 60;
 const MISSILE_TERMINAL_RANGE = 2800;
+const MISSILE_TUBE_LOOKAHEAD = 900;
+const MISSILE_TUBE_WEIGHT = 0.25;
+const MISSILE_TUBE_LAUNCH_RANGE = 4200;
 const MISSILE_CLOSE_RANGE = 650;
 const MISSILE_CLOSE_FACING = Math.cos(22 * Math.PI / 180);
 const MISSILE_WALL_TRACE_LENGTH = MULTIPLAYER_EXTENT_Z * 2;
@@ -1500,26 +1503,44 @@ function continueLaserBursts(room, now) {
   }
 }
 
-function newMissile(room, player, lock, now, muzzle = weaponMuzzle(player.ship, -1)) {
+function blendMissileVelocity(aim, dx, dy, dz, weight) {
+  const tubeLength = Math.hypot(dx, dy, dz);
+  if (!weight || !tubeLength) return aim;
+  const tubeScale = weight * MISSILE_SPEED / tubeLength;
+  const vx = aim.vx * (1 - weight) + dx * tubeScale;
+  const vy = aim.vy * (1 - weight) + dy * tubeScale;
+  const vz = aim.vz * (1 - weight) + dz * tubeScale;
+  const length = Math.hypot(vx, vy, vz);
+  if (!length) return aim;
+  return { vx: vx * MISSILE_SPEED / length, vy: vy * MISSILE_SPEED / length, vz: vz * MISSILE_SPEED / length };
+}
+
+function newMissile(room, player, lock, now, rear = false) {
+  const muzzle = rear ? weaponMuzzle(player.ship, 0, -48) : weaponMuzzle(player.ship, -1);
   if (muzzleObstructed(player.ship, muzzle, room.course)) return null;
   const target = room.players.get(lock.id);
   const { x, altitude, z } = muzzle;
-  return { id: ++room.nextSalvo, shooterId: player.id, targetId: target.id, kind: 'missile', startTime: now,
-    endTime: now + MISSILE_LIFETIME_MS, positions: [{ time: now, x, altitude, z, ...aimWeapon(muzzle, target, MISSILE_SPEED, now, 0.2) }] };
-}
-
-function newRearMissile(room, player, lock, now) {
-  const tail = weaponMuzzle(player.ship, 0, -48);
-  const muzzle = { ...tail, fx: -tail.fx, fy: -tail.fy, fz: -tail.fz };
-  const shot = newMissile(room, player, lock, now, muzzle);
-  if (shot) {
-    shot.rear = true;
-    const point = shot.positions[0];
-    if (point.vx * muzzle.fx + point.vy * muzzle.fy + point.vz * muzzle.fz <= 0) {
-      Object.assign(point, aimWeapon(muzzle, null, MISSILE_SPEED, now));
-    }
+  if (rear) {
+    muzzle.fx *= -1;
+    muzzle.fy *= -1;
+    muzzle.fz *= -1;
   }
-  return shot;
+  let velocity = aimWeapon(muzzle, target, MISSILE_SPEED, now, 0.2);
+  if (rear) {
+    if (velocity.vx * muzzle.fx + velocity.vy * muzzle.fy + velocity.vz * muzzle.fz <= 0) {
+      velocity = aimWeapon(muzzle, null, MISSILE_SPEED, now);
+    }
+  } else if (room.course) {
+    const direction = Math.sign(target.ship.z - z);
+    const distance = positionDistance(muzzle, target.ship);
+    // Give nearby targets the direct approach before the seeker enters its terminal run.
+    const weight = Math.max(0, Math.min(1, (distance - MISSILE_TERMINAL_RANGE)
+      / (MISSILE_TUBE_LAUNCH_RANGE - MISSILE_TERMINAL_RANGE)));
+    const { slopeX, slopeY } = multiplayerTubeCenterline(z, room.course);
+    velocity = blendMissileVelocity(velocity, direction * slopeX, direction * slopeY, direction, weight);
+  }
+  return { id: ++room.nextSalvo, shooterId: player.id, targetId: target.id, kind: 'missile', rear, startTime: now,
+    endTime: now + MISSILE_LIFETIME_MS, positions: [{ time: now, x, altitude, z, ...velocity }] };
 }
 
 function hitTime(x, y, z, dx, dy, dz, radius) {
@@ -1590,9 +1611,16 @@ function sweepShot(room, shot, point, dx, dy, dz, elapsed, time, now) {
   return { fraction: first, target };
 }
 
-function guideMissile(point, target, time, elapsed) {
-  const desired = aimWeapon({ ...point, fx: point.vx / MISSILE_SPEED, fy: point.vy / MISSILE_SPEED,
+function guideMissile(point, target, time, elapsed, distance, course, rear) {
+  let desired = aimWeapon({ ...point, fx: point.vx / MISSILE_SPEED, fy: point.vy / MISSILE_SPEED,
     fz: point.vz / MISSILE_SPEED }, target, MISSILE_SPEED, time, 0.2);
+  if (course && !rear && distance > MISSILE_TERMINAL_RANGE) {
+    const ahead = Math.max(-MISSILE_TUBE_LOOKAHEAD, Math.min(MISSILE_TUBE_LOOKAHEAD, target.ship.z - point.z));
+    const center = multiplayerTubeCenterline(point.z + ahead, course);
+    // Keep the aim on the racer, with a quarter of the steering directed along the bend.
+    const weight = MISSILE_TUBE_WEIGHT * Math.min(1, (distance - MISSILE_TERMINAL_RANGE) / MISSILE_TUBE_LOOKAHEAD);
+    desired = blendMissileVelocity(desired, center.x - point.x, center.y - point.altitude, center.z - point.z, weight);
+  }
   const cosine = Math.max(-1, Math.min(1, (point.vx * desired.vx + point.vy * desired.vy
     + point.vz * desired.vz) / MISSILE_SPEED ** 2));
   if (cosine <= 0) return point;
@@ -1646,10 +1674,11 @@ function advanceMissile(room, shot, now) {
     }
     const time = Math.min(limit, point.time + MISSILE_MAX_STEP_MS);
     const elapsed = (time - point.time) / 1000;
-    const { vx, vy, vz } = shot.terminal ? point : guideMissile(point, target, time, elapsed);
+    const distance = positionDistance(point, target.ship);
+    const { vx, vy, vz } = shot.terminal ? point : guideMissile(point, target, time, elapsed, distance, room.course, shot.rear);
     // Lock in the final run while the target still has time to dodge. Sweep
     // this approach normally so a pilot who stays on course can still be hit.
-    if (positionDistance(point, target.ship) <= MISSILE_TERMINAL_RANGE) shot.terminal = true;
+    if (distance <= MISSILE_TERMINAL_RANGE) shot.terminal = true;
     const dx = vx * elapsed;
     const dy = vy * elapsed;
     const dz = vz * elapsed;
@@ -2545,7 +2574,7 @@ function createMultiplayerService({
             } else if (!laser && now - player.lastFiredAt[weapon] >= MISSILE_COOLDOWN_MS) {
               const lock = rear ? rearCombatLock(room, player, body.targetId) : combatLock(room, player);
               if (lock?.missile && (!carriesTarget || body.targetId === lock.id)) {
-                const shot = rear ? newRearMissile(room, player, lock, now) : newMissile(room, player, lock, now);
+                const shot = newMissile(room, player, lock, now, rear);
                 if (shot && shot.endTime > shot.startTime) {
                   player.lastFiredAt[weapon] = now;
                   room.shots.push(shot);
