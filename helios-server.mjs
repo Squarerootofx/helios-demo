@@ -1018,6 +1018,7 @@ const MISSILE_LIFETIME_MS = 850;
 const MISSILE_COOLDOWN_MS = 2000;
 const POWERUP_MISSILE_COOLDOWN_MS = 500;
 const POWERUP_REAR_COOLDOWN_MS = 300;
+const POWERUP_RESPAWN_MS = 5000;
 const PORTAL_WEAPON_RELOAD_MS = 1000;
 const FRONT_MISSILE_TURN_PER_SECOND = 0.9 * Math.PI;
 const REAR_MISSILE_TURN_PER_SECOND = Math.PI;
@@ -1340,6 +1341,8 @@ function snapshot(room, revision, players, viewer, now) {
     ...(viewer.laserCombat && { combat: combatSnapshot(room, viewer, now) }),
     ...(racePilot && viewer.racePowerups && { racePowerups: {
       collected: [...racePilot.powerups],
+      unavailable: [...room.quick.powerupReadyAt].filter(([id, readyAt]) => readyAt > now && !racePilot.powerups.has(id))
+        .map(([id]) => id),
       shieldMs: racePilot.status === 'active' ? Math.max(0, viewer.shieldUntil - now) : 0,
       overdriveMs: racePilot.status === 'active' ? Math.max(0, viewer.overdriveUntil - now) : 0,
     } }),
@@ -2198,7 +2201,9 @@ function createMultiplayerService({
     const gap = Math.max(elapsed, sourceGapMs ?? 0);
     if (gap > PORTAL_MAX_SAMPLE_GAP_MS || positionDistance(previous, next) > MAX_FLIGHT_SPEED * gap / 1000 + 25) return;
     for (const powerup of coursePowerups) {
-      if (pilot.powerups.has(powerup.id) || !crossesMultiplayerPowerup(previous, next, powerup)) continue;
+      const readyAt = room.quick.powerupReadyAt.get(powerup.id) ?? 0;
+      if (readyAt > now || pilot.powerups.has(powerup.id) || !crossesMultiplayerPowerup(previous, next, powerup)) continue;
+      room.quick.powerupReadyAt.set(powerup.id, now + POWERUP_RESPAWN_MS);
       pilot.powerups.add(powerup.id);
       if (powerup.kind === 'shield') {
         if (now >= player.shieldUntil) player.shieldSince = now;
@@ -2285,7 +2290,7 @@ function createMultiplayerService({
 
   function newRace(privateRace = false, raceId = 0) {
     return { phase: 'waiting', startsAt: null, startedAt: null, waitEndsAt: null, recoveryEndsAt: null,
-      pilots: new Map(), hostId: null, hostName: '', finishCount: 0,
+      pilots: new Map(), hostId: null, hostName: '', finishCount: 0, powerupReadyAt: new Map(),
       privateRace, raceId, portalRace: { enabled: false, winner: null, gates: [], lastGateZ: 0, lastGateAt: -Infinity,
         offsetAngle: randomInt(6284) / 1000 } };
   }

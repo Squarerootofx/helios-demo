@@ -7610,6 +7610,10 @@ const TRANSFORMS = ['x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'cameraFov
 const RELAY_TRANSFORMS = [...TRANSFORMS.slice(0, -1), 'speed', 'lateralSpeed', 'verticalSpeed'];
 const RING_LISTS = ['clearedRings', 'missedRings', 'collectedRunes', 'touchingRings'];
 const MAX_VISUAL_AHEAD_MS = 150;
+const PEER_COAST_MS = 300;
+const PEER_BRAKE_MS = 200;
+const PEER_CORRECTION_MS = 400;
+const FIRST_RELAY_RETRY_MS = 125;
 const VISUAL_BUFFER_SIZE = 32;
 const PEER_BUFFER_MS = 125;
 const MAX_PEER_JITTER_MS = 350;
@@ -7617,7 +7621,42 @@ const MAX_PEER_CLOCK_ADJUST_MS_PER_SECOND = 50;
 const LASER_PLAYBACK_BUFFER_MS = 65;
 const MISSILE_IMPACT_MS = 250;
 
-function trajectoryPose(history, time, transforms = TRANSFORMS) {
+function headingDifference(from, to) {
+  const delta = to - from;
+  return Math.atan2(Math.sin(delta), Math.cos(delta));
+}
+
+function canPredictMotion(pose) {
+  return Number.isFinite(pose.speed) && !pose.motionBlocked && !pose.tubeContact
+    && !pose.boundaryContact && !pose.groundContact && !(pose.damageFlash > 0) && !pose.crashState;
+}
+
+function shipTravelSpeed(ship) {
+  const forward = ship.speed || 0;
+  return Math.hypot(Math.cos(ship.pitch) * forward, ship.lateralSpeed || 0,
+    Math.sin(ship.pitch) * forward + (ship.verticalSpeed ?? 0));
+}
+
+function extrapolatePose(latest, time, coast = false) {
+  const pose = { ...latest.ship };
+  if (!canPredictMotion(pose)) return pose;
+  const gap = Math.max(0, time - latest.time);
+  if (gap === 0) return pose;
+  let distanceTime = Math.min(gap, MAX_VISUAL_AHEAD_MS);
+  if (coast) {
+    const slowdown = Math.min(1, Math.max(0, (gap - PEER_COAST_MS) / PEER_BRAKE_MS));
+    // Integrate a linear speed decrease so a longer dropout settles without a jump.
+    distanceTime = Math.min(gap, PEER_COAST_MS) + PEER_BRAKE_MS * (slowdown - slowdown * slowdown / 2);
+  }
+  const ahead = distanceTime / 1000;
+  const forward = pose.speed * Math.cos(pose.pitch);
+  pose.x += (Math.sin(pose.heading) * forward + Math.cos(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
+  pose.z += (Math.cos(pose.heading) * forward - Math.sin(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
+  pose.altitude += (Math.sin(pose.pitch) * pose.speed + (pose.verticalSpeed ?? 0)) * ahead;
+  return pose;
+}
+
+function trajectoryPose(history, time, transforms = TRANSFORMS, coast = false) {
   const latest = history[history.length - 1];
   let before = history[0];
   for (let index = 1; index < history.length; index += 1) {
@@ -7626,9 +7665,7 @@ function trajectoryPose(history, time, transforms = TRANSFORMS) {
       const amount = Math.max(0, Math.min(1, (time - before.time) / Math.max(1, after.time - before.time)));
       const pose = {};
       for (const key of transforms) {
-        const difference = key === 'heading'
-          ? Math.atan2(Math.sin(after.ship[key] - before.ship[key]), Math.cos(after.ship[key] - before.ship[key]))
-          : after.ship[key] - before.ship[key];
+        const difference = key === 'heading' ? headingDifference(before.ship[key], after.ship[key]) : after.ship[key] - before.ship[key];
         pose[key] = before.ship[key] + difference * amount;
       }
       const state = (amount === 1 ? after : before).ship;
@@ -7638,17 +7675,7 @@ function trajectoryPose(history, time, transforms = TRANSFORMS) {
     }
     before = after;
   }
-  const pose = { ...latest.ship };
-  const blocked = !Number.isFinite(pose.speed) || pose.motionBlocked || pose.tubeContact
-    || pose.boundaryContact || pose.damageFlash > 0 || pose.crashState;
-  const ahead = blocked ? 0 : Math.max(0, Math.min(MAX_VISUAL_AHEAD_MS, time - latest.time)) / 1000;
-  if (ahead === 0) return pose;
-  // Extrapolate only the visible position. Stop at known impacts and crashes.
-  const forward = pose.speed * Math.cos(pose.pitch);
-  pose.x += (Math.sin(pose.heading) * forward + Math.cos(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
-  pose.z += (Math.cos(pose.heading) * forward - Math.sin(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
-  pose.altitude += (Math.sin(pose.pitch) * pose.speed + (pose.verticalSpeed ?? 0)) * ahead;
-  return pose;
+  return extrapolatePose(latest, time, coast);
 }
 
 function recordPeerTiming(player, time, receivedAt, interval) {
@@ -7810,7 +7837,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         for (const key of RING_LISTS) ship[key] = ship[key] === undefined ? previous?.[key] || new Set() : new Set(ship[key]);
       }
       const elapsed = previousFrame ? Math.max(0.05, (poseTime - previousFrame.time) / 1000) : 0;
-      const travelAllowance = Math.max(900, Math.max(ship.speed, previous?.speed || 0) * elapsed * 1.5 + 120);
+      const travelAllowance = previous ? Math.max(900, Math.max(shipTravelSpeed(ship), shipTravelSpeed(previous)) * elapsed * 1.5 + 120) : 900;
       const jumped = player && Math.hypot(previous.x - ship.x, previous.z - ship.z, previous.altitude - ship.altitude) > travelAllowance;
       const restarted = previous?.crashState === 'wrecked' && !ship.crashState;
       const portalJumpId = sample?.portalJumpId ?? 0;
@@ -7842,6 +7869,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           previous[key] !== ship[key] && (previous[key].size !== ship[key].size || [...ship[key]].some(value => !previous[key].has(value))),
         ));
         player.target = ship;
+        if (player.id !== session.playerId && !canPredictMotion(ship)) {
+          player.coastFrom = null;
+          player.correction = null;
+        } else if (player.coasting && !player.correction) {
+          player.coastFrom ??= previousFrame;
+        }
         if (sourceTimed) {
           recordPeerTiming(player, poseTime, receivedAt, poseTime - previousFrame.time);
           player.sequence = sample.sequence;
@@ -7941,6 +7974,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       for (const id of body.missileAcks ?? []) current.pendingMissileAcks.delete(id);
       current.lastResponse = performance.now();
       if (current.transportVersion !== 2 || snapshot.revision > current.lastRevision) {
+        current.lastSuccessfulPoll = Math.max(current.lastSuccessfulPoll, sequence);
+        current.failedPolls = 0;
+        current.retryAfter = 0;
         accept(snapshot, began);
         if (current.transportVersion === 2) current.lastRevision = snapshot.revision;
       }
@@ -7951,7 +7987,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         onDisconnect?.('Connection to the room was lost. Join again with its code.');
         return;
       }
-      current.retryAfter = performance.now() + 500;
+      if (sequence > current.lastSuccessfulPoll) {
+        current.failedPolls += 1;
+        current.retryAfter = performance.now() + (current.poseRelay && current.failedPolls === 1 ? FIRST_RELAY_RETRY_MS : 500);
+      }
     } finally {
       current.pending -= 1;
       scheduleSync(current);
@@ -8034,7 +8073,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       const now = performance.now();
       session = {
         token, playerId, code: snapshot.code, modelId: ownPilot?.modelId, tubeCourse, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
-        pending: 0, sequence: 0, controller: new AbortController(),
+        pending: 0, sequence: 0, lastSuccessfulPoll: 0, failedPolls: 0, controller: new AbortController(),
         transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
         lastRevision: snapshot.revision || 0,
         poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
@@ -8172,14 +8211,33 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         player.playbackOffset += Math.max(-maxClockAdjustment, Math.min(maxClockAdjustment, player.targetOffset - player.playbackOffset));
       }
       const displayTime = now - (player.sourceTimed ? player.playbackOffset : delay);
-      const desired = trajectoryPose(player.history, displayTime, transforms);
+      const peer = player.id !== session.playerId;
+      const latest = player.history.at(-1);
+      const desired = trajectoryPose(player.history, displayTime, transforms, peer);
+      player.coasting = peer && displayTime - latest.time > MAX_VISUAL_AHEAD_MS && canPredictMotion(latest.ship);
+      if (player.coastFrom) {
+        const predicted = extrapolatePose(player.coastFrom, displayTime, true);
+        player.correction = { began: now, x: predicted.x - desired.x, z: predicted.z - desired.z,
+          altitude: predicted.altitude - desired.altitude, heading: headingDifference(desired.heading, predicted.heading),
+          pitch: predicted.pitch - desired.pitch, bank: predicted.bank - desired.bank };
+        player.coastFrom = null;
+      }
+      if (player.correction) {
+        const progress = Math.min(1, (now - player.correction.began) / PEER_CORRECTION_MS);
+        const remaining = 1 - progress * progress * (3 - 2 * progress);
+        desired.x += player.correction.x * remaining;
+        desired.z += player.correction.z * remaining;
+        desired.altitude += player.correction.altitude * remaining;
+        desired.heading += player.correction.heading * remaining;
+        desired.pitch += player.correction.pitch * remaining;
+        desired.bank += player.correction.bank * remaining;
+        if (progress === 1) player.correction = null;
+      }
       if (player.sourceTimed && player.motionTime > displayTime) changing = true;
       for (const key of transforms) {
         const from = player.ship[key];
         const to = desired[key];
-        const difference = key === 'heading'
-          ? Math.atan2(Math.sin(to - from), Math.cos(to - from))
-          : to - from;
+        const difference = key === 'heading' ? headingDifference(from, to) : to - from;
         const tolerance = key === 'heading' || key === 'pitch' || key === 'bank' ? 0.0001 : 0.01;
         changing ||= Math.abs(difference) > tolerance;
         player.ship[key] = Math.abs(difference) > tolerance ? from + difference * blend : to;
@@ -8883,7 +8941,11 @@ function receiveRacePowerups(pickups) {
   shieldEndsAt = now + (racePowerups?.shieldMs ?? 0);
   overdriveEndsAt = now + (racePowerups?.overdriveMs ?? 0);
   flight.shieldRemainingMs = Math.max(0, shieldEndsAt - now);
-  const mask = racePowerups ? racePowerups.collected.reduce((bits, id) => bits | (1 << id), 0) : -1;
+  let mask = -1;
+  if (racePowerups) {
+    mask = racePowerups.collected.reduce((bits, id) => bits | (1 << id), 0);
+    for (const id of racePowerups.unavailable ?? []) mask |= 1 << id;
+  }
   if (mask !== lastPickupMask) {
     lastPickupMask = mask;
     redraw();
