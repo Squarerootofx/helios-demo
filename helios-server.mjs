@@ -14,7 +14,8 @@ const MULTIPLAYER_TUBE_START_Z = -MULTIPLAYER_GATE_SPACING;
 const MULTIPLAYER_TUBE_END_Z = (MULTIPLAYER_FINISH_INDEX + 3) * MULTIPLAYER_GATE_SPACING;
 const MULTIPLAYER_EXTENT_Z = (MULTIPLAYER_FINISH_INDEX + 4) * MULTIPLAYER_GATE_SPACING + 1000;
 const MULTIPLAYER_MIN_ALTITUDE = -1800;
-const MULTIPLAYER_DODGE_SPEED = 470;
+const PRIOR_DODGE_SPEED = 470;
+const DODGE_SPEED = PRIOR_DODGE_SPEED * 1.3;
 const MULTIPLAYER_REBOUND_FRACTION = 0.15;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
@@ -28,7 +29,6 @@ const HIGH_SPEED_ACCELERATION = 150;
 const THRUST_ROLLOFF_SPEED = 1100;
 const BRAKING = 600;
 const LATERAL_SPEED = 330;
-const STRAFE_RESPONSE = 5;
 const MULTIPLAYER_STRAFE_RESPONSE = 19;
 const MULTIPLAYER_DODGE_RESPONSE = 30;
 const SHIP_RADIUS = 12;
@@ -458,7 +458,7 @@ function createFlightState(multiplayer = false, course = null) {
   return {
     x, z, altitude,
     speed: 0, heading: start ? (Math.atan2(start.x, start.z) + 2 * Math.PI) % (2 * Math.PI) : 0.51,
-    pitch: start ? Math.atan2(start.y, Math.hypot(start.x, start.z)) : 0, bank: 0, lateralSpeed: 0,
+    pitch: start ? Math.atan2(start.y, Math.hypot(start.x, start.z)) : 0, bank: 0, lateralSpeed: 0, verticalSpeed: 0,
     slipstreamBoost: 0,
     cameraFov: BASE_FOV,
     clearance, trackOffset: 0,
@@ -476,6 +476,7 @@ function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = t
   if (slowsShip) {
     state.speed *= IMPACT_SPEED_FACTOR;
     state.lateralSpeed *= IMPACT_SPEED_FACTOR;
+    state.verticalSpeed = (state.verticalSpeed ?? 0) * IMPACT_SPEED_FACTOR;
     state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
   }
   state.damageFlash = 0.42;
@@ -593,14 +594,15 @@ function pushBackFromTube(state, inward, turn, course) {
 function steerFromTube(state, inward, impact = false) {
   // Redirect the actual velocity, including sideways drift, along the wall
   // with a two-degree inward component so the craft can leave the contact.
-  const speed = Math.hypot(state.speed, state.lateralSpeed);
-  if (speed === 0) return;
+  const forwardSpeed = state.speed * Math.cos(state.pitch);
+  const verticalSpeed = Math.sin(state.pitch) * state.speed + (state.verticalSpeed ?? 0);
+  const motionSpeed = Math.hypot(forwardSpeed, state.lateralSpeed, verticalSpeed);
+  if (motionSpeed === 0) return;
   const sinHeading = Math.sin(state.heading);
   const cosHeading = Math.cos(state.heading);
-  const forwardSpeed = state.speed * Math.cos(state.pitch);
-  const vx = (sinHeading * forwardSpeed + cosHeading * state.lateralSpeed) / speed;
-  const vy = Math.sin(state.pitch) * state.speed / speed;
-  const vz = (cosHeading * forwardSpeed - sinHeading * state.lateralSpeed) / speed;
+  const vx = (sinHeading * forwardSpeed + cosHeading * state.lateralSpeed) / motionSpeed;
+  const vy = verticalSpeed / motionSpeed;
+  const vz = (cosHeading * forwardSpeed - sinHeading * state.lateralSpeed) / motionSpeed;
   const normalSpeed = vx * inward.x + vy * inward.y + vz * inward.z;
   const normal = Math.sin(TUBE_TURN);
   if (!impact && normalSpeed >= normal - 1e-9) return;
@@ -624,10 +626,10 @@ function steerFromTube(state, inward, impact = false) {
   let directionZ = tz * tangent + inward.z * normal;
   const maxVertical = Math.sin(MAX_PITCH);
   const vertical = clamp(directionY, -maxVertical, maxVertical);
-  if (vertical !== directionY) {
+  const horizontalNormalLength = Math.hypot(inward.x, inward.z);
+  if (vertical !== directionY && horizontalNormalLength > 1e-9) {
     // At the pitch limit, solve for the horizontal direction that retains
     // the two-degree margin instead of pitching back into the wall.
-    const horizontalNormalLength = Math.hypot(inward.x, inward.z);
     const nx = inward.x / horizontalNormalLength;
     const nz = inward.z / horizontalNormalLength;
     const alongNormal = (normal - vertical * inward.y) / horizontalNormalLength;
@@ -638,8 +640,9 @@ function steerFromTube(state, inward, impact = false) {
   }
   state.heading = (Math.atan2(directionX, directionZ) + Math.PI * 2) % (Math.PI * 2);
   state.pitch = Math.asin(vertical);
-  state.speed = Math.min(MAX_SPEED, speed);
+  state.speed = Math.min(MAX_SPEED, Math.hypot(state.speed, state.lateralSpeed));
   state.lateralSpeed = 0;
+  state.verticalSpeed = 0;
 }
 
 function updateFall(state, dt, multiplayer, course) {
@@ -650,6 +653,7 @@ function updateFall(state, dt, multiplayer, course) {
   state.bank += (0.34 - state.bank) * settle;
   state.speed *= Math.exp(-0.8 * dt);
   state.lateralSpeed *= Math.exp(-0.8 * dt);
+  state.verticalSpeed = 0;
   state.fallSpeed += 125 * dt;
   if (moveHorizontally(state, state.speed * Math.cos(state.pitch), dt, multiplayer) < 1) {
     state.speed = 0;
@@ -812,7 +816,7 @@ function findSlipstreamLeader(ship, pilots) {
   return leader;
 }
 
-function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null) {
+function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
   state.damageFlash = Math.max(0, state.damageFlash - dt);
@@ -844,10 +848,15 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const steering = 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
   state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt * steering, -MAX_PITCH, MAX_PITCH);
-  const quickDodge = multiplayer && course?.version >= 3;
-  const strafeResponse = quickDodge ? MULTIPLAYER_DODGE_RESPONSE : multiplayer ? MULTIPLAYER_STRAFE_RESPONSE : STRAFE_RESPONSE;
-  const lateralTarget = input.strafe * (quickDodge ? MULTIPLAYER_DODGE_SPEED : LATERAL_SPEED);
-  state.lateralSpeed += (lateralTarget - state.lateralSpeed) * (1 - Math.exp(-strafeResponse * dt));
+  const quickDodge = directionalDodge || course?.version >= 3;
+  const strafeResponse = quickDodge ? MULTIPLAYER_DODGE_RESPONSE : MULTIPLAYER_STRAFE_RESPONSE;
+  const lateralLimit = directionalDodge ? DODGE_SPEED : quickDodge ? PRIOR_DODGE_SPEED : LATERAL_SPEED;
+  const dodgeBlend = 1 - Math.exp(-strafeResponse * dt);
+  const lift = directionalDodge ? input.lift ?? 0 : 0;
+  const previousLift = state.verticalSpeed ?? 0;
+  state.lateralSpeed += (input.strafe * lateralLimit - state.lateralSpeed) * dodgeBlend;
+  state.verticalSpeed = previousLift + (lift * lateralLimit - previousLift) * dodgeBlend;
+  if (lift === 0 && Math.abs(state.verticalSpeed) < 0.01) state.verticalSpeed = 0;
   if (multiplayer && state.tubeContact) {
     // The steering and drift controls can point outwards again on the very
     // next tick. Keep the escape angle until the craft clears the contact.
@@ -856,7 +865,8 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
   const forwardSpeed = state.speed * Math.cos(state.pitch);
   const travel = moveHorizontally(state, forwardSpeed, dt, multiplayer);
-  state.altitude = Math.min(state.altitude + Math.sin(state.pitch) * state.speed * dt * travel, 4200);
+  state.altitude = Math.min(state.altitude + (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel, 4200);
+  if (state.altitude === 4200) state.verticalSpeed = Math.min(0, state.verticalSpeed);
   // In multiplayer the tube itself is the terrain, including its floor.
   const hitGround = !multiplayer && dt > 0 && clipMotionAtGround(state, previous, GROUND_CLEARANCE);
   const tubeImpact = multiplayer && dt > 0 ? clipMotionAtTube(state, previous, course) : null;
@@ -867,6 +877,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   if (hitBoundary) {
     state.speed = 0;
     state.lateralSpeed = 0;
+    state.verticalSpeed = 0;
     state.slipstreamBoost = 0;
   }
   // Actual acceleration avoids a zoom pulse when holding a key at either limit.
@@ -878,6 +889,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z, null, course)
     : state.altitude - terrainHeight(state.x, state.z);
   if (hitGround) {
+    state.verticalSpeed = Math.max(0, state.verticalSpeed);
     if (!state.groundContact) {
       damage(state, GROUND_IMPACT_DAMAGE, 'GROUND IMPACT');
     } else {
@@ -982,15 +994,17 @@ const POSE_LIMITS = {
   x: [-20000, 20000], z: [-MULTIPLAYER_EXTENT_Z, MULTIPLAYER_EXTENT_Z], altitude: [MULTIPLAYER_MIN_ALTITUDE, 4200],
   heading: [0, 2 * Math.PI], pitch: [-0.45, 0.45], bank: [-0.34, 0.34],
   // Rolling deployments still accept old clients that reported up to 4000.
-  speed: [0, Math.max(4000, MAX_SPEED)], lateralSpeed: [-330, 330],
+  speed: [0, Math.max(4000, MAX_SPEED)], lateralSpeed: [-DODGE_SPEED, DODGE_SPEED],
 };
 const POSE_FIELDS = [...Object.keys(POSE_LIMITS), 'crashState'];
+const MAX_FLIGHT_SPEED = Math.hypot(MAX_SPEED * Math.cos(POSE_LIMITS.pitch[1]), DODGE_SPEED,
+  MAX_SPEED * Math.sin(POSE_LIMITS.pitch[1]) + DODGE_SPEED);
 const FINISH_POSITION_FIELDS = ['x', 'z', 'altitude'];
 const MAX_FINISH_STEP = 100;
-const MAX_V3_FLIGHT_STEP = Math.hypot(MAX_SPEED, MULTIPLAYER_DODGE_SPEED) * STEP;
+const MAX_V3_FLIGHT_STEP = MAX_FLIGHT_SPEED * STEP;
 const FINISH_STEP_TOLERANCE = 2;
 const SHIP_FIELDS = [
-  'x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'speed', 'lateralSpeed',
+  'x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'speed', 'lateralSpeed', 'verticalSpeed',
   'cameraFov', 'clearance', 'trackOffset', 'hull', 'damageFlash', 'impactX',
   'impactY', 'hullWarning', 'crashState', 'score', 'streak', 'slipstreamBoost', 'boundaryContact', 'tubeContact',
 ];
@@ -1089,21 +1103,25 @@ function roomCode(value) {
 
 function playerInput(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid flight input.');
-  checkKeys(value, INPUT_AXES);
+  const axes = Object.hasOwn(value, 'lift') ? [...INPUT_AXES, 'lift'] : INPUT_AXES;
+  checkKeys(value, axes);
   const input = {};
-  for (const axis of INPUT_AXES) {
+  for (const axis of axes) {
     if (typeof value[axis] !== 'number' || !Number.isFinite(value[axis])) throw new RequestError(400, 'Flight axes must be finite numbers.');
     input[axis] = Math.max(-1, Math.min(1, value[axis]));
   }
   return input;
 }
 
-function playerPose(value, course) {
+function playerPose(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid flight pose.');
-  checkKeys(value, POSE_FIELDS);
+  const hasVerticalSpeed = Object.hasOwn(value, 'verticalSpeed');
+  checkKeys(value, hasVerticalSpeed ? [...POSE_FIELDS, 'verticalSpeed'] : POSE_FIELDS);
+  if (hasVerticalSpeed && (!Number.isFinite(value.verticalSpeed) || Math.abs(value.verticalSpeed) > DODGE_SPEED)) {
+    throw new RequestError(400, 'Flight pose verticalSpeed is outside its range.');
+  }
   const pose = {};
-  for (const [field, bounds] of Object.entries(POSE_LIMITS)) {
-    const [min, max] = field === 'lateralSpeed' && course?.version >= 3 ? [-MULTIPLAYER_DODGE_SPEED, MULTIPLAYER_DODGE_SPEED] : bounds;
+  for (const [field, [min, max]] of Object.entries(POSE_LIMITS)) {
     if (!Number.isFinite(value[field]) || value[field] < min || value[field] > max) {
       throw new RequestError(400, `Flight pose ${field} is outside its range.`);
     }
@@ -1111,6 +1129,7 @@ function playerPose(value, course) {
   }
   if (![null, '', 'falling', 'wrecked'].includes(value.crashState)) throw new RequestError(400, 'Invalid crash state.');
   pose.speed = Math.min(pose.speed, MAX_SPEED);
+  pose.verticalSpeed = hasVerticalSpeed ? value.verticalSpeed : 0;
   pose.crashState = value.crashState ?? '';
   return pose;
 }
@@ -1209,7 +1228,9 @@ function publicShip(ship, omitHistory = false) {
 }
 
 function publicPose(ship) {
-  return Object.fromEntries(POSE_FIELDS.map(field => [field, ship[field]]));
+  const pose = Object.fromEntries(POSE_FIELDS.map(field => [field, ship[field]]));
+  if (ship.verticalSpeed) pose.verticalSpeed = ship.verticalSpeed;
+  return pose;
 }
 
 function pilotCanRecover(room, pilot) {
@@ -1286,7 +1307,7 @@ function shipVelocity(ship) {
   const forward = ship.speed * Math.cos(ship.pitch);
   return {
     x: Math.sin(ship.heading) * forward + Math.cos(ship.heading) * ship.lateralSpeed,
-    y: Math.sin(ship.pitch) * ship.speed,
+    y: Math.sin(ship.pitch) * ship.speed + (ship.verticalSpeed ?? 0),
     z: Math.cos(ship.heading) * forward - Math.sin(ship.heading) * ship.lateralSpeed,
   };
 }
@@ -1782,8 +1803,7 @@ function continuousPortalMotion(from, to, elapsedMs, sampleGapMs = elapsedMs) {
   // bounded sender interval protects fast movement without accepting jumps.
   const gap = Math.max(elapsedMs, sampleGapMs);
   if (elapsedMs < 0 || gap > PORTAL_MAX_SAMPLE_GAP_MS) return false;
-  const maxSpeed = Math.hypot(MAX_SPEED, MULTIPLAYER_DODGE_SPEED);
-  const limit = Math.max(PORTAL_BASE_SWEEP, maxSpeed * gap / 1000 + PORTAL_SWEEP_TOLERANCE);
+  const limit = Math.max(PORTAL_BASE_SWEEP, MAX_FLIGHT_SPEED * gap / 1000 + PORTAL_SWEEP_TOLERANCE);
   return positionDistance(from, to) <= limit;
 }
 
@@ -2393,7 +2413,7 @@ function createMultiplayerService({
 
   function sendRoomEntry(response, room, player) {
     sendJson(response, 200, {
-      token: player.token, playerId: player.id,
+      token: player.token, playerId: player.id, directionalDodge: true,
       ...(player.poseRelay && { poseRelay: true, poseTimeline: true }),
       ...(player.poseRelay && (room.quick || player.privateRace) && { finishSegment: true, raceScore: true }),
       ...(player.privateRace && room.activationId && { privateRace: true }),
@@ -2632,7 +2652,7 @@ function createMultiplayerService({
         }
         const { room, player } = sessionFor(body.token, now);
         if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
-        const update = relay ? playerPose(body.pose, room.course) : playerInput(body.input);
+        const update = relay ? playerPose(body.pose) : playerInput(body.input);
         const finishFrom = hasFinish ? finishPosition(body.finishFrom, update, room.course, body.motionBlocked) : null;
         if (hasScore && ((!room.quick && !player.privateRace) || !Number.isSafeInteger(body.score)
           || body.score < 0 || body.score > MAX_RACE_SCORE || body.score % 10 !== 0)) {
@@ -2699,10 +2719,12 @@ function createMultiplayerService({
               if (jump || update.x !== previous.x || update.altitude !== previous.altitude || update.z !== previous.z
                 || update.heading !== previous.heading || update.pitch !== previous.pitch || update.bank !== previous.bank
                 || update.crashState !== previous.crashState
-                || update.speed !== previous.speed || update.lateralSpeed !== previous.lateralSpeed || blocked !== player.poseBlocked) {
+                || update.speed !== previous.speed || update.lateralSpeed !== previous.lateralSpeed
+                || update.verticalSpeed !== previous.verticalSpeed || blocked !== player.poseBlocked) {
                 room.combatLocks.clear();
               }
               Object.assign(player.ship, jump?.pose ?? update);
+              if (jump) player.ship.verticalSpeed = 0;
               player.poseBlocked = blocked;
               player.poseSample = { sequence: body.sequence, time: timed ? body.sampleTime : now,
                 ...((jump || resuming) && { discontinuity: true }), ...(player.portalJumpId && { portalJumpId: player.portalJumpId }) };

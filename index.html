@@ -611,9 +611,9 @@ input {
   overflow-wrap: anywhere;
 }
 
-.multiplayer-roster {
+.race-hud {
   position: absolute;
-  top: calc(var(--menu-height) + 44px);
+  top: calc(var(--hud-top) + 32px);
   right: max(12px, env(safe-area-inset-right));
   z-index: 4;
   width: clamp(104px, 22vw, 168px);
@@ -627,7 +627,7 @@ input {
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
 
-.multiplayer-roster h2 {
+.race-hud h2 {
   margin: 0 0 7px;
   color: #91bdb3;
   font-size: 8px;
@@ -665,11 +665,11 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
-#multiplayer-roster-list li small[data-gap="ahead"] {
+.race-hud [data-gap="ahead"] {
   color: #ffd588;
 }
 
-#multiplayer-roster-list li small[data-gap="behind"] {
+.race-hud [data-gap="behind"] {
   color: #91e6d3;
 }
 
@@ -707,14 +707,10 @@ input {
   top: max(12px, env(safe-area-inset-top));
 }
 
-.site-shell.is-moving .multiplayer-roster {
-  top: max(44px, calc(env(safe-area-inset-top) + 32px));
-}
-
 .multiplayer-invite[hidden],
 .multiplayer-countdown[hidden],
 .site-shell.is-moving .multiplayer-countdown[data-phase="go"],
-.multiplayer-roster[hidden] {
+.race-hud[hidden] {
   display: none;
 }
 
@@ -843,72 +839,25 @@ input {
     padding: 9px 10px;
   }
 
-  .multiplayer-roster {
+  .race-hud {
     width: 112px;
     padding: 8px;
   }
 
 }
 
-.ai-panel {
-  position: absolute;
-  bottom: max(calc(25% + 24px), 188px);
-  left: 50%;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  width: min(310px, calc(100% - 32px));
-  padding: 9px 10px 9px 15px;
-  border: 1px solid #579c9180;
-  border-radius: 10px;
-  background: linear-gradient(120deg, #112c32ed, #0e1d29ed);
-  box-shadow: 0 8px 28px #020a104d, inset 0 1px 0 #c8ffed0a;
-  color: #d5f9ea;
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  transform: translateX(-50%);
-}
-
-.ai-panel[hidden] {
-  display: none;
-}
-
-.ai-summary {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.ai-caption {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #96cbbc;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-}
-
-.ai-indicator {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #91f2c9;
-  box-shadow: 0 0 7px #91f2c966;
-}
-
-#ai-progress {
-  font-size: 13px;
-  font-weight: 500;
+.ai-panel p {
+  margin: 5px 0;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
 }
 
 .ai-metrics {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 8px;
   color: #87aaa9;
   font-size: 8px;
   font-variant-numeric: tabular-nums;
@@ -928,15 +877,16 @@ input {
 }
 
 .ai-dismiss {
-  flex-shrink: 0;
-  min-height: 40px;
-  padding: 0 12px;
+  width: 100%;
+  min-height: 32px;
+  margin-top: 7px;
+  padding: 0 4px;
   border: 1px solid #5f9c93;
   border-radius: 7px;
   background: #1c4144;
   color: #d0f6e8;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
 }
 
@@ -2867,7 +2817,7 @@ input {
     --hud-left: max(14px, env(safe-area-inset-left));
   }
 
-  .site-shell .multiplayer-roster {
+  .site-shell .race-hud {
     width: 100px;
   }
 
@@ -2912,16 +2862,6 @@ input {
     padding-left: 8px;
     font-size: 11px;
     white-space: nowrap;
-  }
-
-  .ai-panel {
-    bottom: max(calc(23% + 20px), 176px);
-    gap: 12px;
-    padding: 8px 9px 8px 12px;
-  }
-
-  #ai-progress {
-    font-size: 12px;
   }
 
   .score-hud {
@@ -3360,7 +3300,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Up and down arrows raise and lower the nose. Left and right arrows turn the nose. You can also drag either stick or use I J K L to steer the nose. In multiplayer, press the left panel button to launch a missile at a locked target. Double-tap the right stick or press Space or F to fire both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In multiplayer, press the left panel button to launch a missile at a locked target. Double-tap the right stick or press Space or F to fire both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -3368,12 +3308,12 @@ input {
         <div class="target-lock" id="target-lock" role="status" aria-atomic="true" hidden>SEARCHING</div>
         <div class="rear-missile-status" id="rear-missile" role="group" aria-label="Automatic rear missile" hidden>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 18c2-2 3-4 3-7V7H7v4c0 3 1 5 3 7ZM7 11 4 8V5h3m6 6 3-3V5h-3m-3 0V2"/></svg>
-          <span>REAR AUTO</span><span id="rear-missile-lock">NO LOCK</span>
+          <span id="rear-missile-label">REAR AUTO</span><span id="rear-missile-lock">NO LOCK</span>
         </div>
         <div class="fps-readout" title="Actual rendered frames per second. A dash means no active rendering.">
           <span id="fps-value">—</span> <span>FPS</span>
         </div>
-        <section class="multiplayer-roster" id="multiplayer-roster" aria-label="Match pilots" hidden>
+        <section class="race-hud" id="multiplayer-roster" aria-label="Match pilots" hidden>
           <h2>RACE STANDINGS</h2>
           <ul id="multiplayer-roster-list"></ul>
         </section>
@@ -3399,12 +3339,11 @@ input {
           <span>TRAINING</span>
           <strong id="training-time">03:00</strong>
         </section>
-        <section class="ai-panel" id="ai-panel" aria-label="AI opponent progress" hidden>
-          <div class="ai-summary">
-            <span class="ai-caption"><span class="ai-indicator" aria-hidden="true"></span>AI RIVAL</span>
-            <strong id="ai-progress" role="status" aria-live="polite" aria-atomic="true">0 / 10 rings</strong>
-            <div class="ai-metrics"><span>PTS <strong id="ai-score">000000</strong></span><span>HULL <strong><span id="ai-hull">100</span>%</strong></span></div>
-          </div>
+        <section class="race-hud ai-panel" id="ai-panel" aria-label="AI opponent progress" hidden>
+          <h2>AI RIVAL</h2>
+          <p id="ai-gap">Level</p>
+          <p id="ai-progress">0/10 rings</p>
+          <div class="ai-metrics"><span>PTS <strong id="ai-score">000000</strong></span><span>HULL <strong><span id="ai-hull">100</span>%</strong></span></div>
           <button class="ai-dismiss" id="ai-dismiss" type="button">Dismiss AI</button>
         </section>
         <section class="flight-readout" aria-label="Flight telemetry">
@@ -3433,7 +3372,7 @@ input {
         </div>
         <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
           <div class="control-caption"><span class="control-number">01</span> W/S SPEED &middot; A/D MOVE</div>
-          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, D to move right, or drag the left stick." aria-describedby="movement-help" title="Drag to control speed and sideways movement.">
+          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, or D to move right. Drag the left stick vertically for speed, or sideways and diagonally to dodge." aria-describedby="movement-help" title="Drag up or down for speed. Drag sideways to dodge, or diagonally to also climb or descend.">
             <span class="stick-hit-area" aria-hidden="true"></span>
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="control-hub" aria-hidden="true"><i></i></span>
@@ -3559,7 +3498,8 @@ const MULTIPLAYER_TUBE_START_Z = -MULTIPLAYER_GATE_SPACING;
 const MULTIPLAYER_TUBE_END_Z = (MULTIPLAYER_FINISH_INDEX + 3) * MULTIPLAYER_GATE_SPACING;
 const MULTIPLAYER_EXTENT_Z = (MULTIPLAYER_FINISH_INDEX + 4) * MULTIPLAYER_GATE_SPACING + 1000;
 const MULTIPLAYER_MIN_ALTITUDE = -1800;
-const MULTIPLAYER_DODGE_SPEED = 470;
+const PRIOR_DODGE_SPEED = 470;
+const DODGE_SPEED = PRIOR_DODGE_SPEED * 1.3;
 const MULTIPLAYER_REBOUND_FRACTION = 0.15;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
@@ -3573,7 +3513,6 @@ const HIGH_SPEED_ACCELERATION = 150;
 const THRUST_ROLLOFF_SPEED = 1100;
 const BRAKING = 600;
 const LATERAL_SPEED = 330;
-const STRAFE_RESPONSE = 5;
 const MULTIPLAYER_STRAFE_RESPONSE = 19;
 const MULTIPLAYER_DODGE_RESPONSE = 30;
 const SHIP_RADIUS = 12;
@@ -4003,7 +3942,7 @@ function createFlightState(multiplayer = false, course = null) {
   return {
     x, z, altitude,
     speed: 0, heading: start ? (Math.atan2(start.x, start.z) + 2 * Math.PI) % (2 * Math.PI) : 0.51,
-    pitch: start ? Math.atan2(start.y, Math.hypot(start.x, start.z)) : 0, bank: 0, lateralSpeed: 0,
+    pitch: start ? Math.atan2(start.y, Math.hypot(start.x, start.z)) : 0, bank: 0, lateralSpeed: 0, verticalSpeed: 0,
     slipstreamBoost: 0,
     cameraFov: BASE_FOV,
     clearance, trackOffset: 0,
@@ -4021,6 +3960,7 @@ function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = t
   if (slowsShip) {
     state.speed *= IMPACT_SPEED_FACTOR;
     state.lateralSpeed *= IMPACT_SPEED_FACTOR;
+    state.verticalSpeed = (state.verticalSpeed ?? 0) * IMPACT_SPEED_FACTOR;
     state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
   }
   state.damageFlash = 0.42;
@@ -4138,14 +4078,15 @@ function pushBackFromTube(state, inward, turn, course) {
 function steerFromTube(state, inward, impact = false) {
   // Redirect the actual velocity, including sideways drift, along the wall
   // with a two-degree inward component so the craft can leave the contact.
-  const speed = Math.hypot(state.speed, state.lateralSpeed);
-  if (speed === 0) return;
+  const forwardSpeed = state.speed * Math.cos(state.pitch);
+  const verticalSpeed = Math.sin(state.pitch) * state.speed + (state.verticalSpeed ?? 0);
+  const motionSpeed = Math.hypot(forwardSpeed, state.lateralSpeed, verticalSpeed);
+  if (motionSpeed === 0) return;
   const sinHeading = Math.sin(state.heading);
   const cosHeading = Math.cos(state.heading);
-  const forwardSpeed = state.speed * Math.cos(state.pitch);
-  const vx = (sinHeading * forwardSpeed + cosHeading * state.lateralSpeed) / speed;
-  const vy = Math.sin(state.pitch) * state.speed / speed;
-  const vz = (cosHeading * forwardSpeed - sinHeading * state.lateralSpeed) / speed;
+  const vx = (sinHeading * forwardSpeed + cosHeading * state.lateralSpeed) / motionSpeed;
+  const vy = verticalSpeed / motionSpeed;
+  const vz = (cosHeading * forwardSpeed - sinHeading * state.lateralSpeed) / motionSpeed;
   const normalSpeed = vx * inward.x + vy * inward.y + vz * inward.z;
   const normal = Math.sin(TUBE_TURN);
   if (!impact && normalSpeed >= normal - 1e-9) return;
@@ -4169,10 +4110,10 @@ function steerFromTube(state, inward, impact = false) {
   let directionZ = tz * tangent + inward.z * normal;
   const maxVertical = Math.sin(MAX_PITCH);
   const vertical = clamp(directionY, -maxVertical, maxVertical);
-  if (vertical !== directionY) {
+  const horizontalNormalLength = Math.hypot(inward.x, inward.z);
+  if (vertical !== directionY && horizontalNormalLength > 1e-9) {
     // At the pitch limit, solve for the horizontal direction that retains
     // the two-degree margin instead of pitching back into the wall.
-    const horizontalNormalLength = Math.hypot(inward.x, inward.z);
     const nx = inward.x / horizontalNormalLength;
     const nz = inward.z / horizontalNormalLength;
     const alongNormal = (normal - vertical * inward.y) / horizontalNormalLength;
@@ -4183,8 +4124,9 @@ function steerFromTube(state, inward, impact = false) {
   }
   state.heading = (Math.atan2(directionX, directionZ) + Math.PI * 2) % (Math.PI * 2);
   state.pitch = Math.asin(vertical);
-  state.speed = Math.min(MAX_SPEED, speed);
+  state.speed = Math.min(MAX_SPEED, Math.hypot(state.speed, state.lateralSpeed));
   state.lateralSpeed = 0;
+  state.verticalSpeed = 0;
 }
 
 function updateFall(state, dt, multiplayer, course) {
@@ -4195,6 +4137,7 @@ function updateFall(state, dt, multiplayer, course) {
   state.bank += (0.34 - state.bank) * settle;
   state.speed *= Math.exp(-0.8 * dt);
   state.lateralSpeed *= Math.exp(-0.8 * dt);
+  state.verticalSpeed = 0;
   state.fallSpeed += 125 * dt;
   if (moveHorizontally(state, state.speed * Math.cos(state.pitch), dt, multiplayer) < 1) {
     state.speed = 0;
@@ -4357,7 +4300,7 @@ function findSlipstreamLeader(ship, pilots) {
   return leader;
 }
 
-function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null) {
+function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
   state.damageFlash = Math.max(0, state.damageFlash - dt);
@@ -4389,10 +4332,15 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const steering = 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
   state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt * steering, -MAX_PITCH, MAX_PITCH);
-  const quickDodge = multiplayer && course?.version >= 3;
-  const strafeResponse = quickDodge ? MULTIPLAYER_DODGE_RESPONSE : multiplayer ? MULTIPLAYER_STRAFE_RESPONSE : STRAFE_RESPONSE;
-  const lateralTarget = input.strafe * (quickDodge ? MULTIPLAYER_DODGE_SPEED : LATERAL_SPEED);
-  state.lateralSpeed += (lateralTarget - state.lateralSpeed) * (1 - Math.exp(-strafeResponse * dt));
+  const quickDodge = directionalDodge || course?.version >= 3;
+  const strafeResponse = quickDodge ? MULTIPLAYER_DODGE_RESPONSE : MULTIPLAYER_STRAFE_RESPONSE;
+  const lateralLimit = directionalDodge ? DODGE_SPEED : quickDodge ? PRIOR_DODGE_SPEED : LATERAL_SPEED;
+  const dodgeBlend = 1 - Math.exp(-strafeResponse * dt);
+  const lift = directionalDodge ? input.lift ?? 0 : 0;
+  const previousLift = state.verticalSpeed ?? 0;
+  state.lateralSpeed += (input.strafe * lateralLimit - state.lateralSpeed) * dodgeBlend;
+  state.verticalSpeed = previousLift + (lift * lateralLimit - previousLift) * dodgeBlend;
+  if (lift === 0 && Math.abs(state.verticalSpeed) < 0.01) state.verticalSpeed = 0;
   if (multiplayer && state.tubeContact) {
     // The steering and drift controls can point outwards again on the very
     // next tick. Keep the escape angle until the craft clears the contact.
@@ -4401,7 +4349,8 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
   const forwardSpeed = state.speed * Math.cos(state.pitch);
   const travel = moveHorizontally(state, forwardSpeed, dt, multiplayer);
-  state.altitude = Math.min(state.altitude + Math.sin(state.pitch) * state.speed * dt * travel, 4200);
+  state.altitude = Math.min(state.altitude + (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel, 4200);
+  if (state.altitude === 4200) state.verticalSpeed = Math.min(0, state.verticalSpeed);
   // In multiplayer the tube itself is the terrain, including its floor.
   const hitGround = !multiplayer && dt > 0 && clipMotionAtGround(state, previous, GROUND_CLEARANCE);
   const tubeImpact = multiplayer && dt > 0 ? clipMotionAtTube(state, previous, course) : null;
@@ -4412,6 +4361,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   if (hitBoundary) {
     state.speed = 0;
     state.lateralSpeed = 0;
+    state.verticalSpeed = 0;
     state.slipstreamBoost = 0;
   }
   // Actual acceleration avoids a zoom pulse when holding a key at either limit.
@@ -4423,6 +4373,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z, null, course)
     : state.altitude - terrainHeight(state.x, state.z);
   if (hitGround) {
+    state.verticalSpeed = Math.max(0, state.verticalSpeed);
     if (!state.groundContact) {
       damage(state, GROUND_IMPACT_DAMAGE, 'GROUND IMPACT');
     } else {
@@ -4453,7 +4404,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, MULTIPLAYER_DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -4486,6 +4437,9 @@ const TAP_DURATION_MS = 180;
 const DOUBLE_TAP_GAP_MS = 280;
 const TAP_TRAVEL_PX = 14;
 const DOUBLE_TAP_DISTANCE_PX = 32;
+const THROTTLE_SECTOR_EDGE = 35 * Math.PI / 180;
+const MOVEMENT_SECTOR_BLEND = 8 * Math.PI / 180;
+const axis = (active, positive, negative) => Number(active.has(positive)) - Number(active.has(negative));
 
 function bindStick(pad, move, release, onDoubleTap) {
   let press = null;
@@ -4557,6 +4511,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
   const buttonKeys = new Map();
   let movementX = 0;
   let movementY = 0;
+  let sideWeight = 0;
   let lookX = 0;
   let lookY = 0;
 
@@ -4570,12 +4525,13 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
 
   function read() {
     const active = actions();
-    const axis = (positive, negative) => Number(active.has(positive)) - Number(active.has(negative));
+    const lift = -movementY * sideWeight;
     return {
-      throttle: clamp(-movementY + axis("forward", "backward")),
-      strafe: clamp(movementX + axis("right", "left")),
-      yaw: clamp(lookX + axis("nose-right", "nose-left")),
-      pitch: clamp(-lookY + axis("nose-up", "nose-down")),
+      throttle: clamp(-movementY - lift + axis(active, "forward", "backward")),
+      strafe: clamp(movementX * sideWeight + axis(active, "right", "left")),
+      yaw: clamp(lookX + axis(active, "nose-right", "nose-left")),
+      pitch: clamp(-lookY + axis(active, "nose-up", "nose-down")),
+      ...(lift && { lift }),
     };
   }
 
@@ -4586,10 +4542,12 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     }
     const input = read();
     const movementTravel = movementPad.clientWidth * 0.29;
-    const movementMagnitude = Math.max(1, Math.hypot(input.strafe, input.throttle));
-    movementThumb.style.setProperty("--stick-x", `${input.strafe / movementMagnitude * movementTravel}px`);
-    movementThumb.style.setProperty("--stick-y", `${-input.throttle / movementMagnitude * movementTravel}px`);
-    movementPad.classList.toggle("is-active", movementStick.active || input.strafe !== 0 || input.throttle !== 0);
+    const movementHorizontal = clamp(movementX + axis(active, "right", "left"));
+    const movementVertical = clamp(movementY - axis(active, "forward", "backward"));
+    const movementMagnitude = Math.max(1, Math.hypot(movementHorizontal, movementVertical));
+    movementThumb.style.setProperty("--stick-x", `${movementHorizontal / movementMagnitude * movementTravel}px`);
+    movementThumb.style.setProperty("--stick-y", `${movementVertical / movementMagnitude * movementTravel}px`);
+    movementPad.classList.toggle("is-active", movementStick.active || movementHorizontal !== 0 || movementVertical !== 0);
     const magnitude = Math.max(1, Math.hypot(input.yaw, input.pitch));
     const travel = lookPad.clientWidth * 0.29;
     thumb.style.setProperty("--stick-x", `${input.yaw / magnitude * travel}px`);
@@ -4604,6 +4562,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     movementStick.reset();
     movementX = 0;
     movementY = 0;
+    sideWeight = 0;
     const captures = [...heldPointers.entries()];
     heldPointers.clear();
     lookStick.reset();
@@ -4624,10 +4583,16 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     if (distance < 0.06) {
       movementX = 0;
       movementY = 0;
+      sideWeight = 0;
     } else {
       const divisor = Math.max(1, distance);
       movementX = clamp(dx / divisor);
       movementY = clamp(dy / divisor);
+      // The two side sectors each span 110°. Blend at the boundary so a
+      // small finger movement doesn't jump between throttle and drift.
+      const angleFromThrottle = Math.atan2(Math.abs(dx), Math.abs(dy));
+      const blend = Math.min(1, Math.max(0, (angleFromThrottle - THROTTLE_SECTOR_EDGE) / MOVEMENT_SECTOR_BLEND));
+      sideWeight = blend * blend * (3 - 2 * blend);
     }
     renderInputs();
   }
@@ -4635,6 +4600,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
   const movementStick = bindStick(movementPad, setMovement, () => {
     movementX = 0;
     movementY = 0;
+    sideWeight = 0;
     renderInputs();
   });
 
@@ -6920,10 +6886,30 @@ return {createRenderer};
 })();
 
 const gamePilot = (() => {
-const { clamp, createFlightState, ringAt, terrainHeight, updateFlight } = gameFlight;
+const { GATE_SPACING, clamp, createFlightState, ringAt, terrainHeight, updateFlight } = gameFlight;
 const AI_RING_COUNT = 10;
-const CRUISE_SPEED = 440;
-const TARGETS = Array.from({ length: AI_RING_COUNT }, (_, index) => ringAt(index));
+const MIN_CRUISE_SPEED = 375;
+const DEFAULT_CRUISE_SPEED = 850;
+const MAX_CRUISE_SPEED = 1720;
+const TURN_SPEED = 570;
+const FOLLOWING_TIME = 6;
+const PACE_VARIATION = 440;
+const PACE_PERIOD = 10;
+const COURSE_LIMIT_NEAR = -6500;
+const COURSE_LIMIT_FAR = 90000;
+const TURN_APPROACH_RANGE = 3500;
+const TURN_ALTITUDE = 1700;
+const CONTROL_RESPONSE = { throttle: 2.1, yaw: 3.8, pitch: 4.2 };
+
+function coursePoint(z) {
+  let index = Math.floor(z / GATE_SPACING);
+  if (ringAt(index).z > z) index -= 1;
+  else if (ringAt(index + 1).z < z) index += 1;
+  const near = ringAt(index);
+  const far = ringAt(index + 1);
+  const fraction = (z - near.z) / (far.z - near.z);
+  return { x: near.x + (far.x - near.x) * fraction, y: near.y + (far.y - near.y) * fraction };
+}
 
 function createAIPilot() {
   const ship = createFlightState();
@@ -6934,44 +6920,70 @@ function createAIPilot() {
   ship.z += Math.cos(ship.heading) * ahead - Math.sin(ship.heading) * right;
   ship.altitude += 12;
   ship.clearance = ship.altitude - terrainHeight(ship.x, ship.z);
-  return { ship, nextRing: 0, complete: false };
+  return { ship, nextRing: 0, complete: false, elapsed: 0, direction: 1, turn: null,
+    input: { throttle: 0, strafe: 0, yaw: 0, pitch: 0 } };
 }
 
-function readAIPilot(pilot, ship) {
-  while (pilot.nextRing < AI_RING_COUNT && ship.clearedRings.has(pilot.nextRing)) {
-    pilot.nextRing += 1;
+function readAIPilot(pilot, opponent) {
+  const { ship, direction } = pilot;
+  const courseLimit = direction > 0 ? COURSE_LIMIT_FAR : COURSE_LIMIT_NEAR;
+  const remaining = (courseLimit - ship.z) * direction;
+  const angleDifference = (angle) => Math.atan2(Math.sin(angle - ship.heading), Math.cos(angle - ship.heading));
+  // Turn back inside the flight area while maintaining forward thrust.
+  if (remaining <= 0 && !pilot.turn) {
+    pilot.turn = { heading: direction > 0 ? Math.PI : 0, sign: ship.x >= 0 ? -direction : direction };
   }
-  if (pilot.nextRing === AI_RING_COUNT) {
-    pilot.complete = ship.speed === 0;
-    return { throttle: -1, strafe: 0, yaw: 0, pitch: clamp(-ship.pitch * 6, -1, 1) };
+  if (pilot.turn) {
+    const { heading, sign } = pilot.turn;
+    const error = angleDifference(heading);
+    if (Math.abs(error) > 0.18) {
+      return { throttle: clamp((TURN_SPEED - ship.speed) / 450, -1, 1), strafe: 0,
+        yaw: sign * clamp(Math.abs(error) * 2.3, 0, 1), pitch: clamp(-ship.pitch * 3, -1, 1) };
+    }
+    pilot.turn = null;
+    pilot.direction *= -1;
   }
 
-  const gate = TARGETS[pilot.nextRing];
-  const normalX = -gate.rightZ;
-  const normalZ = gate.rightX;
-  const dx = gate.x - ship.x;
-  const dz = gate.z - ship.z;
-  const approachDistance = dx * normalX + dz * normalZ;
-  // Look past the center on final approach so steering remains stable while
-  // crossing the plane, then switch targets only after a credited passage.
-  const lookThrough = clamp(270 - approachDistance, 0, 170);
-  const aimX = dx + normalX * lookThrough;
-  const aimZ = dz + normalZ * lookThrough;
-  const desiredHeading = Math.atan2(aimX, aimZ);
-  const headingError = Math.atan2(Math.sin(desiredHeading - ship.heading), Math.cos(desiredHeading - ship.heading));
-  const desiredPitch = clamp(Math.atan2(gate.y - ship.altitude, Math.max(100, Math.hypot(aimX, aimZ))), -0.43, 0.43);
-  const targetSpeed = CRUISE_SPEED * (1 - 0.7 * clamp(Math.abs(headingError), 0, 1));
+  const lookAhead = (230 + ship.speed * 0.35) * pilot.direction;
+  const aimZ = ship.z + lookAhead;
+  const aim = coursePoint(aimZ);
+  const laneOffset = 45 + 35 * Math.sin(pilot.elapsed * 0.48);
+  const aimX = aim.x + laneOffset;
+  const approach = pilot.direction === direction ? clamp(1 - remaining / TURN_APPROACH_RANGE, 0, 1) : 0;
+  const courseAltitude = Math.max(aim.y, terrainHeight(aimX, aimZ) + 195);
+  const aimY = courseAltitude + (TURN_ALTITUDE - courseAltitude) * approach;
+  const headingError = angleDifference(Math.atan2(aimX - ship.x, lookAhead));
+  const desiredPitch = clamp(Math.atan2(aimY - ship.altitude, Math.hypot(aimX - ship.x, lookAhead)), -0.43, 0.43);
+  const matchingDirection = opponent && !opponent.crashState && pilot.direction * Math.cos(opponent.heading) > 0.5;
+  const opponentSpeed = matchingDirection && opponent.speed > 200
+    ? opponent.speed * Math.cos(opponent.heading) * Math.cos(opponent.pitch) * pilot.direction
+    : DEFAULT_CRUISE_SPEED;
+  // Catch up gradually, with quick and slow stretches that allow overtakes both ways.
+  const gap = matchingDirection ? clamp((opponent.z - ship.z) * pilot.direction / FOLLOWING_TIME, -440, 440) : 0;
+  const rhythm = PACE_VARIATION * Math.cos(pilot.elapsed / PACE_PERIOD * 2 * Math.PI + 2.2);
+  const cruisingSpeed = clamp((opponentSpeed + gap + rhythm) / Math.max(0.82, Math.abs(Math.cos(ship.heading))), MIN_CRUISE_SPEED, MAX_CRUISE_SPEED);
+  const cornerSpeed = cruisingSpeed / (1 + 0.65 * Math.abs(headingError));
+  const speed = Math.max(MIN_CRUISE_SPEED, cornerSpeed + (TURN_SPEED - cornerSpeed) * approach);
   return {
-    throttle: clamp((targetSpeed - ship.speed) / 125, -1, 1),
+    throttle: clamp((speed - ship.speed) / 425, -1, 1),
     strafe: 0,
-    yaw: clamp(headingError * 5, -1, 1),
-    pitch: clamp((desiredPitch - ship.pitch) * 6, -1, 1),
+    yaw: clamp(headingError * 3.8, -1, 1),
+    pitch: clamp((desiredPitch - ship.pitch) * 4.2, -1, 1),
   };
 }
 
-function updateAIPilot(pilot, delta) {
-  if (pilot.complete || pilot.ship.crashState === 'wrecked') return;
-  updateFlight(pilot.ship, readAIPilot(pilot, pilot.ship), delta);
+function updateAIPilot(pilot, delta, opponent = null) {
+  const { ship, input } = pilot;
+  if (ship.crashState === 'wrecked') return;
+  const dt = clamp(delta, 0, 0.05);
+  pilot.elapsed += dt;
+  const target = readAIPilot(pilot, opponent);
+  for (const axis in CONTROL_RESPONSE) {
+    input[axis] += (target[axis] - input[axis]) * (1 - Math.exp(-CONTROL_RESPONSE[axis] * dt));
+  }
+  updateFlight(ship, input, dt);
+  while (pilot.nextRing < AI_RING_COUNT && ship.clearedRings.has(pilot.nextRing)) pilot.nextRing += 1;
+  pilot.complete = pilot.nextRing === AI_RING_COUNT;
 }
 
 return {AI_RING_COUNT, createAIPilot, updateAIPilot};
@@ -7309,7 +7321,7 @@ const PUBLIC_STATUS_TIMEOUT_MS = 12000;
 const MULTIPLAYER_API_ORIGIN = "https://helios-multiplayer.onrender.com";
 const NEUTRAL = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const TRANSFORMS = ['x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'cameraFov'];
-const RELAY_TRANSFORMS = [...TRANSFORMS.slice(0, -1), 'speed', 'lateralSpeed'];
+const RELAY_TRANSFORMS = [...TRANSFORMS.slice(0, -1), 'speed', 'lateralSpeed', 'verticalSpeed'];
 const RING_LISTS = ['clearedRings', 'missedRings', 'collectedRunes', 'touchingRings'];
 const MAX_VISUAL_AHEAD_MS = 150;
 const VISUAL_BUFFER_SIZE = 32;
@@ -7349,7 +7361,7 @@ function trajectoryPose(history, time, transforms = TRANSFORMS) {
   const forward = pose.speed * Math.cos(pose.pitch);
   pose.x += (Math.sin(pose.heading) * forward + Math.cos(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
   pose.z += (Math.cos(pose.heading) * forward - Math.sin(pose.heading) * (pose.lateralSpeed || 0)) * ahead;
-  pose.altitude += Math.sin(pose.pitch) * pose.speed * ahead;
+  pose.altitude += (Math.sin(pose.pitch) * pose.speed + (pose.verticalSpeed ?? 0)) * ahead;
   return pose;
 }
 
@@ -7497,6 +7509,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     let needsFrame = changed;
     for (const { id, name, modelId, ship, sample } of snapshot.players) {
       if (session.poseRelay && id === session.playerId) continue;
+      ship.verticalSpeed ??= 0;
       let player = players.get(id);
       const sourceTimed = session.poseRelay && Number.isSafeInteger(sample?.sequence) && Number.isFinite(sample.time);
       const poseTime = sourceTimed ? sample.time : sampleTime;
@@ -7610,11 +7623,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       const body = { token: current.token };
       if (current.poseRelay) {
         const ship = readPose();
-        const { x, z, altitude, heading, pitch, bank, speed, lateralSpeed, crashState } = ship;
+        const { x, z, altitude, heading, pitch, bank, speed, lateralSpeed, verticalSpeed, crashState } = ship;
         body.pose = {
           x, z, altitude, heading, pitch, bank, crashState,
           speed: document.hidden ? 0 : speed,
           lateralSpeed: document.hidden ? 0 : lateralSpeed,
+          ...(current.directionalDodge && !document.hidden && verticalSpeed && { verticalSpeed }),
         };
         if (current.isRace && current.raceScore && Number.isSafeInteger(ship.score)) body.score = ship.score;
         if (current.poseTimeline) {
@@ -7625,7 +7639,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           if (finishFrom) body.finishFrom = finishFrom;
         }
       } else {
-        body.input = document.hidden ? NEUTRAL : readInput();
+        const { lift, ...input } = document.hidden ? NEUTRAL : readInput();
+        body.input = current.directionalDodge && lift ? { ...input, lift } : input;
       }
       if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
       if (current.laserCombat && current.laserAck > 0) body.laserAck = current.laserAck;
@@ -7733,6 +7748,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
         lastRevision: snapshot.revision || 0,
         poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
+        directionalDodge: snapshot.directionalDodge === true,
         finishSegment: snapshot.finishSegment === true,
         raceScore: poseRelay && snapshot.raceScore === true,
         raceRecovery: poseRelay && enableRaceRecovery && snapshot.raceRecovery === true,
@@ -7892,6 +7908,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
   return {
     get active() { return Boolean(session); },
     get poseRelay() { return Boolean(session?.poseRelay); },
+    get directionalDodge() { return Boolean(session?.directionalDodge); },
     get tubeCourse() { return session?.tubeCourse ?? null; },
     get laserCombat() { return Boolean(session?.laserCombat); },
     get missileCombat() { return Boolean(session?.missileCombat); },
@@ -7936,6 +7953,7 @@ const canvas = document.querySelector('#game');
 const gameSurface = document.querySelector('.game-shell');
 const rearCanvas = document.querySelector('#rear-view');
 const rearMissileStatus = document.querySelector('#rear-missile');
+const rearMissileLabel = document.querySelector('#rear-missile-label');
 const rearMissileLockText = document.querySelector('#rear-missile-lock');
 const gunControls = document.querySelector('#gun-controls');
 const missileButton = document.querySelector('#gun-left');
@@ -7968,6 +7986,7 @@ const crashTitle = document.querySelector('#crash-title');
 const crashMessage = document.querySelector('#crash-message');
 const recoverFlight = document.querySelector('#recover-flight');
 const aiPanel = document.querySelector('#ai-panel');
+const aiGap = document.querySelector('#ai-gap');
 const aiProgress = document.querySelector('#ai-progress');
 const aiScore = document.querySelector('#ai-score');
 const aiHull = document.querySelector('#ai-hull');
@@ -8258,7 +8277,7 @@ const room = createMultiplayer({
     cancelWeaponGestures();
     Object.assign(flight, pose, {
       clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z, roomCourse),
-      tubeContact: false, boundaryContact: false, groundContact: false, slipstreamBoost: 0,
+      tubeContact: false, boundaryContact: false, groundContact: false, slipstreamBoost: 0, verticalSpeed: 0,
     });
     flight.touchingRings.clear();
     cameraFlight = null;
@@ -8508,7 +8527,7 @@ function closeGameMenu() {
 
 function updateMenuVisibility(delta) {
   const isMoving = finishView ? finishView.elapsed < FINISH_FLYBY_SECONDS
-    : flight.crashState === 'falling' || Math.hypot(flight.speed, flight.lateralSpeed) > 0.5;
+    : flight.crashState === 'falling' || Math.hypot(flight.speed, flight.lateralSpeed, flight.verticalSpeed ?? 0) > 0.5;
   menuStoppedFor = isMoving ? 0 : Math.min(MENU_REVEAL_DELAY, menuStoppedFor + Math.max(0, delta));
   setMenuHidden(manualMenu === null ? isMoving || menuStoppedFor < MENU_REVEAL_DELAY : !manualMenu);
 }
@@ -8703,33 +8722,36 @@ function rearMissileLock() {
 }
 
 function updateRearMissileReadout() {
+  const solo = !room.active;
   const available = room.missileCombat && Array.isArray(room.combat?.rearTargets);
   const portalReloading = weaponsReloadingAfterPortal();
   const reloading = portalReloading || room.combat?.autoFire?.['rear-missile'] > 0;
   const ready = Boolean(available && gunsReady() && !portalReloading);
   const locked = ready && Boolean(rearMissileLock());
-  rearMissileStatus.hidden = !available;
+  rearMissileStatus.hidden = !solo && !available;
   rearMissileStatus.classList.toggle('is-reloading', reloading);
-  updateText(rearMissileLockText, reloading ? 'RELOAD' : locked ? 'LOCKED' : 'NO LOCK');
+  updateText(rearMissileLabel, solo ? 'REAR' : 'REAR AUTO');
+  updateText(rearMissileLockText, solo ? 'OFFLINE' : reloading ? 'RELOAD' : locked ? 'LOCKED' : 'NO LOCK');
 }
 
 function updateCombatReadout() {
   if (!gunControls || !targetLock) return;
-  gunControls.hidden = !room.laserCombat;
+  const solo = !room.active;
+  gunControls.hidden = !solo && !room.laserCombat;
   const ready = Boolean(gunsReady());
   const lock = ready && room.combat?.lock;
   const portalReloading = weaponsReloadingAfterPortal();
   const cooldowns = room.combat?.autoFire;
-  missileButton.hidden = !room.missileCombat;
+  missileButton.hidden = !solo && !room.missileCombat;
   missileButton.disabled = !ready || !room.missileCombat;
   missileButton.classList.toggle('is-awaiting-target', !lock?.missile);
   missileButton.classList.toggle('is-reloading', cooldowns?.missile > 0 || portalReloading);
   laserButton.disabled = !ready;
   laserButton.classList.toggle('is-reloading', cooldowns?.laser > 0 || portalReloading);
   const pilot = lock && remotePilots.find(pilot => pilot.id === lock.id);
-  targetLock.hidden = !ready;
+  targetLock.hidden = !solo && !ready;
   targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
-  updateText(targetLock, portalReloading ? 'WEAPONS RELOADING' : lock ? `LOCKED · ${pilot?.name || 'PILOT'}` : 'NO TARGET');
+  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock ? `LOCKED · ${pilot?.name || 'PILOT'}` : 'NO TARGET');
   if (!ready) shell.classList.toggle('is-targeted', false);
 }
 
@@ -8851,14 +8873,16 @@ function updatePilot() {
   aiPanel.hidden = !pilot;
   if (!pilot) return;
   const progress = `${pilot.nextRing}/${AI_RING_COUNT} rings`;
-  const status = pilot.complete ? `Course complete · ${progress}` : pilot.ship.crashState ? `Run ended · ${progress}` : progress;
-  if (aiProgress.textContent !== status) aiProgress.textContent = status;
-  aiScore.textContent = String(pilot.ship.score).padStart(6, '0');
-  aiHull.textContent = Math.ceil(pilot.ship.hull);
+  const status = pilot.ship.crashState ? 'Out' : pilotGap({ progress: pilot.ship.z }, { progress: flight.z });
+  aiGap.dataset.gap = status.startsWith('+') ? 'ahead' : status.startsWith('−') ? 'behind' : '';
+  updateText(aiGap, status);
+  updateText(aiProgress, progress);
+  updateText(aiScore, String(pilot.ship.score).padStart(6, '0'));
+  updateText(aiHull, Math.ceil(pilot.ship.hull));
 }
 
 function aiIsFlying() {
-  return pilot && !pilot.complete && pilot.ship.crashState !== 'wrecked';
+  return pilot && pilot.ship.crashState !== 'wrecked';
 }
 
 function hasVisibleShots(shots, time) {
@@ -8876,7 +8900,7 @@ function sceneIsMoving() {
   if (room.active && !room.poseRelay) return roomMoving;
   if (flight.crashState === 'wrecked') return roomMoving || aiIsFlying();
   return flight.crashState === 'falling' || Math.abs(flight.speed) > 0.001
-    || Math.abs(flight.lateralSpeed) > 0.001 || Math.abs(flight.bank) > 0.001
+    || Math.abs(flight.lateralSpeed) > 0.001 || Math.abs(flight.verticalSpeed ?? 0) > 0.001 || Math.abs(flight.bank) > 0.001
     || Math.abs(flight.cameraFov - BASE_FOV) > 0.01
     || roomMoving || aiIsFlying();
 }
@@ -8978,10 +9002,10 @@ function simulate(input, relay = false) {
     return;
   }
   const leader = relay ? findSlipstreamLeader(flight, remotePilots) : pilot?.ship;
-  updateFlight(flight, input, FLIGHT_STEP, leader, relay, roomCourse);
+  updateFlight(flight, input, FLIGHT_STEP, leader, relay, roomCourse, !room.active || room.directionalDodge);
   if (relay && roomMatch?.phase === 'racing' && Number.isFinite(roomPilot()?.progress)
     && crossesMultiplayerFinish(cameraBeforeStep, flight, roomCourse)) startFinishView(cameraBeforeStep);
-  if (!relay && aiIsFlying()) updateAIPilot(pilot, FLIGHT_STEP);
+  if (!relay && aiIsFlying()) updateAIPilot(pilot, FLIGHT_STEP, flight);
   updateDamageDisplay(previousCrashState);
   if (flight.repaired) showToast('Repair rune · +' + Number(flight.repaired.toFixed(1)) + '% hull');
   else if (flight.pointsAwarded) showToast('Ring cleared · +' + flight.pointsAwarded + ' points');
@@ -9177,44 +9201,37 @@ userToggle.addEventListener('click', () => {
   if (!userMenu.hidden) void accountMenu.initialize();
 });
 
-function startTraining() {
+function startSoloFlight(rival = null) {
   if (room.active) exitRoom();
   closeMenus();
   controls.reset();
-  flight = createFlightState();
-  pilot = null;
   clearTraining();
-  trainingClock.hidden = false;
-  trainingRemaining = TRAINING_DURATION;
-  trainingDeadline = performance.now() + TRAINING_DURATION;
-  updateTrainingClock();
+  const previousCrashState = flight.crashState;
+  flight = createFlightState();
+  pilot = rival;
   resetClock();
   menuStoppedFor = MENU_REVEAL_DELAY;
   manualMenu = null;
   setMenuHidden(false);
-  updateDamageDisplay(flight.crashState);
+  updateDamageDisplay(previousCrashState);
   updateReadouts();
   updateCockpitOpacity();
   updatePilot();
   canvas.focus({ preventScroll: true });
-  showToast('Training started. You have 3 minutes to score.');
   redraw();
 }
 
+function startTraining() {
+  startSoloFlight();
+  trainingClock.hidden = false;
+  trainingRemaining = TRAINING_DURATION;
+  trainingDeadline = performance.now() + TRAINING_DURATION;
+  updateTrainingClock();
+  showToast('Training started. You have 3 minutes to score.');
+}
+
 function launchAI() {
-  if (room.active) exitRoom();
-  closeMenus();
-  if (trainingFinished) {
-    clearTraining();
-    flight = createFlightState();
-    updateDamageDisplay(flight.crashState);
-    updateReadouts();
-  }
-  pilot = createAIPilot();
-  updatePilot();
-  canvas.focus({ preventScroll: true });
-  showToast('AI ship launched from the training start.');
-  redraw();
+  startSoloFlight(createAIPilot());
 }
 
 document.querySelector('#new-game').addEventListener('click', startTraining);
