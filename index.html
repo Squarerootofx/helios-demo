@@ -192,7 +192,7 @@ input {
 .menu-button:focus-visible,
 .menu-toggle:focus-visible,
 .setting-row:focus-visible,
-.auto-recovery-setting input:focus-visible,
+.toggle-setting input:focus-visible,
 .ship-setting select:focus-visible,
 .room-code-setting input:focus-visible,
 .profile-input:focus-visible {
@@ -996,11 +996,11 @@ input {
   font-size: 11px;
 }
 
-.auto-recovery-setting {
+.toggle-setting {
   min-height: 44px;
 }
 
-.auto-recovery-setting input {
+.toggle-setting input {
   flex: none;
   width: 18px;
   height: 18px;
@@ -3243,7 +3243,11 @@ input {
                 </select>
                 <small id="ship-setting-note">Applies when you join a room.</small>
               </div>
-              <label class="setting-row auto-recovery-setting" for="auto-recovery">
+              <label class="setting-row toggle-setting" for="invert-pitch">
+                <span><strong>Invert pitch</strong><small id="invert-pitch-note">Pull back to raise the nose. Push forward to lower it.</small></span>
+                <input id="invert-pitch" type="checkbox" aria-describedby="invert-pitch-note" />
+              </label>
+              <label class="setting-row toggle-setting" for="auto-recovery">
                 <span><strong>Auto-recover ship</strong><small id="auto-recovery-note">Return to the start when your ship is destroyed.</small></span>
                 <input id="auto-recovery" type="checkbox" aria-describedby="auto-recovery-note" />
               </label>
@@ -3300,7 +3304,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In multiplayer, press the left panel button to launch a missile at a locked target. Double-tap the right stick or press Space or F to fire both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -3396,7 +3400,7 @@ input {
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2c2 2 3 4 3 7v4H7V9c0-3 1-5 3-7ZM7 9l-3 3v3h3m6-6 3 3v3h-3m-3 0v3"/></svg>
             <span class="weapon-label">MISSILE</span><span class="weapon-auto" aria-hidden="true">AUTO</span>
           </button>
-          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-pressed="false" aria-keyshortcuts="Space F" title="Tap for a three-shot burst. Double-tap to toggle automatic fire." disabled>
+          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-pressed="false" aria-keyshortcuts="Space F" title="Tap for a three-shot burst. Double-tap to toggle automatic fire. On a keyboard, double-tap right Ctrl to cycle automatic weapons." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
             <span class="weapon-label">LASERS</span><span class="weapon-auto" aria-hidden="true">AUTO</span>
           </button>
@@ -3488,6 +3492,7 @@ const gameFlight = (() => {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
 const BASE_FOV = 74;
+const ARROW_STEERING_SCALE = 1.3;
 const REAR_VIEW_RANGE = 4200;
 const REAR_VIEW_HORIZONTAL_FOCAL = 0.52;
 const REAR_VIEW_VERTICAL_FOCAL = 0.85;
@@ -4389,7 +4394,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     && state.clearance < TUBE_RELEASE_CLEARANCE);
   state.groundContact = !multiplayer && (hitGround || (state.groundContact && state.clearance < GROUND_CLEARANCE + 1));
   state.trackOffset = Math.abs(state.x - (multiplayer && course ? multiplayerTubeCenterline(state.z, course).x : trackX(state.z)));
-  const targetBank = -input.yaw * 0.17 - input.strafe * 0.08;
+  const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
   const hullBeforeRings = state.hull;
   if (dt > 0 && !state.crashState) updateRings(state, previous, multiplayer, course);
@@ -4404,15 +4409,16 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
+const { ARROW_STEERING_SCALE } = gameFlight;
 const KEY_ACTIONS = {
   KeyW: "forward", KeyS: "backward",
   KeyA: "left", KeyD: "right",
-  ArrowUp: "nose-up", ArrowDown: "nose-down",
-  ArrowLeft: "nose-left", ArrowRight: "nose-right",
+  ArrowUp: "arrow-up", ArrowDown: "arrow-down",
+  ArrowLeft: "arrow-left", ArrowRight: "arrow-right",
   KeyI: "nose-up", KeyK: "nose-down",
   KeyJ: "nose-left", KeyL: "nose-right",
 };
@@ -4422,8 +4428,8 @@ const KEY_ACTIONS = {
 const LOGICAL_KEY_ACTIONS = {
   w: "forward", s: "backward",
   a: "left", d: "right",
-  arrowup: "nose-up", arrowdown: "nose-down",
-  arrowleft: "nose-left", arrowright: "nose-right",
+  arrowup: "arrow-up", arrowdown: "arrow-down",
+  arrowleft: "arrow-left", arrowright: "arrow-right",
   i: "nose-up", k: "nose-down",
   j: "nose-left", l: "nose-right",
 };
@@ -4440,6 +4446,25 @@ const DOUBLE_TAP_DISTANCE_PX = 32;
 const THROTTLE_SECTOR_EDGE = 35 * Math.PI / 180;
 const MOVEMENT_SECTOR_BLEND = 8 * Math.PI / 180;
 const axis = (active, positive, negative) => Number(active.has(positive)) - Number(active.has(negative));
+
+function isRightControl(event) {
+  return event.code === "ControlRight"
+    || ((!event.code || event.code === "Unidentified") && event.key === "Control" && event.location === 2);
+}
+
+function controlSide(event) {
+  if (isRightControl(event)) return "right";
+  return event.code === "ControlLeft" || event.key === "Control" ? "left" : null;
+}
+
+function steeringAxis(active, analog, positive, negative) {
+  const fastPositive = active.has(`arrow-${positive}`);
+  const fastNegative = active.has(`arrow-${negative}`);
+  const keyboard = Number(fastPositive || active.has(`nose-${positive}`))
+    - Number(fastNegative || active.has(`nose-${negative}`));
+  const fast = (keyboard > 0 && fastPositive) || (keyboard < 0 && fastNegative);
+  return clamp(analog + keyboard) * (fast ? ARROW_STEERING_SCALE : 1);
+}
 
 function bindStick(pad, move, release, onDoubleTap) {
   let press = null;
@@ -4500,13 +4525,14 @@ function bindStick(pad, move, release, onDoubleTap) {
   };
 }
 
-function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
+function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readInvertPitch = () => false) {
   const buttons = [...document.querySelectorAll("[data-flight-action]")];
   const movementPad = document.querySelector("#movement-pad");
   const movementThumb = movementPad.querySelector(".stick-thumb");
   const lookPad = document.querySelector("#look-pad");
   const thumb = lookPad.querySelector(".stick-thumb");
   const keys = new Map();
+  const controlKeys = new Set();
   const heldPointers = new Map();
   const buttonKeys = new Map();
   let movementX = 0;
@@ -4523,16 +4549,20 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     ]);
   }
 
-  function read() {
-    const active = actions();
+  function readInputs(active, invertPitch = false) {
     const lift = -movementY * sideWeight;
+    const pitch = steeringAxis(active, -lookY, "up", "down");
     return {
       throttle: clamp(-movementY - lift + axis(active, "forward", "backward")),
       strafe: clamp(movementX * sideWeight + axis(active, "right", "left")),
-      yaw: clamp(lookX + axis(active, "nose-right", "nose-left")),
-      pitch: clamp(-lookY + axis(active, "nose-up", "nose-down")),
+      yaw: steeringAxis(active, lookX, "right", "left"),
+      pitch: pitch && invertPitch ? -pitch : pitch,
       ...(lift && { lift }),
     };
+  }
+
+  function read() {
+    return readInputs(actions(), readInvertPitch());
   }
 
   function renderInputs() {
@@ -4540,7 +4570,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     for (const button of buttons) {
       button.classList.toggle("is-active", active.has(button.dataset.flightAction));
     }
-    const input = read();
+    const input = readInputs(active);
     const movementTravel = movementPad.clientWidth * 0.29;
     const movementHorizontal = clamp(movementX + axis(active, "right", "left"));
     const movementVertical = clamp(movementY - axis(active, "forward", "backward"));
@@ -4548,16 +4578,19 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
     movementThumb.style.setProperty("--stick-x", `${movementHorizontal / movementMagnitude * movementTravel}px`);
     movementThumb.style.setProperty("--stick-y", `${movementVertical / movementMagnitude * movementTravel}px`);
     movementPad.classList.toggle("is-active", movementStick.active || movementHorizontal !== 0 || movementVertical !== 0);
-    const magnitude = Math.max(1, Math.hypot(input.yaw, input.pitch));
+    const yaw = clamp(input.yaw);
+    const pitch = clamp(input.pitch);
+    const magnitude = Math.max(1, Math.hypot(yaw, pitch));
     const travel = lookPad.clientWidth * 0.29;
-    thumb.style.setProperty("--stick-x", `${input.yaw / magnitude * travel}px`);
-    thumb.style.setProperty("--stick-y", `${-input.pitch / magnitude * travel}px`);
+    thumb.style.setProperty("--stick-x", `${yaw / magnitude * travel}px`);
+    thumb.style.setProperty("--stick-y", `${-pitch / magnitude * travel}px`);
     lookPad.classList.toggle("is-active", lookStick.active || input.yaw !== 0 || input.pitch !== 0);
     onInput();
   }
 
   function reset() {
     keys.clear();
+    controlKeys.clear();
     buttonKeys.clear();
     movementStick.reset();
     movementX = 0;
@@ -4655,13 +4688,21 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
   }, onDoubleTap);
 
   document.addEventListener("keydown", (event) => {
+    const side = controlSide(event);
+    if (side) {
+      controlKeys.add(side);
+      return;
+    }
     const action = KEY_ACTIONS[event.code] || LOGICAL_KEY_ACTIONS[event.key?.toLowerCase()];
-    if (!action || isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+    const browserShortcut = event.ctrlKey && (!controlKeys.has("right") || controlKeys.has("left"));
+    if (!action || isTyping(event.target) || event.metaKey || browserShortcut || event.altKey) return;
     event.preventDefault();
     keys.set(keyIdentity(event), action);
     renderInputs();
   });
   document.addEventListener("keyup", (event) => {
+    const side = controlSide(event);
+    if (side) controlKeys.delete(side);
     const wasHeld = keys.delete(keyIdentity(event)) || buttonKeys.has(event.code);
     buttonKeys.delete(event.code);
     if (wasHeld) {
@@ -4681,7 +4722,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}) {
   return { read, reset };
 }
 
-return {createFlightControls};
+return {isRightControl, createFlightControls};
 })();
 
 const craftModels = (() => {
@@ -7941,7 +7982,7 @@ return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 })();
 
 (() => {
-const { createFlightControls } = gameControls;
+const { createFlightControls, isRightControl } = gameControls;
 const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, updateFlight, MAX_SPEED, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
@@ -7967,6 +8008,7 @@ const topbar = document.querySelector('.topbar');
 const settingsToggle = document.querySelector('#settings-toggle');
 const menuToggle = document.querySelector('#menu-toggle');
 const shipModelSelect = document.querySelector('#ship-model');
+const invertPitchInput = document.querySelector('#invert-pitch');
 const autoRecoveryInput = document.querySelector('#auto-recovery');
 const userToggle = document.querySelector('#user-toggle');
 const settingsMenu = document.querySelector('#settings-menu');
@@ -8060,6 +8102,7 @@ const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const SHIP_MODEL_STORAGE_KEY = 'helios-ship-model';
 const DEFAULT_ROOM_STORAGE_KEY = 'helios-default-room';
 const AUTO_RECOVERY_STORAGE_KEY = 'helios-auto-recovery';
+const INVERT_PITCH_STORAGE_KEY = 'helios-invert-pitch';
 const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/;
 let selectedShipModel = normalizeCraftModelId(null);
 let defaultRoomCode = '';
@@ -8068,6 +8111,7 @@ try {
   const rememberedCode = localStorage.getItem(DEFAULT_ROOM_STORAGE_KEY)?.trim().toUpperCase();
   if (ROOM_CODE_PATTERN.test(rememberedCode)) defaultRoomCode = rememberedCode;
   autoRecoveryInput.checked = localStorage.getItem(AUTO_RECOVERY_STORAGE_KEY) === 'true';
+  invertPitchInput.checked = localStorage.getItem(INVERT_PITCH_STORAGE_KEY) === 'true';
 } catch {
   // The next room can still use the in-memory choice if storage is unavailable.
 }
@@ -8244,7 +8288,7 @@ function updateTrainingClock() {
   trainingTimer = window.setTimeout(updateTrainingClock, remaining - (seconds - 1) * 1000);
 }
 
-const controls = createFlightControls(scheduleFrame, fireLasers);
+const controls = createFlightControls(scheduleFrame, fireLasers, () => invertPitchInput.checked);
 function readRoomInput() {
   return roomDialog.open || finishView || (roomMatch && roomMatch.phase !== 'racing')
     ? NEUTRAL_FLIGHT_INPUT : controls.read();
@@ -8358,7 +8402,7 @@ function fireLasers() {
 }
 
 function fireWeapon(weapon, automatic = false) {
-  if (!gunsReady() || document.hidden || weaponsReloadingAfterPortal()) return;
+  if (!canUseWeapons()) return;
   const lock = weaponLock(weapon);
   if (weapon !== 'laser' && (!room.missileCombat || !lock)) return;
   if (automatic && !lock) return;
@@ -8369,8 +8413,48 @@ function fireWeapon(weapon, automatic = false) {
 }
 
 const weaponControls = new Map();
+let fireKeyHeld = false;
+let pendingFireKeyTap;
+
+function canUseWeapons() {
+  return gunsReady() && !document.hidden && !weaponsReloadingAfterPortal();
+}
+
+function setAutomaticWeapon(weapon) {
+  for (const [name, control] of weaponControls) control.setAutomatic(name === weapon);
+  updateAutoFire();
+}
+
+function tapFireKey() {
+  const manualWeapon = weaponControls.get('missile').automatic ? 'missile' : 'laser';
+  if (!room.combat?.autoFire) {
+    void fireWeapon(manualWeapon);
+    return;
+  }
+  if (pendingFireKeyTap === undefined) {
+    pendingFireKeyTap = window.setTimeout(() => {
+      pendingFireKeyTap = undefined;
+      void fireWeapon(manualWeapon);
+    }, WEAPON_DOUBLE_TAP_MS);
+    return;
+  }
+  window.clearTimeout(pendingFireKeyTap);
+  pendingFireKeyTap = undefined;
+  setAutomaticWeapon(weaponControls.get('laser').automatic && room.missileCombat ? 'missile' : 'laser');
+}
+
+function isEditingText(target) {
+  return target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+}
+
+function cancelFireKeyGesture() {
+  fireKeyHeld = false;
+  window.clearTimeout(pendingFireKeyTap);
+  pendingFireKeyTap = undefined;
+}
 
 function cancelWeaponGestures() {
+  cancelFireKeyGesture();
   for (const control of weaponControls.values()) control.cancelGesture();
 }
 
@@ -8385,7 +8469,7 @@ function resetWeaponControls() {
 
 function updateAutoFire() {
   const cooldowns = room.combat?.autoFire;
-  if (!cooldowns || !gunsReady() || document.hidden || weaponsReloadingAfterPortal()) return;
+  if (!cooldowns || !canUseWeapons()) return;
   const now = performance.now();
   if (room.missileCombat && now >= rearMissileRetryAt && cooldowns['rear-missile'] === 0 && rearMissileLock()) {
     rearMissileRetryAt = now + AUTO_FIRE_RETRY_MS;
@@ -8416,7 +8500,7 @@ function bindWeaponButton(button, weapon) {
     },
   };
   weaponControls.set(weapon, control);
-  const canTap = () => gunsReady() && !button.disabled && !document.hidden && !weaponsReloadingAfterPortal();
+  const canTap = () => !button.disabled && canUseWeapons();
   function startPress(id) {
     if (pressed !== undefined || !canTap()) return false;
     pressed = id;
@@ -8443,15 +8527,7 @@ function bindWeaponButton(button, weapon) {
     }
     window.clearTimeout(pendingTap);
     pendingTap = undefined;
-    const enabling = !control.automatic;
-    if (enabling) {
-      const isLaser = weapon === 'laser';
-      for (const [otherWeapon, otherControl] of weaponControls) {
-        if ((otherWeapon === 'laser') !== isLaser) otherControl.setAutomatic(false);
-      }
-    }
-    control.setAutomatic(enabling);
-    updateAutoFire();
+    setAutomaticWeapon(control.automatic ? null : weapon);
   }
   function pointerOnButton(event) {
     if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return true;
@@ -9192,9 +9268,16 @@ autoRecoveryInput.addEventListener('change', () => {
   try {
     localStorage.setItem(AUTO_RECOVERY_STORAGE_KEY, String(autoRecoveryInput.checked));
   } catch {
-    // Keep the in-memory choice for this page.
+    // The next flight still uses the current setting.
   }
   updateRecoveryControls();
+});
+invertPitchInput.addEventListener('change', () => {
+  try {
+    localStorage.setItem(INVERT_PITCH_STORAGE_KEY, String(invertPitchInput.checked));
+  } catch {
+    // The checked state still applies until reload.
+  }
 });
 userToggle.addEventListener('click', () => {
   toggleMenu(userMenu, userToggle);
@@ -9942,14 +10025,32 @@ document.addEventListener('keydown', event => {
     if (manualMenu === true && !roomDialog.open && trainingFinish.hidden) closeGameMenu();
     else closeMenus();
   }
+  if (isRightControl(event)) {
+    if (!event.repeat && !event.defaultPrevented && !event.altKey && !event.metaKey
+      && !isEditingText(event.target) && canUseWeapons()) {
+      event.preventDefault();
+      fireKeyHeld = true;
+    }
+    return;
+  }
   const key = event.key?.toLowerCase();
   const fireKey = event.code === 'KeyF' || key === 'f'
     || ((event.code === 'Space' || key === ' ') && !event.target.closest('button, a'));
   if (fireKey && !event.repeat && !event.defaultPrevented && !event.ctrlKey && !event.altKey && !event.metaKey
-    && gunsReady() && !event.target.closest('input, textarea, select, [contenteditable]')) {
+    && gunsReady() && !isEditingText(event.target)) {
     event.preventDefault();
     fireLasers();
   }
+});
+document.addEventListener('keyup', event => {
+  if (!isRightControl(event) || !fireKeyHeld) return;
+  fireKeyHeld = false;
+  if (event.defaultPrevented || isEditingText(event.target) || !canUseWeapons()) return;
+  event.preventDefault();
+  tapFireKey();
+});
+document.addEventListener('focusin', event => {
+  if (isEditingText(event.target)) cancelFireKeyGesture();
 });
 document.addEventListener('visibilitychange', () => {
   resetClock();

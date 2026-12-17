@@ -4,6 +4,7 @@
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
 const BASE_FOV = 74;
+const ARROW_STEERING_SCALE = 1.3;
 const REAR_VIEW_RANGE = 4200;
 const REAR_VIEW_HORIZONTAL_FOCAL = 0.52;
 const REAR_VIEW_VERTICAL_FOCAL = 0.85;
@@ -905,7 +906,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     && state.clearance < TUBE_RELEASE_CLEARANCE);
   state.groundContact = !multiplayer && (hitGround || (state.groundContact && state.clearance < GROUND_CLEARANCE + 1));
   state.trackOffset = Math.abs(state.x - (multiplayer && course ? multiplayerTubeCenterline(state.z, course).x : trackX(state.z)));
-  const targetBank = -input.yaw * 0.17 - input.strafe * 0.08;
+  const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
   const hullBeforeRings = state.hull;
   if (dt > 0 && !state.crashState) updateRings(state, previous, multiplayer, course);
@@ -1108,7 +1109,8 @@ function playerInput(value) {
   const input = {};
   for (const axis of axes) {
     if (typeof value[axis] !== 'number' || !Number.isFinite(value[axis])) throw new RequestError(400, 'Flight axes must be finite numbers.');
-    input[axis] = Math.max(-1, Math.min(1, value[axis]));
+    const limit = axis === 'yaw' || axis === 'pitch' ? ARROW_STEERING_SCALE : 1;
+    input[axis] = Math.max(-limit, Math.min(limit, value[axis]));
   }
   return input;
 }
