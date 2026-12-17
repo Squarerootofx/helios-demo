@@ -640,7 +640,45 @@ input {
   letter-spacing: 0.07em;
 }
 
-#multiplayer-roster-list {
+.course-map {
+  position: absolute;
+  top: calc(var(--hud-top) + 74px);
+  left: var(--hud-left);
+  z-index: 3;
+  width: clamp(82px, 12vw, 132px);
+  height: clamp(102px, 31dvh, 254px);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  border: 1px solid #82b4a43d;
+  border-radius: 7px;
+  background: #0d202992;
+  pointer-events: none;
+}
+
+.course-map[hidden] {
+  display: none;
+}
+
+.course-map canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.course-map-key {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 4px 5px;
+  font: 600 8px ui-monospace, monospace;
+  color: #94ffe2;
+}
+
+.course-map-key span:last-child {
+  color: #ffd88a;
+}
+
+.race-roster-list {
   display: grid;
   gap: 5px;
   margin: 0;
@@ -648,7 +686,7 @@ input {
   list-style: none;
 }
 
-#multiplayer-roster-list li {
+.race-roster-list li {
   display: grid;
   grid-template-columns: 4px minmax(0, 1fr) max-content;
   column-gap: 6px;
@@ -658,14 +696,14 @@ input {
   line-height: 1.4;
 }
 
-#multiplayer-roster-list li span,
-#multiplayer-roster-list li small {
+.race-roster-list li span,
+.race-roster-list li small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-#multiplayer-roster-list li small {
+.race-roster-list li small {
   font-size: 9px;
   font-variant-numeric: tabular-nums;
 }
@@ -678,11 +716,11 @@ input {
   color: #91e6d3;
 }
 
-#multiplayer-roster-list li[data-own="true"] {
+.race-roster-list li[data-own="true"] {
   font-weight: 700;
 }
 
-#multiplayer-roster-list li::before {
+.race-roster-list li::before {
   align-self: center;
   width: 4px;
   height: 4px;
@@ -691,20 +729,20 @@ input {
   content: "";
 }
 
-#multiplayer-roster-list li[data-status="active"] {
+.race-roster-list li[data-status="active"] {
   color: #c4eadb;
 }
 
-#multiplayer-roster-list li[data-status="finished"] {
+.race-roster-list li[data-status="finished"] {
   color: #ffe6a2;
 }
 
-#multiplayer-roster-list li[data-status="eliminated"],
-#multiplayer-roster-list li[data-status="disconnected"] {
+.race-roster-list li[data-status="eliminated"],
+.race-roster-list li[data-status="disconnected"] {
   color: #ff9797;
 }
 
-#multiplayer-roster-list li[data-status="disconnected"] {
+.race-roster-list li[data-status="disconnected"] {
   opacity: 0.8;
 }
 
@@ -849,36 +887,6 @@ input {
     padding: 8px;
   }
 
-}
-
-.ai-panel p {
-  margin: 5px 0;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-
-.ai-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  color: #87aaa9;
-  font-size: 8px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-
-.ai-metrics > span {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-}
-
-.ai-metrics strong {
-  color: #c4e6dc;
-  font-weight: 500;
 }
 
 .ai-dismiss {
@@ -2818,6 +2826,7 @@ input {
 .site-shell.is-finish-view .damage-rim,
 .site-shell.is-finish-view #cockpit-sparks,
 .site-shell.is-finish-view .rear-view-display,
+.site-shell.is-finish-view .course-map,
 .site-shell.is-finish-view .rear-missile-status,
 .site-shell.is-finish-view .powerup-status,
 .site-shell.is-finish-view .target-lock,
@@ -2893,6 +2902,11 @@ input {
 
   .training-clock {
     top: calc(var(--hud-top) + 63px);
+  }
+
+  .course-map {
+    top: calc(var(--hud-top) + 67px);
+    height: clamp(100px, 26dvh, 192px);
   }
 
   .topbar {
@@ -3246,7 +3260,7 @@ input {
             <span class="plus-icon" aria-hidden="true">+</span>
             <span>Training</span>
           </button>
-          <button class="menu-button ai-start-button" id="ai-start" type="button" title="Race a separate AI spaceship through ten rings while you fly your own ship" aria-label="Race an AI opponent in a separate spaceship">
+          <button class="menu-button ai-start-button" id="ai-start" type="button" title="Race and fight five AI pilots">
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m10 2 6 15-6-3-6 3 6-15Z"/><path d="M10 7v7"/></svg>
             <span>Race AI</span>
           </button>
@@ -3354,7 +3368,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Race AI and multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -3379,7 +3393,7 @@ input {
         </section>
         <section class="race-hud" id="multiplayer-roster" aria-label="Match pilots" hidden>
           <h2>RACE STANDINGS</h2>
-          <ul id="multiplayer-roster-list"></ul>
+          <ul class="race-roster-list" id="multiplayer-roster-list"></ul>
         </section>
         <section class="multiplayer-invite" id="multiplayer-invite" aria-label="Quick play invitation" hidden>
           <div class="multiplayer-invite-copy"><span>QUICK PLAY</span><p id="multiplayer-invite-text" role="status" aria-live="polite">A pilot is waiting to fly.</p></div>
@@ -3399,15 +3413,17 @@ input {
           <strong class="score-number" id="score-value">000000</strong>
           <span class="streak-readout">STREAK <strong id="streak-value">0</strong></span>
         </section>
+        <section class="course-map" id="course-map" aria-label="Tunnel map" hidden>
+          <canvas id="course-map-canvas" aria-hidden="true"></canvas>
+          <div class="course-map-key"><span>You</span><span>Rivals</span></div>
+        </section>
         <section class="training-clock" id="training-clock" aria-label="Training time remaining" hidden>
           <span>TRAINING</span>
           <strong id="training-time">03:00</strong>
         </section>
-        <section class="race-hud ai-panel" id="ai-panel" aria-label="AI opponent progress" hidden>
-          <h2>AI RIVAL</h2>
-          <p id="ai-gap">Level</p>
-          <p id="ai-progress">0/10 rings</p>
-          <div class="ai-metrics"><span>PTS <strong id="ai-score">000000</strong></span><span>HULL <strong><span id="ai-hull">100</span>%</strong></span></div>
+        <section class="race-hud" id="ai-panel" aria-label="AI race standings" hidden>
+          <h2>AI STANDINGS</h2>
+          <ul class="race-roster-list" id="ai-roster-list"></ul>
           <button class="ai-dismiss" id="ai-dismiss" type="button">Dismiss AI</button>
         </section>
         <section class="flight-readout" aria-label="Flight telemetry">
@@ -5618,6 +5634,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let lastRenderTime = 0;
   let lastRearTime = -Infinity;
   let lastRearMultiplayer;
+  let lastRearLocalCombat;
   let lastRearStandardCraftOnly;
   let lastRearTrackDetailReduced;
   let lastRearPortals = '';
@@ -5698,7 +5715,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, ownCraft = null, opponentGaps, laserShots = [], lockedTargetId = null, serverTime,
     racePortals = NO_RACE_OBJECTS, racePowerups = NO_RACE_OBJECTS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
-    rearTargets, trackDetailReduced = false,
+    rearTargets, trackDetailReduced = false, localCombat = false,
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
@@ -5743,20 +5760,21 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     if (rearRenderer) {
       const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => `${portal.id}:${portal.opensAt}`).join(',') : '';
-      const powerupIds = multiplayer && racePowerups.length ? racePowerups.map(({ id }) => id).join(',') : '';
+      const powerupIds = racePowerups.length ? racePowerups.map(({ id }) => id).join(',') : '';
       const rearInterval = trackDetailReduced ? REAR_REDUCED_FRAME_INTERVAL
         : resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
       const rearTargetIds = rearTargets?.map(target => target.id).join(',') ?? '';
       // Always drop an invalid lock. Under a frame budget, wait for the next
       // mirror image before acquiring a new one or updating portal animation.
       if (visibleRearLockId !== null && !rearTargets?.some(target => target.id === visibleRearLockId)) visibleRearLockId = null;
-      if (lastRearMultiplayer !== multiplayer || lastRearStandardCraftOnly !== standardCraftOnly
+      if (lastRearMultiplayer !== multiplayer || lastRearLocalCombat !== localCombat || lastRearStandardCraftOnly !== standardCraftOnly
         || lastRearTrackDetailReduced !== trackDetailReduced
         || lastRearPowerups !== powerupIds || now - lastRearTime >= rearInterval
         || (!trackDetailReduced && (lastRearPortals !== portalIds || lastRearTargetIds !== rearTargetIds
           || (wasAnimatingPortals && !portalsAnimating)))) {
         lastRearTime = now;
         lastRearMultiplayer = multiplayer;
+        lastRearLocalCombat = localCombat;
         lastRearStandardCraftOnly = standardCraftOnly;
         lastRearTrackDetailReduced = trackDetailReduced;
         lastRearPortals = portalIds;
@@ -5765,7 +5783,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
           bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer,
         { laserShots, serverTime, racePortals, racePowerups, portalRoomId, portalReveal: reveal, course: activeCourse,
-          craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets, trackDetailReduced });
+          craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets, trackDetailReduced, localCombat });
         visibleRearLockId = rearRenderer.rearLockId;
       }
     }
@@ -6275,9 +6293,20 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       return false;
     }
 
-    function visibleTubeView(side, up, depth) {
+    function visibleScenePoint(x, y, z) {
+      if (multiplayer) return visibleTubePoint(x, y, z);
+      const distance = Math.hypot(x - ship.x, z - ship.z);
+      const samples = Math.max(1, Math.ceil(distance / 120));
+      for (let sample = 1; sample <= samples; sample += 1) {
+        const t = sample / samples;
+        if (terrainHeight(mix(ship.x, x, t), mix(ship.z, z, t)) > mix(ship.altitude, y, t)) return false;
+      }
+      return true;
+    }
+
+    function visibleSceneView(side, up, depth) {
       const forward = depth * cosPitch - up * sinPitch;
-      return visibleTubePoint(ship.x + side * cosYaw + forward * sinYaw,
+      return visibleScenePoint(ship.x + side * cosYaw + forward * sinYaw,
         ship.altitude + up * cosPitch + depth * sinPitch,
         ship.z + forward * cosYaw - side * sinYaw);
     }
@@ -6411,7 +6440,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         let previous;
         for (const [side, up] of shape) {
           const point = { side: centre.side + radius * side, up: centre.up + radius * up, depth: centre.depth };
-          if (previous) drawn = appendVisibleTubeSpan(previous, point) || drawn;
+          if (previous) drawn = appendVisibleSpan(previous, point) || drawn;
           previous = point;
         }
       }
@@ -6464,7 +6493,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       for (let index = from; index <= to; index += 1) addRune(index);
     }
 
-    if (multiplayer) {
+    if (multiplayer || localCombat) {
       for (const powerup of racePowerups) {
         if (!Object.hasOwn(POWERUP_STYLE, powerup.kind) || ![powerup.x, powerup.y, powerup.z, powerup.radius].every(Number.isFinite)
           || powerup.radius <= 0) continue;
@@ -6473,10 +6502,12 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         if (depth < NEAR_PLANE || depth > gateDrawRange) continue;
         const screen = { ...rolledPoint(centre.side, centre.up, depth), depth };
         const margin = rearView ? 21 : 45;
-        if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin
-          || !visible(powerup, screen, true)) continue;
+        if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) continue;
+        if (multiplayer ? !visible(powerup, screen, true) : !visibleScenePoint(powerup.x, powerup.y, powerup.z)) continue;
         gates.push({ gate: powerup, screen, centre, isPowerup: true });
       }
+    }
+    if (multiplayer) {
       for (const portal of racePortals) {
         const { x, altitude: y, z, radius, heading, pitch } = portal;
         if (![x, y, z, radius, heading, pitch].every(Number.isFinite) || radius <= 0) continue;
@@ -6659,15 +6690,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
       if (!pilot?.ship || pilot.ship === localShip) continue;
       const locked = !rearView && pilot.id === lockedTargetId;
-      const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), true, locked, pilot.modelId ?? pilot.ship.modelId);
+      const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), multiplayer, locked, pilot.modelId ?? pilot.ship.modelId);
       if (added && locked) lockedCraft = pilot.ship;
-      if (!rearView || !multiplayer || !added) continue;
+      if (!rearView || (!multiplayer && !localCombat) || !added) continue;
       const candidate = rearTargets?.find(target => target.id === pilot.id);
       if (!candidate || candidate.distance >= rearLockDistance) continue;
       const { side, up, depth } = cameraPoint(pilot.ship.x, pilot.ship.altitude, pilot.ship.z);
       const { x, y } = rolledPoint(side, up, depth);
       if (x < 2 || x > width - 2 || y < 2 || y > height - 2
-        || !visibleTubePoint(pilot.ship.x, pilot.ship.altitude, pilot.ship.z)) continue;
+        || !visibleScenePoint(pilot.ship.x, pilot.ship.altitude, pilot.ship.z)) continue;
       rearLockDistance = candidate.distance;
       visibleRearLockId = pilot.id;
       lockedCraft = pilot.ship;
@@ -6747,7 +6778,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
           priorTubeVisibility = undefined;
           return;
         }
-        const visibleAt = t => visibleTubeView(mix(aSide, bSide, t), mix(aUp, bUp, t), mix(aDepth, bDepth, t));
+        const visibleAt = t => visibleSceneView(mix(aSide, bSide, t), mix(aUp, bUp, t), mix(aDepth, bDepth, t));
         const firstVisible = (aDepth === priorDepth ? priorTubeVisibility : undefined) ?? visibleAt(0);
         const lastVisible = visibleAt(1);
         priorTubeVisibility = lastVisible;
@@ -6896,13 +6927,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillRect(0, 0, width, height);
     }
 
-    function appendVisibleTubeSpan(tail, tip) {
+    function appendVisibleSpan(tail, tip) {
       if (tip.depth < NEAR_PLANE && tail.depth < NEAR_PLANE) return false;
       const from = tail.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 0;
       const to = tip.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 1;
       const view = t => ({ side: mix(tail.side, tip.side, t), up: mix(tail.up, tip.up, t), depth: mix(tail.depth, tip.depth, t) });
       const projectView = ({ side, up, depth }) => rolledPoint(side, up, depth);
-      const visiblePoint = ({ side, up, depth }) => visibleTubeView(side, up, depth);
+      const visiblePoint = ({ side, up, depth }) => visibleSceneView(side, up, depth);
       const first = projectView(view(from));
       const last = projectView(view(to));
       if (!clipStrokeSegment(first.x, first.y, last.x, last.y, -10, -10, width + 10, height + 10, strokeClip)) return false;
@@ -6945,7 +6976,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     function combatTip({ side, up, depth }) {
       if (depth < NEAR_PLANE) return null;
       const tip = rolledPoint(side, up, depth);
-      if (tip.x < 0 || tip.x >= width || tip.y < 0 || tip.y >= height || !visibleTubeView(side, up, depth)) return null;
+      if (tip.x < 0 || tip.x >= width || tip.y < 0 || tip.y >= height || !visibleSceneView(side, up, depth)) return null;
       return tip;
     }
 
@@ -6959,7 +6990,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const tip = boltView(tipTime);
       context.globalAlpha = fade;
       context.beginPath();
-      if (appendVisibleTubeSpan(boltView(tailTime), tip)) {
+      if (appendVisibleSpan(boltView(tailTime), tip)) {
         context.lineWidth = rearView ? 2 : 3.5;
         context.strokeStyle = LASER_EDGE;
         context.stroke();
@@ -6995,19 +7026,19 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const largest = clamp(focal * 32 / point.depth, ...caps);
       const reach = largest * 1.8;
       if (x <= -reach || x >= width + reach || y <= -reach || y >= height + reach) return;
-      // The wall contact itself has zero clearance. Verify the sightline a
-      // little inside the tube so the flash can show without drawing through rock.
+      // Check impact effects just inside the flyable space so the flash at
+      // the contact can show without drawing through rock.
       let testX = impact.x;
       let testY = impact.altitude;
       let testZ = impact.z;
-      if (wallImpact) {
+      if (wallImpact && multiplayer) {
         const center = multiplayerTubeCenterline(impact.z, activeCourse);
         const inward = Math.min(1, 22 / Math.hypot(center.x - testX, center.y - testY));
         testX = mix(testX, center.x, inward);
         testY = mix(testY, center.y, inward);
         testZ = clamp(testZ, MULTIPLAYER_TUBE_START_Z + 22, MULTIPLAYER_TUBE_END_Z - 22);
-      }
-      if (!visibleTubePoint(testX, testY, testZ)) return;
+      } else if (wallImpact) testY += 22;
+      if (!visibleScenePoint(testX, testY, testZ)) return;
       const age = elapsed / MISSILE_IMPACT_MS;
       const radius = largest * mix(0.22, 1, age);
       const fade = (1 - age) ** 2;
@@ -7088,7 +7119,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       for (let segment = 1; segment <= segments; segment += 1) {
         const point = missileView(mix(start, end, segment / segments));
         context.beginPath();
-        if (appendVisibleTubeSpan(previous, point)) {
+        if (appendVisibleSpan(previous, point)) {
           context.globalAlpha = fade * mix(0.12, 0.88, segment / segments);
           context.strokeStyle = MISSILE_EDGE;
           context.lineWidth = (rearView ? 2.6 : 5.4) * mix(0.22, 1, segment / segments);
@@ -7122,7 +7153,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.globalAlpha = 1;
     }
 
-    if (multiplayer && laserShots.length && Number.isFinite(serverTime)) {
+    if ((multiplayer || localCombat) && laserShots.length && Number.isFinite(serverTime)) {
       context.save();
       context.lineCap = 'round';
       for (const shot of laserShots) {
@@ -7135,7 +7166,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.restore();
     }
 
-    if (lockedCraft && visibleTubePoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z)) {
+    if (lockedCraft && visibleScenePoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z)) {
       const { side, up, depth } = cameraPoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z);
       const { x, y } = rolledPoint(side, up, depth);
       const half = rearView ? clamp(focal * 55 / depth + 5, 6, 16) : clamp(focal * 80 / depth + 8, 16, 100);
@@ -7173,6 +7204,7 @@ return {createRenderer};
 
 const gamePilot = (() => {
 const { GATE_SPACING, clamp, createFlightState, ringAt, terrainHeight, updateFlight } = gameFlight;
+const { normalizeCraftModelId } = craftModels;
 const AI_RING_COUNT = 10;
 const MIN_CRUISE_SPEED = 375;
 const DEFAULT_CRUISE_SPEED = 850;
@@ -7185,7 +7217,15 @@ const COURSE_LIMIT_NEAR = -6500;
 const COURSE_LIMIT_FAR = 90000;
 const TURN_APPROACH_RANGE = 3500;
 const TURN_ALTITUDE = 1700;
-const CONTROL_RESPONSE = { throttle: 2.1, yaw: 3.8, pitch: 4.2 };
+const CONTROL_RESPONSE = { throttle: 2.1, strafe: 4.5, yaw: 3.8, pitch: 4.2, lift: 4.5 };
+const SHIP_MODELS = ['01', '02', '03', '04', '05', '06'];
+const RIVALS = [
+  { name: 'Viper', ahead: 190, right: -235, height: 20, pace: 1030, limit: 1910, period: 8.5, phase: 0.4 },
+  { name: 'Nova', ahead: 285, right: -110, height: 95, pace: 950, limit: 1810, period: 10.2, phase: 2.8 },
+  { name: 'Rook', ahead: 132, right: 0, height: 28, pace: 1100, limit: 2080, period: 11.7, phase: 4.7 },
+  { name: 'Echo', ahead: 285, right: 110, height: -36, pace: 980, limit: 1930, period: 9.3, phase: 5.7 },
+  { name: 'Comet', ahead: 190, right: 235, height: 61, pace: 1050, limit: 2020, period: 12.2, phase: 1.6 },
+];
 
 function coursePoint(z) {
   let index = Math.floor(z / GATE_SPACING);
@@ -7197,21 +7237,44 @@ function coursePoint(z) {
   return { x: near.x + (far.x - near.x) * fraction, y: near.y + (far.y - near.y) * fraction };
 }
 
-function createAIPilot() {
+function spawnPilot(ahead, right, height) {
   const ship = createFlightState();
-  // Start ahead and to the right so the player can see the other ship launch.
-  const ahead = 170;
-  const right = 28;
   ship.x += Math.sin(ship.heading) * ahead + Math.cos(ship.heading) * right;
   ship.z += Math.cos(ship.heading) * ahead - Math.sin(ship.heading) * right;
-  ship.altitude += 12;
+  ship.altitude += height;
   ship.clearance = ship.altitude - terrainHeight(ship.x, ship.z);
   return { ship, nextRing: 0, complete: false, elapsed: 0, direction: 1, turn: null,
-    input: { throttle: 0, strafe: 0, yaw: 0, pitch: 0 } };
+    input: { throttle: 0, strafe: 0, yaw: 0, pitch: 0, lift: 0 } };
 }
 
-function readAIPilot(pilot, opponent) {
-  const { ship, direction } = pilot;
+function createAIPilot() {
+  return spawnPilot(170, 28, 12);
+}
+
+function createAIRivals(playerModelId) {
+  const availableModels = SHIP_MODELS.filter(modelId => modelId !== normalizeCraftModelId(playerModelId));
+  return RIVALS.map((profile, slot) => {
+    const pilot = spawnPilot(profile.ahead, profile.right, profile.height);
+    const modelId = availableModels[slot];
+    pilot.ship.modelId = modelId;
+    return { ...pilot, id: `ai-${slot + 1}`, name: profile.name, slot, modelId, profile };
+  });
+}
+
+function nearbyAvoidance(pilot, other) {
+  if (!other || other.crashState || other === pilot.ship || Math.abs(other.altitude - pilot.ship.altitude) > 95) return 0;
+  const { ship, slot } = pilot;
+  const x = other.x - ship.x;
+  const z = other.z - ship.z;
+  const along = Math.sin(ship.heading) * x + Math.cos(ship.heading) * z;
+  const side = Math.cos(ship.heading) * x - Math.sin(ship.heading) * z;
+  if (Math.abs(along) > 215 || Math.abs(side) > 120) return 0;
+  const away = Math.abs(side) > 0.5 ? -Math.sign(side) : slot % 2 ? 1 : -1;
+  return away * (1 - Math.abs(side) / 120) * (1 - Math.abs(along) / 215);
+}
+
+function readAIPilot(pilot, opponent, rivals) {
+  const { ship, direction, profile, elapsed } = pilot;
   const courseLimit = direction > 0 ? COURSE_LIMIT_FAR : COURSE_LIMIT_NEAR;
   const remaining = (courseLimit - ship.z) * direction;
   const angleDifference = (angle) => Math.atan2(Math.sin(angle - ship.heading), Math.cos(angle - ship.heading));
@@ -7224,7 +7287,7 @@ function readAIPilot(pilot, opponent) {
     const error = angleDifference(heading);
     if (Math.abs(error) > 0.18) {
       return { throttle: clamp((TURN_SPEED - ship.speed) / 450, -1, 1), strafe: 0,
-        yaw: sign * clamp(Math.abs(error) * 2.3, 0, 1), pitch: clamp(-ship.pitch * 3, -1, 1) };
+        yaw: sign * clamp(Math.abs(error) * 2.3, 0, 1), pitch: clamp(-ship.pitch * 3, -1, 1), lift: 0 };
     }
     pilot.turn = null;
     pilot.direction *= -1;
@@ -7233,37 +7296,56 @@ function readAIPilot(pilot, opponent) {
   const lookAhead = (230 + ship.speed * 0.35) * pilot.direction;
   const aimZ = ship.z + lookAhead;
   const aim = coursePoint(aimZ);
-  const laneOffset = 45 + 35 * Math.sin(pilot.elapsed * 0.48);
+  const phase = profile?.phase ?? 0;
+  const maneuver = profile ? Math.sin(elapsed * 0.94 + phase) : 0;
+  let avoidance = profile ? nearbyAvoidance(pilot, opponent) : 0;
+  if (profile) {
+    for (const rival of rivals) avoidance += nearbyAvoidance(pilot, rival.ship);
+    avoidance = clamp(avoidance, -1, 1);
+  }
+  // Leave more room for the ship to settle as it enters the next checkpoint.
+  const checkpoint = ringAt(Math.round(ship.z / GATE_SPACING));
+  const maneuverSpace = clamp(Math.abs(ship.z - checkpoint.z) / 310, 0.15, 1);
+  const laneOffset = profile ? (profile.right * 0.48 + 79 * Math.sin(elapsed * 0.48 + phase) + 48 * maneuver
+    + avoidance * 86) * maneuverSpace : 45 + 35 * Math.sin(elapsed * 0.48);
   const aimX = aim.x + laneOffset;
   const approach = pilot.direction === direction ? clamp(1 - remaining / TURN_APPROACH_RANGE, 0, 1) : 0;
-  const courseAltitude = Math.max(aim.y, terrainHeight(aimX, aimZ) + 195);
-  const aimY = courseAltitude + (TURN_ALTITUDE - courseAltitude) * approach;
+  const lookDistance = profile ? Math.min(1200, ship.speed * 0.9) : 0;
+  const groundAhead = terrainHeight(ship.x + Math.sin(ship.heading) * lookDistance, ship.z + Math.cos(ship.heading) * lookDistance);
+  const localClearance = Math.max(terrainHeight(ship.x, ship.z), groundAhead) + 235;
+  const courseAltitude = Math.max(aim.y, terrainHeight(aimX, aimZ) + 195, localClearance);
+  const altitudeVariation = profile ? maneuverSpace * (profile.height * 0.34 + Math.sin(elapsed * 0.67 + phase) * 56) : 0;
+  const aimY = courseAltitude + (TURN_ALTITUDE - courseAltitude) * approach + altitudeVariation * (1 - approach);
   const headingError = angleDifference(Math.atan2(aimX - ship.x, lookAhead));
-  const desiredPitch = clamp(Math.atan2(aimY - ship.altitude, Math.hypot(aimX - ship.x, lookAhead)), -0.43, 0.43);
+  const clearancePitch = ship.clearance < 135 ? 0.24 : -0.43;
+  const desiredPitch = clamp(Math.atan2(aimY - ship.altitude, Math.hypot(aimX - ship.x, lookAhead)), clearancePitch, 0.43);
   const matchingDirection = opponent && !opponent.crashState && pilot.direction * Math.cos(opponent.heading) > 0.5;
   const opponentSpeed = matchingDirection && opponent.speed > 200
     ? opponent.speed * Math.cos(opponent.heading) * Math.cos(opponent.pitch) * pilot.direction
-    : DEFAULT_CRUISE_SPEED;
+    : (profile?.pace ?? DEFAULT_CRUISE_SPEED);
   // Catch up gradually, with quick and slow stretches that allow overtakes both ways.
   const gap = matchingDirection ? clamp((opponent.z - ship.z) * pilot.direction / FOLLOWING_TIME, -440, 440) : 0;
-  const rhythm = PACE_VARIATION * Math.cos(pilot.elapsed / PACE_PERIOD * 2 * Math.PI + 2.2);
-  const cruisingSpeed = clamp((opponentSpeed + gap + rhythm) / Math.max(0.82, Math.abs(Math.cos(ship.heading))), MIN_CRUISE_SPEED, MAX_CRUISE_SPEED);
+  const rhythm = PACE_VARIATION * Math.cos(elapsed / (profile?.period ?? PACE_PERIOD) * 2 * Math.PI + (profile?.phase ?? 2.2));
+  const cruisingSpeed = clamp((opponentSpeed + gap + rhythm) / Math.max(0.82, Math.abs(Math.cos(ship.heading))),
+    MIN_CRUISE_SPEED, profile?.limit ?? MAX_CRUISE_SPEED);
   const cornerSpeed = cruisingSpeed / (1 + 0.65 * Math.abs(headingError));
   const speed = Math.max(MIN_CRUISE_SPEED, cornerSpeed + (TURN_SPEED - cornerSpeed) * approach);
   return {
     throttle: clamp((speed - ship.speed) / 425, -1, 1),
-    strafe: 0,
+    strafe: (0.09 * maneuver + 0.42 * avoidance) * maneuverSpace * (1 - approach),
     yaw: clamp(headingError * 3.8, -1, 1),
     pitch: clamp((desiredPitch - ship.pitch) * 4.2, -1, 1),
+    lift: profile ? Math.max(0.06 * Math.sin(elapsed * 0.73 + phase) * maneuverSpace * (1 - approach),
+      0.48 * clamp(1 - ship.clearance / 155, 0, 1)) : 0,
   };
 }
 
-function updateAIPilot(pilot, delta, opponent = null) {
+function updateAIPilot(pilot, delta, opponent = null, rivals = []) {
   const { ship, input } = pilot;
   if (ship.crashState === 'wrecked') return;
   const dt = clamp(delta, 0, 0.05);
   pilot.elapsed += dt;
-  const target = readAIPilot(pilot, opponent);
+  const target = readAIPilot(pilot, opponent, rivals);
   for (const axis in CONTROL_RESPONSE) {
     input[axis] += (target[axis] - input[axis]) * (1 - Math.exp(-CONTROL_RESPONSE[axis] * dt));
   }
@@ -7272,7 +7354,583 @@ function updateAIPilot(pilot, delta, opponent = null) {
   pilot.complete = pilot.nextRing === AI_RING_COUNT;
 }
 
-return {AI_RING_COUNT, createAIPilot, updateAIPilot};
+return {AI_RING_COUNT, createAIPilot, createAIRivals, updateAIPilot};
+})();
+
+const aiCombat = (() => {
+const { applyLaserHit, applyMissileHit, clamp, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, terrainHeight } = gameFlight;
+const PLAYER_ID = 'local-player';
+const ATTACK_RANGE = 7000;
+const ATTACK_CONE = Math.cos(Math.PI / 4);
+const LASER_SPEED = 39000;
+const LASER_FLIGHT_MS = 8000 / LASER_SPEED * 1000;
+const LASER_BURST_GAP = 160;
+const LASER_RELOAD = 1000;
+const MISSILE_SPEED = 12500;
+const MISSILE_FLIGHT_MS = 850;
+const MISSILE_RELOAD = 2000;
+const BOOST_FRONT_RELOAD = 500;
+const BOOST_REAR_RELOAD = 300;
+const MISSILE_EFFECT_MS = 250;
+const HIT_RADIUS = 46;
+const TARGET_REFRESH_MS = 50;
+
+function active(pilot) {
+  return pilot?.ship && !pilot.ship.crashState && pilot.ship.hull > 0;
+}
+
+function nose({ heading, pitch }) {
+  const horizontal = Math.cos(pitch);
+  return { x: Math.sin(heading) * horizontal, y: Math.sin(pitch), z: Math.cos(heading) * horizontal };
+}
+
+function terrainContact(from, dx, dy, dz, samples) {
+  for (let index = 1; index <= samples; index += 1) {
+    const fraction = index / samples;
+    if (from.altitude + dy * fraction > terrainHeight(from.x + dx * fraction, from.z + dz * fraction)) continue;
+    let low = (index - 1) / samples;
+    let high = fraction;
+    for (let step = 0; step < 4; step += 1) {
+      const middle = (low + high) * 0.5;
+      if (from.altitude + dy * middle > terrainHeight(from.x + dx * middle, from.z + dz * middle)) low = middle;
+      else high = middle;
+    }
+    return high;
+  }
+  return Infinity;
+}
+
+function frontTarget(shooter, pilots) {
+  if (!active(shooter)) return null;
+  const from = shooter.ship;
+  const facing = nose(from);
+  let lock = null;
+  for (const target of pilots) {
+    if (target.id === shooter.id || !active(target)) continue;
+    const dx = target.ship.x - from.x;
+    const dy = target.ship.altitude - from.altitude;
+    const dz = target.ship.z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance <= HIT_RADIUS + 25 || distance > ATTACK_RANGE || distance >= (lock?.distance ?? Infinity)) continue;
+    if (dx * facing.x + dy * facing.y + dz * facing.z < distance * ATTACK_CONE) continue;
+    if (terrainContact(from, dx, dy, dz, Math.ceil(distance / 165)) !== Infinity) continue;
+    lock = { id: target.id, distance, missile: true };
+  }
+  return lock;
+}
+
+function targetsBehind(shooter, rivals) {
+  if (!active(shooter)) return [];
+  const from = shooter.ship;
+  const sy = Math.sin(from.heading);
+  const cy = Math.cos(from.heading);
+  const sp = Math.sin(from.pitch);
+  const cp = Math.cos(from.pitch);
+  const sb = Math.sin(from.bank);
+  const cb = Math.cos(from.bank);
+  const targets = [];
+  for (const rival of rivals) {
+    if (!active(rival)) continue;
+    const dx = rival.ship.x - from.x;
+    const dy = rival.ship.altitude - from.altitude;
+    const dz = rival.ship.z - from.z;
+    const along = dx * sy + dz * cy;
+    const depth = -(along * cp + dy * sp);
+    const side = dz * sy - dx * cy;
+    const up = dy * cp - along * sp;
+    if (depth <= HIT_RADIUS + 25 || depth >= REAR_VIEW_RANGE
+      || 2 * REAR_VIEW_HORIZONTAL_FOCAL * Math.abs(side * cb - up * sb) > depth
+      || 2 * REAR_VIEW_VERTICAL_FOCAL * Math.abs(up * cb + side * sb) > depth) continue;
+    const distance = Math.hypot(dx, dy, dz);
+    if (terrainContact(from, dx, dy, dz, Math.ceil(distance / 165)) === Infinity) {
+      targets.push({ id: rival.id, distance, missile: true });
+    }
+  }
+  return targets;
+}
+
+function muzzle(ship, side, rear = false) {
+  const facing = nose(ship);
+  const offset = rear ? -48 : 48;
+  return { x: ship.x + offset * facing.x + side * Math.cos(ship.heading) * 35,
+    altitude: ship.altitude + offset * facing.y + side * Math.sin(ship.bank) * 35,
+    z: ship.z + offset * facing.z - side * Math.sin(ship.heading) * 35 };
+}
+
+function launchVelocity(point, facing, target, speed, lead = true) {
+  if (!target) return { vx: facing.x * speed, vy: facing.y * speed, vz: facing.z * speed };
+  const dx = target.x - point.x;
+  const dy = target.altitude - point.altitude;
+  const dz = target.z - point.z;
+  const eta = lead ? Math.hypot(dx, dy, dz) / speed : 0;
+  const direction = nose(target);
+  const strafe = target.lateralSpeed || 0;
+  const x = dx + eta * (direction.x * target.speed + Math.cos(target.heading) * strafe);
+  const y = dy + eta * (direction.y * target.speed + (target.verticalSpeed || 0));
+  const z = dz + eta * (direction.z * target.speed - Math.sin(target.heading) * strafe);
+  const length = Math.hypot(x, y, z);
+  return length > 0 ? { vx: x * speed / length, vy: y * speed / length, vz: z * speed / length }
+    : { vx: facing.x * speed, vy: facing.y * speed, vz: facing.z * speed };
+}
+
+function hitAlong(from, dx, dy, dz, target) {
+  const x = from.x - target.x;
+  const y = from.altitude - target.altitude;
+  const z = from.z - target.z;
+  const radiusDelta = x * x + y * y + z * z - HIT_RADIUS * HIT_RADIUS;
+  if (radiusDelta <= 0) return 0;
+  const travel = dx * dx + dy * dy + dz * dz;
+  const along = x * dx + y * dy + z * dz;
+  if (travel === 0 || along >= 0) return Infinity;
+  const discriminant = along * along - travel * radiusDelta;
+  if (discriminant < 0) return Infinity;
+  const fraction = (-along - Math.sqrt(discriminant)) / travel;
+  return fraction <= 1 ? fraction : Infinity;
+}
+
+function firstContact(from, dx, dy, dz, shooterId, pilots) {
+  let fraction = terrainContact(from, dx, dy, dz, Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / 105)));
+  let target;
+  for (const pilot of pilots) {
+    if (pilot.id === shooterId || !active(pilot)) continue;
+    const contact = hitAlong(from, dx, dy, dz, pilot.ship);
+    if (contact >= fraction) continue;
+    fraction = contact;
+    target = pilot;
+  }
+  return { fraction, target };
+}
+
+function impactDirection(ship, { vx, vy, vz }) {
+  const side = -vx * Math.cos(ship.heading) + vz * Math.sin(ship.heading);
+  const along = vx * Math.sin(ship.heading) + vz * Math.cos(ship.heading);
+  const up = along * Math.sin(ship.pitch) - vy * Math.cos(ship.pitch);
+  const magnitude = Math.hypot(side, up);
+  if (magnitude < Math.hypot(vx, vy, vz) * 0.05) return { impactX: 0, impactY: along >= 0 ? -1 : 1 };
+  return { impactX: (side * Math.cos(ship.bank) + up * Math.sin(ship.bank)) / magnitude,
+    impactY: (up * Math.cos(ship.bank) - side * Math.sin(ship.bank)) / magnitude };
+}
+
+function weaponState() {
+  return { laserReady: 0, lastLaser: -Infinity, lastMissile: -Infinity, lastRear: -Infinity, burst: null };
+}
+
+function missileReady(shooter, state, rear) {
+  const boost = shooter?.ship.overdriveRemainingMs > 0;
+  const reload = boost ? (rear ? BOOST_REAR_RELOAD : BOOST_FRONT_RELOAD) : shooter?.id === PLAYER_ID ? MISSILE_RELOAD : 5500;
+  return (rear ? state.lastRear : state.lastMissile) + reload;
+}
+
+function createAICombat() {
+  let time = 0;
+  let nextId = 0;
+  let nextScan = 0;
+  let shots = [];
+  let pilots = [];
+  let player;
+  let lock = null;
+  let rearTargets = [];
+  let targeted = false;
+  let playerHit;
+  const playerWeapons = weaponState();
+  const botWeapons = new Map();
+  const botTargets = new Map();
+
+  function laserVolley(shooter, state, targetId) {
+    const facing = nose(shooter.ship);
+    const target = pilots.find(pilot => pilot.id === targetId && active(pilot));
+    const endTime = time + LASER_FLIGHT_MS;
+    const bolts = [-1, 1].map(side => {
+      const point = muzzle(shooter.ship, side);
+      return { ...point, ...launchVelocity(point, facing, target?.ship, LASER_SPEED), endTime };
+    });
+    state.lastLaser = time;
+    shots.push({ id: ++nextId, shooterId: shooter.id, startTime: time, endTime, bolts, checkedAt: time, hits: new Set() });
+  }
+
+  function fireFrom(shooter, state, weapon, targetId) {
+    if (!active(shooter)) return false;
+    if (weapon === 'laser') {
+      if (shooter.ship.overdriveRemainingMs > 0) {
+        if (time < state.lastLaser + LASER_BURST_GAP) return false;
+        state.burst = null;
+        laserVolley(shooter, state, targetId);
+        state.laserReady = time + LASER_RELOAD;
+        return true;
+      }
+      if (state.burst || time < state.laserReady) return false;
+      laserVolley(shooter, state, targetId);
+      state.burst = { left: shooter.id === PLAYER_ID ? 2 : 1, nextAt: time + LASER_BURST_GAP, targetId };
+      return true;
+    }
+    const rear = weapon === 'rear-missile';
+    if (!rear && weapon !== 'missile') return false;
+    if (!targetId || time < missileReady(shooter, state, rear)) return false;
+    const target = pilots.find(pilot => pilot.id === targetId && active(pilot));
+    if (!target) return false;
+    const point = muzzle(shooter.ship, rear ? 0 : -1, rear);
+    const facing = nose(shooter.ship);
+    const velocity = launchVelocity(point, facing, target.ship, MISSILE_SPEED);
+    shots.push({ id: ++nextId, kind: 'missile', shooterId: shooter.id, targetId, rear, startTime: time,
+      endTime: time + MISSILE_FLIGHT_MS, positions: [{ ...point, ...velocity, time }] });
+    if (rear) state.lastRear = time;
+    else state.lastMissile = time;
+    return true;
+  }
+
+  function fire(weapon, targetId) {
+    const currentLock = weapon === 'rear-missile' ? rearTargets.find(target => target.id === targetId) : lock;
+    if (targetId && targetId !== currentLock?.id) return false;
+    return fireFrom(player, playerWeapons, weapon, currentLock?.id);
+  }
+
+  function impact(shot, target, direction) {
+    const angles = impactDirection(target.ship, direction);
+    if (shot.kind === 'missile') applyMissileHit(target.ship, angles.impactX, angles.impactY, shot.rear);
+    else applyLaserHit(target.ship, angles.impactX, angles.impactY);
+    if (target.id === PLAYER_ID) playerHit = { ...angles, kind: shot.kind ?? 'laser', rear: Boolean(shot.rear) };
+  }
+
+  function advanceLaser(shot) {
+    const start = shot.checkedAt;
+    const age = (start - shot.startTime) / 1000;
+    for (const bolt of shot.bolts) {
+      const end = Math.min(time, bolt.endTime);
+      if (end <= start) continue;
+      const elapsed = (end - start) / 1000;
+      const from = { x: bolt.x + bolt.vx * age, altitude: bolt.altitude + bolt.vy * age, z: bolt.z + bolt.vz * age };
+      const { fraction, target } = firstContact(from, bolt.vx * elapsed, bolt.vy * elapsed, bolt.vz * elapsed, shot.shooterId, pilots);
+      if (fraction !== Infinity) bolt.endTime = start + (end - start) * fraction;
+      if (target && !shot.hits.has(target.id)) {
+        shot.hits.add(target.id);
+        impact(shot, target, bolt);
+      }
+    }
+    shot.checkedAt = time;
+    shot.endTime = Math.max(...shot.bolts.map(bolt => bolt.endTime));
+  }
+
+  function advanceMissile(shot) {
+    if (shot.hitShip || shot.wallImpact) return;
+    const last = shot.positions.at(-1);
+    const end = Math.min(time, shot.endTime);
+    if (end <= last.time) return;
+    const elapsed = (end - last.time) / 1000;
+    let { vx, vy, vz } = last;
+    const target = pilots.find(pilot => pilot.id === shot.targetId && active(pilot));
+    if (target && !shot.terminal) {
+      const aim = launchVelocity(last, { x: vx / MISSILE_SPEED, y: vy / MISSILE_SPEED, z: vz / MISSILE_SPEED }, target.ship, MISSILE_SPEED);
+      const facing = (aim.vx * vx + aim.vy * vy + aim.vz * vz) / (MISSILE_SPEED * MISSILE_SPEED);
+      const distance = Math.hypot(target.ship.x - last.x, target.ship.altitude - last.altitude, target.ship.z - last.z);
+      if (facing > 0.3 && distance > 380) {
+        const angle = Math.acos(clamp(facing, -1, 1));
+        const weight = Math.min(1, 2.7 * elapsed / Math.max(0.01, angle));
+        vx += (aim.vx - vx) * weight;
+        vy += (aim.vy - vy) * weight;
+        vz += (aim.vz - vz) * weight;
+        const scale = MISSILE_SPEED / Math.hypot(vx, vy, vz);
+        vx *= scale;
+        vy *= scale;
+        vz *= scale;
+      } else shot.terminal = true;
+    }
+    const dx = vx * elapsed;
+    const dy = vy * elapsed;
+    const dz = vz * elapsed;
+    const collision = firstContact(last, dx, dy, dz, shot.shooterId, pilots);
+    const fraction = Math.min(1, collision.fraction);
+    const point = { x: last.x + dx * fraction, altitude: last.altitude + dy * fraction, z: last.z + dz * fraction,
+      time: last.time + (end - last.time) * fraction, vx, vy, vz };
+    shot.positions.push(point);
+    if (shot.positions.length > 2 && point.time - shot.positions[1].time > 250) shot.positions.shift();
+    if (collision.fraction === Infinity) return;
+    shot.hitShip = Boolean(collision.target);
+    shot.wallImpact = !shot.hitShip;
+    shot.endTime = point.time;
+    if (collision.target) impact(shot, collision.target, point);
+  }
+
+  function update(delta, playerShip, rivals) {
+    time += clamp(delta, 0, 0.05) * 1000;
+    player = { id: PLAYER_ID, ship: playerShip };
+    pilots = [player, ...rivals];
+    playerHit = undefined;
+    shots = shots.filter(shot => time <= shot.endTime + (shot.kind === 'missile' ? MISSILE_EFFECT_MS : 70));
+    for (const shot of shots) {
+      if (shot.kind === 'missile') advanceMissile(shot);
+      else advanceLaser(shot);
+    }
+
+    const scan = time >= nextScan || delta === 0;
+    if (scan) {
+      nextScan = time + TARGET_REFRESH_MS;
+      lock = frontTarget(player, rivals);
+      rearTargets = targetsBehind(player, rivals);
+      targeted = false;
+    }
+    for (const [index, pilot] of pilots.entries()) {
+      let state = playerWeapons;
+      let target = lock;
+      if (index > 0) {
+        if (!botWeapons.has(pilot.id)) botWeapons.set(pilot.id, { ...weaponState(), nextAttack: time + 1100 + index * 360, volleys: 0 });
+        state = botWeapons.get(pilot.id);
+        if (scan) {
+          target = frontTarget(pilot, pilots);
+          botTargets.set(pilot.id, target);
+          if (target?.id === PLAYER_ID) targeted = true;
+        }
+        target = botTargets.get(pilot.id);
+        if (!(pilot.ship.overdriveRemainingMs > 0) && target && time >= state.nextAttack && active(pilot)) {
+          const missile = (state.volleys + index) % 5 === 0 && target.distance > 450 && time >= missileReady(pilot, state, false);
+          if (fireFrom(pilot, state, missile ? 'missile' : 'laser', target.id)) {
+            state.volleys += 1;
+            state.nextAttack = time + 3200 + (index * 397 + state.volleys * 683) % 1600;
+          }
+        }
+      }
+      if (pilot.ship.overdriveRemainingMs > 0 && active(pilot)) {
+        state.burst = null;
+        if (target) {
+          fireFrom(pilot, state, 'laser', target.id);
+          fireFrom(pilot, state, 'missile', target.id);
+        }
+        continue;
+      }
+      if (!active(pilot)) state.burst = null;
+      if (state.burst && time >= state.burst.nextAt) {
+        laserVolley(pilot, state, state.burst.targetId);
+        state.burst.left -= 1;
+        if (state.burst.left === 0) {
+          state.burst = null;
+          state.laserReady = time + LASER_RELOAD;
+        } else state.burst.nextAt = time + LASER_BURST_GAP;
+      }
+    }
+    return { playerHit };
+  }
+
+  return {
+    update, fire,
+    get combat() {
+      const boost = player?.ship.overdriveRemainingMs > 0;
+      const laserReady = boost ? playerWeapons.lastLaser + LASER_BURST_GAP : playerWeapons.laserReady;
+      return { time, shots, lock, rearTargets, targeted,
+        autoFire: { laser: playerWeapons.burst ? Math.max(1, playerWeapons.burst.nextAt - time) : Math.max(0, laserReady - time),
+          missile: Math.max(0, missileReady(player, playerWeapons, false) - time),
+          'rear-missile': Math.max(0, missileReady(player, playerWeapons, true) - time), portal: 0 } };
+    },
+  };
+}
+
+return {createAICombat};
+})();
+
+const aiRunes = (() => {
+const { POWERUP_DURATION_MS, crossesMultiplayerPowerup, ringAt, terrainHeight } = gameFlight;
+const RESPAWN_SECONDS = 5;
+const STATIONS = [
+  [0, 0.48, 'overdrive'], [1, 0.5, 'shield'], [2, 0.54, 'overdrive'], [3, 0.56, 'shield'],
+  [4, 0.48, 'overdrive'], [5, 0.55, 'shield'], [6, 0.53, 'overdrive'], [8, 0.42, 'overdrive'],
+];
+const RUNES = STATIONS.map(([index, fraction, kind], id) => {
+  const before = ringAt(index);
+  const after = ringAt(index + 1);
+  const z = before.z + (after.z - before.z) * fraction;
+  const x = before.x + (after.x - before.x) * fraction + (id % 2 ? -24 : 24);
+  const y = Math.max(before.y + (after.y - before.y) * fraction, terrainHeight(x, z) + 180);
+  return { id, kind, x, y, z, radius: 115 };
+});
+
+function createAIRunes() {
+  const availableAt = RUNES.map(() => 0);
+  const collectedByPilot = new Map();
+  let elapsed = 0;
+  let step = 0;
+  let visible = RUNES;
+  let playerVisible = RUNES;
+
+  function refreshPlayerRunes() {
+    const taken = collectedByPilot.get('player');
+    playerVisible = taken ? visible.filter(rune => !taken.has(rune.id)) : visible;
+  }
+
+  function advance(delta) {
+    const previous = elapsed;
+    step = delta;
+    elapsed += delta;
+    if (availableAt.some(time => time > previous && time <= elapsed)) {
+      visible = RUNES.filter(rune => availableAt[rune.id] <= elapsed);
+      refreshPlayerRunes();
+    }
+  }
+
+  function collect(id, before, ship) {
+    ship.overdriveRemainingMs = Math.max(0, (ship.overdriveRemainingMs ?? 0) - 1000 * step);
+    let taken = collectedByPilot.get(id);
+    for (const rune of visible) {
+      if (taken?.has(rune.id) || !crossesMultiplayerPowerup(before, ship, rune)) continue;
+      if (!taken) {
+        taken = new Set();
+        collectedByPilot.set(id, taken);
+      }
+      taken.add(rune.id);
+      availableAt[rune.id] = elapsed + RESPAWN_SECONDS;
+      visible = visible.filter(candidate => candidate.id !== rune.id);
+      refreshPlayerRunes();
+      if (rune.kind === 'shield') ship.shieldRemainingMs = POWERUP_DURATION_MS;
+      else ship.overdriveRemainingMs = POWERUP_DURATION_MS;
+      return rune.kind;
+    }
+  }
+
+  return {
+    advance, collect,
+    get visible() { return playerVisible; },
+  };
+}
+
+return {createAIRunes};
+})();
+
+const courseMap = (() => {
+const { clamp, multiplayerTubeCenterline, MULTIPLAYER_FINISH_INDEX, ringAt } = gameFlight;
+const MAP_SAMPLES = MULTIPLAYER_FINISH_INDEX * 4;
+const END_PADDING = 18;
+const SIDE_PADDING = 10;
+const POSITION_STEPS_PER_PIXEL = 4;
+const OWN_COLOR = '#94ffe2';
+const MARKER_COLORS = { active: '#ffd88a', finished: '#edf5ff', eliminated: '#ff9290' };
+
+function layoutCourse(course, width, height) {
+  const start = ringAt(0, true, course);
+  const finish = ringAt(MULTIPLAYER_FINISH_INDEX, true, course);
+  const distance = finish.z - start.z;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  const axis = Array.from({ length: MAP_SAMPLES + 1 }, (_, index) => {
+    const z = start.z + distance * index / MAP_SAMPLES;
+    const sample = multiplayerTubeCenterline(z, course);
+    const extent = Number.isFinite(sample.slopeX) ? Math.hypot(1, sample.slopeX) * sample.radius : sample.radius;
+    minX = Math.min(minX, sample.x - extent);
+    maxX = Math.max(maxX, sample.x + extent);
+    return sample.x;
+  });
+  const mapWidth = width - SIDE_PADDING * 2;
+  const mapHeight = height - END_PADDING * 2;
+  const xAt = x => SIDE_PADDING + clamp((x - minX) / Math.max(1, maxX - minX), 0, 1) * mapWidth;
+  const yAt = z => height - END_PADDING - clamp((z - start.z) / distance, 0, 1) * mapHeight;
+  return { start, finish, axis, xAt, yAt };
+}
+
+function paintCourse(context, layout, width, height) {
+  const { axis, finish, start, xAt, yAt } = layout;
+  const step = (finish.z - start.z) / MAP_SAMPLES;
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+  context.beginPath();
+  context.moveTo(xAt(axis[0]), yAt(start.z));
+  for (let i = 1; i < axis.length; i += 1) context.lineTo(xAt(axis[i]), yAt(start.z + i * step));
+  context.lineWidth = 9;
+  context.strokeStyle = '#66bea957';
+  context.stroke();
+  context.lineWidth = 6;
+  context.strokeStyle = '#142c347d';
+  context.stroke();
+  context.lineWidth = 1;
+  context.strokeStyle = '#a6e7d5b0';
+  context.stroke();
+
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.font = '700 8px ui-monospace, monospace';
+  for (const [point, label, color, textY] of [
+    [start, 'START', OWN_COLOR, height - 7],
+    [finish, 'FINISH', '#ffdf9a', 7],
+  ]) {
+    const x = xAt(point.x);
+    const y = yAt(point.z);
+    context.fillStyle = color;
+    context.fillRect(x - 5, y - 1, 10, 2);
+    context.fillText(label, clamp(x, 18, width - 18), textY);
+  }
+}
+
+function createCourseMap(canvas) {
+  const context = canvas?.getContext('2d');
+  const document = canvas?.ownerDocument;
+  const base = document?.createElement('canvas');
+  const baseContext = base?.getContext('2d');
+  let currentCourse;
+  let width;
+  let height;
+  let ratio;
+  let layout;
+  let markerKey;
+  let bounds;
+  const ViewResizeObserver = document?.defaultView?.ResizeObserver;
+  if (context && ViewResizeObserver) {
+    const observer = new ViewResizeObserver(([entry]) => { bounds = entry.contentRect; });
+    observer.observe(canvas);
+  }
+
+  function draw(course, ownShip, peers = [], match = null, ownId = null) {
+    if (!context) return;
+    const size = bounds ?? canvas.getBoundingClientRect();
+    const nextWidth = Math.round(size.width);
+    const nextHeight = Math.round(size.height);
+    if (nextWidth <= SIDE_PADDING * 2 || nextHeight <= END_PADDING * 2) return;
+    const nextRatio = clamp(document?.defaultView?.devicePixelRatio || 1, 1, 2);
+    if (currentCourse !== course || nextWidth !== width || nextHeight !== height || nextRatio !== ratio) {
+      currentCourse = course;
+      width = nextWidth;
+      height = nextHeight;
+      ratio = nextRatio;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      layout = layoutCourse(course, width, height);
+      markerKey = undefined;
+      if (baseContext) {
+        base.width = canvas.width;
+        base.height = canvas.height;
+        baseContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+        paintCourse(baseContext, layout, width, height);
+      }
+    }
+
+    const markers = [];
+    const addMarker = (ship, id, own = false) => {
+      const status = match?.pilots?.find(pilot => pilot.id === id)?.status;
+      if (!Number.isFinite(ship?.x) || !Number.isFinite(ship?.z) || status === 'disconnected') return;
+      const x = Math.round(layout.xAt(ship.x) * POSITION_STEPS_PER_PIXEL) / POSITION_STEPS_PER_PIXEL;
+      const z = status === 'finished' ? layout.finish.z : ship.z;
+      const y = Math.round(layout.yAt(z) * POSITION_STEPS_PER_PIXEL) / POSITION_STEPS_PER_PIXEL;
+      const color = own ? OWN_COLOR : MARKER_COLORS[ship.crashState ? 'eliminated' : status] ?? MARKER_COLORS.active;
+      markers.push({ x, y, color, own });
+    };
+    for (const peer of peers) addMarker(peer.ship, peer.id);
+    addMarker(ownShip, ownId, true);
+    const key = JSON.stringify(markers);
+    if (key === markerKey) return;
+    markerKey = key;
+    context.clearRect(0, 0, width, height);
+    if (baseContext) context.drawImage(base, 0, 0, width, height);
+    else paintCourse(context, layout, width, height);
+    for (const { x, y, color, own } of markers) {
+      context.beginPath();
+      context.arc(x, y, own ? 4.25 : 2.7, 0, Math.PI * 2);
+      context.fillStyle = own ? '#142f34' : color;
+      context.fill();
+      context.lineWidth = own ? 2 : 1;
+      context.strokeStyle = own ? color : '#16262d';
+      context.stroke();
+    }
+  }
+
+  return { draw };
+}
+
+return {createCourseMap};
 })();
 
 const adaptiveGraphics = (() => {
@@ -8292,7 +8950,10 @@ return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 const { createFlightControls, isRightControl } = gameControls;
 const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, updateFlight, MAX_SPEED, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer } = gameRenderer;
-const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
+const { createAIRivals, updateAIPilot } = gamePilot;
+const { createAICombat } = aiCombat;
+const { createAIRunes } = aiRunes;
+const { createCourseMap } = courseMap;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
 const { normalizeCraftModelId } = craftModels;
 const { createAccountMenu } = accounts;
@@ -8300,6 +8961,8 @@ const { createMultiplayer, MISSILE_IMPACT_MS } = multiplayer;
 const canvas = document.querySelector('#game');
 const gameSurface = document.querySelector('.game-shell');
 const rearCanvas = document.querySelector('#rear-view');
+const courseMapPanel = document.querySelector('#course-map');
+const courseMap = createCourseMap(document.querySelector('#course-map-canvas'));
 const rearMissileStatus = document.querySelector('#rear-missile');
 const rearMissileLabel = document.querySelector('#rear-missile-label');
 const rearMissileLockText = document.querySelector('#rear-missile-lock');
@@ -8335,10 +8998,7 @@ const crashTitle = document.querySelector('#crash-title');
 const crashMessage = document.querySelector('#crash-message');
 const recoverFlight = document.querySelector('#recover-flight');
 const aiPanel = document.querySelector('#ai-panel');
-const aiGap = document.querySelector('#ai-gap');
-const aiProgress = document.querySelector('#ai-progress');
-const aiScore = document.querySelector('#ai-score');
-const aiHull = document.querySelector('#ai-hull');
+const aiRosterList = document.querySelector('#ai-roster-list');
 const slipstreamIndicator = document.querySelector('#slipstream-indicator');
 const slipstreamGain = document.querySelector('#slipstream-gain');
 const graphicsDetail = document.querySelector('#graphics-detail');
@@ -8444,8 +9104,12 @@ const cameraBeforeStep = {};
 const renderCamera = {};
 let cameraFlight = null;
 let cameraChanges = false;
-let pilot = null;
+let aiRivals = [];
+let aiCombat = null;
+let aiRunes = null;
+let aiRosterSignature = '';
 let remotePilots = [];
+let courseMapPilots = [];
 let roomMoving = false;
 let lastLockId = null;
 let portalWeaponsReadyAt = 0;
@@ -8703,8 +9367,16 @@ const room = createMultiplayer({
 
 function gunsReady() {
   const pilotStatus = roomPilot()?.status;
-  return room.laserCombat && !roomDialog.open && !flight.crashState && !finishView
+  return (room.laserCombat || aiCombat) && !roomDialog.open && !flight.crashState && !finishView
     && (!roomMatch || (roomMatch.phase === 'racing' && pilotStatus === 'active'));
+}
+
+function currentCombat() {
+  return aiCombat?.combat ?? room.combat;
+}
+
+function missilesAvailable() {
+  return Boolean(aiCombat || room.missileCombat);
 }
 
 function weaponsReloadingAfterPortal() {
@@ -8713,7 +9385,7 @@ function weaponsReloadingAfterPortal() {
 
 function weaponLock(weapon) {
   if (weapon === 'rear-missile') return rearMissileLock();
-  const lock = room.combat?.lock;
+  const lock = currentCombat()?.lock;
   return weapon === 'laser' || lock?.missile ? lock : null;
 }
 
@@ -8724,9 +9396,16 @@ function fireLasers() {
 function fireWeapon(weapon, automatic = false) {
   if (!canUseWeapons()) return;
   const lock = weaponLock(weapon);
-  if (weapon !== 'laser' && (!room.missileCombat || !lock)) return;
+  if (weapon !== 'laser' && (!missilesAvailable() || !lock)) return;
   if (automatic && !lock) return;
   const targetId = automatic || weapon === 'rear-missile' ? lock.id : undefined;
+  if (aiCombat) {
+    if (aiCombat.fire(weapon, targetId)) {
+      updateCombatReadout();
+      redraw();
+    }
+    return;
+  }
   return room.fire(weapon, targetId).catch(error => {
     if (!automatic && room.active && error.name !== 'AbortError') showToast('Could not fire. Check the room connection.');
   });
@@ -8747,7 +9426,7 @@ function setAutomaticWeapon(weapon) {
 
 function tapFireKey() {
   const manualWeapon = weaponControls.get('missile').automatic ? 'missile' : 'laser';
-  if (!room.combat?.autoFire) {
+  if (!currentCombat()?.autoFire) {
     void fireWeapon(manualWeapon);
     return;
   }
@@ -8760,7 +9439,7 @@ function tapFireKey() {
   }
   window.clearTimeout(pendingFireKeyTap);
   pendingFireKeyTap = undefined;
-  setAutomaticWeapon(weaponControls.get('laser').automatic && room.missileCombat ? 'missile' : 'laser');
+  setAutomaticWeapon(weaponControls.get('laser').automatic && missilesAvailable() ? 'missile' : 'laser');
 }
 
 function isEditingText(target) {
@@ -8788,11 +9467,11 @@ function resetWeaponControls() {
 }
 
 function updateAutoFire() {
-  const cooldowns = room.combat?.autoFire;
+  const cooldowns = currentCombat()?.autoFire;
   if (!cooldowns || !canUseWeapons()) return;
   const now = performance.now();
-  const overdrive = now < overdriveEndsAt;
-  if (room.missileCombat && now >= rearMissileRetryAt && cooldowns['rear-missile'] === 0 && rearMissileLock()) {
+  const overdrive = aiCombat ? flight.overdriveRemainingMs > 0 : now < overdriveEndsAt;
+  if (missilesAvailable() && now >= rearMissileRetryAt && cooldowns['rear-missile'] === 0 && rearMissileLock()) {
     rearMissileRetryAt = now + (overdrive ? 100 : AUTO_FIRE_RETRY_MS);
     void fireWeapon('rear-missile', true);
   }
@@ -8835,7 +9514,7 @@ function bindWeaponButton(button, weapon) {
   }
   function tap() {
     if (!canTap()) return;
-    if (!room.combat?.autoFire) {
+    if (!currentCombat()?.autoFire) {
       fireWeapon(weapon);
       return;
     }
@@ -8954,9 +9633,9 @@ function receiveRacePowerups(pickups) {
 }
 
 function updatePowerupReadout(now = performance.now()) {
-  const show = room.active && !flight.crashState && !finishView;
-  const shield = show ? Math.ceil((shieldEndsAt - now) / 1000) : 0;
-  const overdrive = show ? Math.ceil((overdriveEndsAt - now) / 1000) : 0;
+  const show = (room.active || aiCombat) && !flight.crashState && !finishView;
+  const shield = show ? Math.ceil((aiCombat ? flight.shieldRemainingMs : shieldEndsAt - now) / 1000) : 0;
+  const overdrive = show ? Math.ceil((aiCombat ? flight.overdriveRemainingMs : overdriveEndsAt - now) / 1000) : 0;
   shieldPowerup.hidden = shield <= 0;
   overdrivePowerup.hidden = overdrive <= 0;
   if (shield > 0) updateText(shieldPowerupTime, shield);
@@ -9037,7 +9716,11 @@ function showRoomMatch(match) {
   const signature = standings.length ? JSON.stringify(standings) : '';
   if (signature === rosterSignature) return;
   rosterSignature = signature;
-  roomRosterList.replaceChildren(...standings.map(pilot => {
+  renderPilotRoster(roomRosterList, standings);
+}
+
+function renderPilotRoster(list, standings) {
+  list.replaceChildren(...standings.map(pilot => {
     const row = document.createElement('li');
     row.dataset.status = pilot.status;
     if (pilot.isOwn) row.dataset.own = 'true';
@@ -9116,6 +9799,7 @@ function updateRoomAutoExit() {
 }
 
 function updateReadouts() {
+  courseMapPanel.hidden = !room.active || Boolean(finishView);
   updateText(clearanceLabel, room.active ? 'WALL CLEARANCE' : 'ALTITUDE');
   updateText(altitudeValue, (flight.clearance / 1000).toFixed(2));
   updateText(speedValue, String(Math.round(flight.speed)).padStart(3, '0'));
@@ -9145,14 +9829,14 @@ function updateReadouts() {
 }
 
 function rearMissileLock() {
-  return room.combat?.rearTargets?.find(target => target.id === renderer.rearLockId);
+  return currentCombat()?.rearTargets?.find(target => target.id === renderer.rearLockId);
 }
 
 function updateRearMissileReadout() {
-  const solo = !room.active;
-  const available = room.missileCombat && Array.isArray(room.combat?.rearTargets);
+  const solo = !room.active && !aiCombat;
+  const available = missilesAvailable() && Array.isArray(currentCombat()?.rearTargets);
   const portalReloading = weaponsReloadingAfterPortal();
-  const reloading = portalReloading || room.combat?.autoFire?.['rear-missile'] > 0;
+  const reloading = portalReloading || currentCombat()?.autoFire?.['rear-missile'] > 0;
   const ready = Boolean(available && gunsReady() && !portalReloading);
   const locked = ready && Boolean(rearMissileLock());
   rearMissileStatus.hidden = !solo && !available;
@@ -9163,20 +9847,20 @@ function updateRearMissileReadout() {
 
 function updateCombatReadout() {
   if (!gunControls || !targetLock) return;
-  const solo = !room.active;
-  gunControls.hidden = !solo && !room.laserCombat;
+  const solo = !room.active && !aiCombat;
+  gunControls.hidden = !solo && !aiCombat && !room.laserCombat;
   const ready = Boolean(gunsReady());
-  const lock = ready && room.combat?.lock;
+  const lock = ready && currentCombat()?.lock;
   const portalReloading = weaponsReloadingAfterPortal();
-  const cooldowns = room.combat?.autoFire;
-  const overdrive = performance.now() < overdriveEndsAt;
-  missileButton.hidden = !solo && !room.missileCombat;
-  missileButton.disabled = !ready || !room.missileCombat;
+  const cooldowns = currentCombat()?.autoFire;
+  const overdrive = aiCombat ? flight.overdriveRemainingMs > 0 : performance.now() < overdriveEndsAt;
+  missileButton.hidden = !solo && !missilesAvailable();
+  missileButton.disabled = !ready || !missilesAvailable();
   missileButton.classList.toggle('is-awaiting-target', !lock?.missile);
   missileButton.classList.toggle('is-reloading', cooldowns?.missile > 0 || portalReloading);
   laserButton.disabled = !ready;
   laserButton.classList.toggle('is-reloading', portalReloading || (!overdrive && cooldowns?.laser > 0));
-  const pilot = lock && remotePilots.find(pilot => pilot.id === lock.id);
+  const pilot = lock && (aiCombat ? aiRivals : remotePilots).find(pilot => pilot.id === lock.id);
   targetLock.hidden = !solo && !ready;
   targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
   updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock ? `LOCKED · ${pilot?.name || 'PILOT'}` : 'NO TARGET');
@@ -9252,6 +9936,7 @@ function updateRecoveryControls() {
 function completeRecovery() {
   controls.reset();
   resetClock();
+  aiCombat?.update(0, flight, aiRivals);
   updateReadouts();
   updateCockpitOpacity();
   canvas.focus({ preventScroll: true });
@@ -9297,20 +9982,27 @@ function showCockpitSparks(impactX, impactY) {
   cockpitSparkTimer = window.setTimeout(() => cockpitSparks.replaceChildren(), MISSILE_IMPACT_MS);
 }
 
-function updatePilot() {
-  aiPanel.hidden = !pilot;
-  if (!pilot) return;
-  const progress = `${pilot.nextRing}/${AI_RING_COUNT} rings`;
-  const status = pilot.ship.crashState ? 'Out' : pilotGap({ progress: pilot.ship.z }, { progress: flight.z });
-  aiGap.dataset.gap = status.startsWith('+') ? 'ahead' : status.startsWith('−') ? 'behind' : '';
-  updateText(aiGap, status);
-  updateText(aiProgress, progress);
-  updateText(aiScore, String(pilot.ship.score).padStart(6, '0'));
-  updateText(aiHull, Math.ceil(pilot.ship.hull));
+function updateAIRoster() {
+  aiPanel.hidden = !aiCombat;
+  if (!aiCombat) return;
+  const own = { progress: flight.z };
+  const standings = aiRivals.map(pilot => ({
+    name: pilot.name, progress: pilot.ship.z, status: pilot.ship.crashState ? 'eliminated' : 'active',
+    detail: pilot.ship.crashState ? 'Out' : pilotGap({ progress: pilot.ship.z }, own),
+  }));
+  standings.push({ name: 'You', progress: flight.z, isOwn: true, status: flight.crashState ? 'eliminated' : 'active',
+    detail: flight.crashState ? 'Out' : '' });
+  standings.sort((a, b) => Number(a.status === 'eliminated') - Number(b.status === 'eliminated') || b.progress - a.progress);
+  const playerRank = standings.findIndex(pilot => pilot.isOwn) + 1;
+  standings[playerRank - 1].name = `#${playerRank} You`;
+  const signature = JSON.stringify(standings.map(({ name, detail, status }) => [name, detail, status]));
+  if (aiRosterSignature === signature) return;
+  aiRosterSignature = signature;
+  renderPilotRoster(aiRosterList, standings);
 }
 
 function aiIsFlying() {
-  return pilot && pilot.ship.crashState !== 'wrecked';
+  return aiRivals.some(pilot => pilot.ship.crashState !== 'wrecked');
 }
 
 function hasVisibleShots(shots, time) {
@@ -9321,8 +10013,9 @@ function hasVisibleShots(shots, time) {
 }
 
 function sceneIsMoving() {
-  const serverTime = room.combatTime;
-  const shotsMoving = hasVisibleShots(room.combat?.shots, serverTime);
+  const combat = currentCombat();
+  const serverTime = aiCombat ? combat?.time : room.combatTime;
+  const shotsMoving = hasVisibleShots(combat?.shots, serverTime);
   if (finishView) return finishView.elapsed < FINISH_FLYBY_SECONDS || roomMoving || shotsMoving;
   if (shotsMoving || renderer.portalsAnimating) return true;
   if (room.active && !room.poseRelay) return roomMoving;
@@ -9429,12 +10122,25 @@ function simulate(input, relay = false) {
     updateDamageDisplay(previousCrashState);
     return;
   }
-  const leader = relay ? findSlipstreamLeader(flight, remotePilots) : pilot?.ship;
+  const leader = findSlipstreamLeader(flight, relay ? remotePilots : aiRivals);
+  const beforePlayer = aiRunes && { x: flight.x, altitude: flight.altitude, z: flight.z, crashState: flight.crashState };
   if (relay) flight.shieldRemainingMs = Math.max(0, shieldEndsAt - performance.now());
   updateFlight(flight, input, FLIGHT_STEP, leader, relay, roomCourse, !room.active || room.directionalDodge);
   if (relay && roomMatch?.phase === 'racing' && Number.isFinite(roomPilot()?.progress)
     && crossesMultiplayerFinish(cameraBeforeStep, flight, roomCourse)) startFinishView(cameraBeforeStep);
-  if (!relay && aiIsFlying()) updateAIPilot(pilot, FLIGHT_STEP, flight);
+  if (aiCombat) {
+    aiRunes.advance(FLIGHT_STEP);
+    aiRunes.collect('player', beforePlayer, flight);
+    for (const pilot of aiRivals) {
+      const { ship } = pilot;
+      const before = { x: ship.x, altitude: ship.altitude, z: ship.z, crashState: ship.crashState };
+      updateAIPilot(pilot, FLIGHT_STEP, flight, aiRivals);
+      aiRunes.collect(pilot.id, before, ship);
+    }
+    const { playerHit } = aiCombat.update(FLIGHT_STEP, flight, aiRivals);
+    if (playerHit?.kind === 'missile') showCockpitSparks(playerHit.impactX, playerHit.impactY);
+    shell.classList.toggle('is-targeted', Boolean(aiCombat.combat.targeted) && !flight.crashState);
+  }
   updateDamageDisplay(previousCrashState);
   if (flight.repaired) showToast('Repair rune · +' + Number(flight.repaired.toFixed(1)) + '% hull');
   else if (flight.pointsAwarded) showToast('Ring cleared · +' + flight.pointsAwarded + ' points');
@@ -9443,6 +10149,7 @@ function simulate(input, relay = false) {
 function updateRoomFlight(delta) {
   const previousCrashState = flight.crashState;
   const { own, others, changing } = room.sample(delta);
+  courseMapPilots = others;
   const finishedPilots = roomMatch?.pilots.filter(pilot => pilot.status === 'finished');
   remotePilots = finishedPilots?.length ? others.filter(pilot => !finishedPilots.some(finished => finished.id === pilot.id)) : others;
   roomMoving = changing;
@@ -9487,16 +10194,19 @@ function drawFrame(time, moving) {
     drawnResolution = resolution;
     renderer.setResolutionScale(drawnResolution);
   }
-  const laserShots = room.combat?.shots;
-  const serverTime = room.combatTime;
+  const combat = currentCombat();
+  const laserShots = combat?.shots;
+  const serverTime = aiCombat ? combat?.time : room.combatTime;
+  const viewShip = finishView?.camera ?? cameraForFrame(moving);
   if (renderedPickupMask !== lastPickupMask || renderedPickupCourse !== roomCourse) {
     renderedPickupMask = lastPickupMask;
     renderedPickupCourse = roomCourse;
     visibleRacePowerups = racePowerups
       ? multiplayerPowerups(roomCourse).filter(pickup => !(lastPickupMask & (1 << pickup.id))) : [];
   }
-  renderer.render(finishView?.camera ?? cameraForFrame(moving), pilot?.ship, remotePilots, room.active, {
+  renderer.render(viewShip, null, aiCombat ? aiRivals : remotePilots, room.active, {
     course: roomCourse,
+    localCombat: Boolean(aiCombat),
     craftQuality: graphics.craftQuality,
     standardCraftOnly: graphics.standardCraftOnly,
     trackDetailReduced: graphics.trackDetailReduced,
@@ -9505,12 +10215,13 @@ function drawFrame(time, moving) {
     opponentGaps,
     laserShots,
     serverTime,
-    lockedTargetId: !finishView && !flight.crashState ? room.combat?.lock?.id : null,
-    rearTargets: gunsReady() && !weaponsReloadingAfterPortal() ? room.combat?.rearTargets : undefined,
+    lockedTargetId: !finishView && !flight.crashState ? combat?.lock?.id : null,
+    rearTargets: gunsReady() && !weaponsReloadingAfterPortal() ? combat?.rearTargets : undefined,
     racePortals: room.portalGates,
-    racePowerups: visibleRacePowerups,
+    racePowerups: aiRunes?.visible ?? visibleRacePowerups,
     portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
   });
+  if (!courseMapPanel.hidden) courseMap.draw(roomCourse, viewShip, courseMapPilots, roomMatch, room.playerId);
   updateRearMissileReadout();
   updateAutoFire();
   combatWasOnScreen = hasVisibleShots(laserShots, serverTime);
@@ -9574,7 +10285,7 @@ function frame(time) {
     || (manualMenu === null && menuIsHidden && menuStoppedFor < MENU_REVEAL_DELAY);
   if (!keepAwake || time - lastReadout > 100) {
     updateReadouts();
-    updatePilot();
+    updateAIRoster();
     lastReadout = time;
   }
   if (keepAwake) scheduleFrame();
@@ -9644,14 +10355,20 @@ userToggle.addEventListener('click', () => {
   if (!userMenu.hidden) void accountMenu.initialize();
 });
 
-function startSoloFlight(rival = null) {
+function startSoloFlight(racingAI = false) {
   if (room.active) exitRoom();
   closeMenus();
   controls.reset();
   clearTraining();
   const previousCrashState = flight.crashState;
   flight = createFlightState();
-  pilot = rival;
+  stopAIRace();
+  if (racingAI) {
+    aiRivals = createAIRivals(selectedShipModel);
+    aiCombat = createAICombat();
+    aiRunes = createAIRunes();
+    aiCombat.update(0, flight, aiRivals);
+  }
   resetClock();
   menuStoppedFor = MENU_REVEAL_DELAY;
   manualMenu = null;
@@ -9659,7 +10376,7 @@ function startSoloFlight(rival = null) {
   updateDamageDisplay(previousCrashState);
   updateReadouts();
   updateCockpitOpacity();
-  updatePilot();
+  updateAIRoster();
   canvas.focus({ preventScroll: true });
   redraw();
 }
@@ -9674,7 +10391,16 @@ function startTraining() {
 }
 
 function launchAI() {
-  startSoloFlight(createAIPilot());
+  startSoloFlight(true);
+}
+
+function stopAIRace() {
+  aiRivals = [];
+  aiCombat = null;
+  aiRunes = null;
+  aiRosterSignature = '';
+  resetWeaponControls();
+  shell.classList.toggle('is-targeted', false);
 }
 
 document.querySelector('#new-game').addEventListener('click', startTraining);
@@ -9705,8 +10431,9 @@ trainingRestart.addEventListener('click', () => {
 });
 document.querySelector('#ai-start').addEventListener('click', launchAI);
 document.querySelector('#ai-dismiss').addEventListener('click', () => {
-  pilot = null;
-  updatePilot();
+  stopAIRace();
+  updateAIRoster();
+  updateReadouts();
   canvas.focus({ preventScroll: true });
   redraw();
 });
@@ -9836,6 +10563,7 @@ function exitRoom(message, { keepResults = false } = {}) {
   shell.classList.toggle('is-finish-view', false);
   showRoomMatch(null);
   remotePilots = [];
+  courseMapPilots = [];
   roomMoving = false;
   roomSpawn = null;
   controls.reset();
@@ -10247,12 +10975,12 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     }
     manualMenu = null;
     clearTraining();
-    pilot = null;
+    stopAIRace();
     controls.reset();
     resetClock();
     updateRoomFlight(0);
     updateReadouts();
-    updatePilot();
+    updateAIRoster();
     updateRoomMenuButton();
     setQuickInvitation(null);
     invitationController?.abort();
