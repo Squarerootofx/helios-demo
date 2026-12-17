@@ -627,6 +627,11 @@ input {
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
 
+.site-shell:not(.is-finish-view) .game-shell:has(.powerup-timer:not([hidden])) #multiplayer-roster {
+  top: calc(var(--hud-top) + 61px);
+  max-height: min(184px, max(54px, calc(100dvh - var(--hud-top) - 66px)));
+}
+
 .race-hud h2 {
   margin: 0 0 7px;
   color: #91bdb3;
@@ -1353,6 +1358,50 @@ input {
   font: 600 10px ui-monospace, "SFMono-Regular", Consolas, monospace;
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.powerup-status {
+  position: absolute;
+  top: calc(var(--hud-top) + 32px);
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 4;
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.powerup-status:not(:has(.powerup-timer:not([hidden]))),
+.powerup-timer[hidden] {
+  display: none;
+}
+
+.powerup-timer {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  color: #ffb469;
+  background: #38261af2;
+  font: 600 9px/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.powerup-overdrive {
+  color: #ff8983;
+  background: #351e22f2;
+}
+
+.powerup-timer svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
 }
 
 .flight-readout {
@@ -2770,6 +2819,7 @@ input {
 .site-shell.is-finish-view #cockpit-sparks,
 .site-shell.is-finish-view .rear-view-display,
 .site-shell.is-finish-view .rear-missile-status,
+.site-shell.is-finish-view .powerup-status,
 .site-shell.is-finish-view .target-lock,
 .site-shell.is-finish-view .target-warning,
 .site-shell.is-finish-view .gun-controls {
@@ -3317,6 +3367,16 @@ input {
         <div class="fps-readout" title="Actual rendered frames per second. A dash means no active rendering.">
           <span id="fps-value">—</span> <span>FPS</span>
         </div>
+        <section class="powerup-status" aria-label="Race bonuses">
+          <div class="powerup-timer powerup-shield" id="shield-powerup" role="timer" aria-label="Shield time remaining" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 1 11 11-11 11L1 12 12 1Z"/><path d="M12 6c1.4 1 3 1.5 4.5 1.7v3.8c0 2.8-1.9 4.8-4.5 6.5-2.6-1.7-4.5-3.7-4.5-6.5V7.7C9 7.5 10.6 7 12 6Z"/></svg>
+            <span><strong id="shield-powerup-time">15</strong>s</span>
+          </div>
+          <div class="powerup-timer powerup-overdrive" id="overdrive-powerup" role="timer" aria-label="Unlimited fire time remaining" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 1 11 11-11 11L1 12 12 1Z"/><path d="M12 12c-1.7-2.4-2.8-3.2-4-3.2-1.8 0-3 1.3-3 3.2s1.2 3.2 3 3.2c1.2 0 2.3-.8 4-3.2s2.8-3.2 4-3.2c1.8 0 3 1.3 3 3.2s-1.2 3.2-3 3.2c-1.2 0-2.3-.8-4-3.2Z"/></svg>
+            <span><strong id="overdrive-powerup-time">15</strong>s</span>
+          </div>
+        </section>
         <section class="race-hud" id="multiplayer-roster" aria-label="Match pilots" hidden>
           <h2>RACE STANDINGS</h2>
           <ul id="multiplayer-roster-list"></ul>
@@ -3508,6 +3568,8 @@ const DODGE_SPEED = PRIOR_DODGE_SPEED * 1.3;
 const MULTIPLAYER_REBOUND_FRACTION = 0.15;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
+const POWERUP_DURATION_MS = 15000;
+const SHIELD_DAMAGE_MULTIPLIER = 0.5;
 const MULTIPLAYER_RING_COUNT = 20;
 const MULTIPLAYER_RING_SCALE = 1.5;
 const MULTIPLAYER_RING_TUBE = 39;
@@ -3626,6 +3688,13 @@ const TUBE_COURSE_VERSION = 4;
 const TUBE_PROJECTION_REACH = 900;
 const TUBE_LATERAL_VARIATION = [1450, 1680, 2100];
 const REPAIR_RUNE_RADIUS = 65;
+const POWERUP_RADIUS = 88;
+const POWERUP_STATIONS = [
+  [5, 'overdrive'], [12, 'shield'], [20, 'overdrive'], [28, 'shield'],
+  [36, 'overdrive'], [44, 'shield'], [52, 'overdrive'], [61, 'overdrive'],
+];
+const coursePowerups = new WeakMap();
+let legacyPowerups;
 
 function cubicSpline(before, start, end, after) {
   // A uniform cubic B-spline matches both slope and curvature at every join.
@@ -3930,6 +3999,55 @@ function runeAt(index, multiplayer = false, course = null) {
   return rune;
 }
 
+function multiplayerPowerups(course = null) {
+  const cached = course ? coursePowerups.get(course) : legacyPowerups;
+  if (cached) return cached;
+  const seed = course?.seed ?? 0;
+  // Keep the final pickup more than 50 km from the finish, even at the
+  // maximum speed along the course, and offset them from repair runes.
+  const powerups = POWERUP_STATIONS.map(([index, kind], id) => {
+    const station = (index + 0.20 + 0.07 * cellValue(index, seed)) * MULTIPLAYER_GATE_SPACING;
+    const center = multiplayerTubeCenterline(station, course);
+    const before = multiplayerTubeCenterline(station - 1, course);
+    const after = multiplayerTubeCenterline(station + 1, course);
+    const dx = after.x - before.x;
+    const dz = after.z - before.z;
+    const heading = Math.atan2(dx, dz);
+    const pitch = Math.atan2(after.y - before.y, Math.hypot(dx, dz));
+    const side = (95 + 55 * cellValue(index + 271, seed)) * (id % 2 === 0 ? 1 : -1);
+    const height = (cellValue(index - 513, seed) - 0.5) * 190;
+    return {
+      id, kind,
+      x: center.x + Math.cos(heading) * side,
+      y: center.y + height,
+      z: station - Math.sin(heading) * side,
+      radius: POWERUP_RADIUS, heading, pitch,
+    };
+  });
+  if (course) coursePowerups.set(course, powerups);
+  else legacyPowerups = powerups;
+  return powerups;
+}
+
+function crossesMultiplayerPowerup(from, to, powerup) {
+  if (from.crashState || to.crashState) return false;
+  const dx = to.x - from.x;
+  const dy = to.altitude - from.altitude;
+  const dz = to.z - from.z;
+  const x = powerup.x - from.x;
+  const y = powerup.y - from.altitude;
+  const z = powerup.z - from.z;
+  const reach = powerup.radius + SHIP_RADIUS;
+  if (x * x + y * y + z * z <= reach * reach) return false;
+  const lengthSquared = dx * dx + dy * dy + dz * dz;
+  if (lengthSquared === 0) return false;
+  const fraction = clamp((dx * x + dy * y + dz * z) / lengthSquared, 0, 1);
+  const offsetX = x - dx * fraction;
+  const offsetY = y - dy * fraction;
+  const offsetZ = z - dz * fraction;
+  return offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ <= reach * reach;
+}
+
 function isCourseObjectInBounds(gate, multiplayer = false) {
   const reach = gate.radius * Math.abs(gate.rightZ) + (gate.tube ?? 0) + SHIP_RADIUS;
   return Math.abs(gate.z) + reach <= (multiplayer ? MULTIPLAYER_EXTENT_Z : FLIGHT_EXTENT_Z);
@@ -3951,7 +4069,7 @@ function createFlightState(multiplayer = false, course = null) {
     slipstreamBoost: 0,
     cameraFov: BASE_FOV,
     clearance, trackOffset: 0,
-    hull: MAX_HULL, damageFlash: 0, hullWarning: '',
+    hull: MAX_HULL, damageFlash: 0, hullWarning: '', shieldRemainingMs: 0,
     impactX: 0, impactY: -1,
     groundContact: false, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
     clearedRings: new Set(), missedRings: new Set(), collectedRunes: new Set(),
@@ -3960,8 +4078,8 @@ function createFlightState(multiplayer = false, course = null) {
   };
 }
 
-function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = true) {
-  state.hull = Math.max(0, state.hull - amount);
+function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = true, shielded = state.shieldRemainingMs > 0) {
+  state.hull = Math.max(0, state.hull - amount * (shielded ? SHIELD_DAMAGE_MULTIPLIER : 1));
   if (slowsShip) {
     state.speed *= IMPACT_SPEED_FACTOR;
     state.lateralSpeed *= IMPACT_SPEED_FACTOR;
@@ -3975,13 +4093,13 @@ function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = t
   if (state.hull === 0) state.crashState = 'falling';
 }
 
-function applyLaserHit(state, impactX, impactY) {
-  if (!state.crashState) damage(state, LASER_DAMAGE, 'LASER HIT', impactX, impactY, false);
+function applyLaserHit(state, impactX, impactY, shielded) {
+  if (!state.crashState) damage(state, LASER_DAMAGE, 'LASER HIT', impactX, impactY, false, shielded);
 }
 
-function applyMissileHit(state, impactX, impactY, rear = false) {
+function applyMissileHit(state, impactX, impactY, rear = false, shielded) {
   if (state.crashState) return;
-  damage(state, rear ? REAR_MISSILE_DAMAGE : MISSILE_DAMAGE, 'MISSILE HIT', impactX, impactY, false);
+  damage(state, rear ? REAR_MISSILE_DAMAGE : MISSILE_DAMAGE, 'MISSILE HIT', impactX, impactY, false, shielded);
   state.heading = (state.heading - impactX * Math.PI / 60 + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch - impactY * Math.PI / 90, -MAX_PITCH, MAX_PITCH);
 }
@@ -4308,6 +4426,7 @@ function findSlipstreamLeader(ship, pilots) {
 function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
+  if (state.shieldRemainingMs > 0) state.shieldRemainingMs = Math.max(0, state.shieldRemainingMs - dt * 1000);
   state.damageFlash = Math.max(0, state.damageFlash - dt);
   state.pointsAwarded = 0;
   state.repaired = 0;
@@ -4409,7 +4528,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, SHIELD_DAMAGE_MULTIPLIER, trackX, terrainHeight, TUBE_COURSE_VERSION, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, multiplayerPowerups, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -5245,10 +5364,21 @@ const TUBE_CAMERA_CLEARANCE = 48;
 const SHIP_MODEL_SCALE = 4;
 const FINISH_TINT = '#ffd275';
 const RUNE_TINT = '#adf86a';
+const POWERUP_STYLE = {
+  shield: { tint: '#ffb469', edge: '#38261a' },
+  overdrive: { tint: '#ff8983', edge: '#351e22' },
+};
+const RUNE_DIAMOND = [[0, 1], [1, 0], [0, -1], [-1, 0], [0, 1]];
+const SHIELD_MARK = [[-0.38, 0.3], [0, 0.44], [0.38, 0.3], [0.34, -0.1],
+  [0.2, -0.3], [0, -0.46], [-0.2, -0.3], [-0.34, -0.1], [-0.38, 0.3]];
+const OVERDRIVE_MARK = Array.from({ length: 17 }, (_, index) => {
+  const angle = index * TAU / 16;
+  return [0.56 * Math.sin(angle), 0.22 * Math.sin(angle * 2)];
+});
 const PORTAL_CORE = '#e2b9ff';
 const PORTAL_HALO = 'rgba(158, 82, 255, 0.65)';
 const PORTAL_REVEAL_MS = 580;
-const NO_PORTALS = [];
+const NO_RACE_OBJECTS = [];
 const LASER_CORE = '#fff2d4';
 const LASER_EDGE = '#ff7957';
 const LASER_TRAIL_MS = 42;
@@ -5270,6 +5400,7 @@ const TUBE_MESH = [
   { step: 275, sides: 32 }, { step: 220, sides: 36 },
 ];
 const REDUCED_TUBE_MESH = { step: MULTIPLAYER_GATE_SPACING / 4, sides: 14 };
+const tubeBeamBounds = new WeakMap();
 // Every grid step divides the fixed world chunk size, including at negative
 // coordinates. A tier always uses one uniform grid, so chunk edges stay joined.
 const QUALITY_TIERS = [
@@ -5315,6 +5446,35 @@ function makeTubeSlice(z, sides, course) {
     points.push({ x: centre.x + dx * inside, y: centre.y + dy * inside, z });
   }
   return { centre, points, faces: null };
+}
+
+function tubeSpanBounds(course) {
+  let cached = tubeBeamBounds.get(course);
+  if (cached) return cached;
+  function maxSlope([, b, c, d]) {
+    const middle = d === 0 ? 0 : clamp(-c / (3 * d), 0, 1);
+    return Math.max(Math.abs(b), Math.abs(b + 2 * c + 3 * d), Math.abs(b + middle * (2 * c + 3 * d * middle)))
+      / MULTIPLAYER_GATE_SPACING;
+  }
+  let maxRadius = 0;
+  const slopes = course.spans.map(({ x, y, radius: [a, b, c, d] }) => {
+    // The equivalent Bezier control heights enclose the complete radius spline.
+    maxRadius = Math.max(maxRadius, a, a + b / 3, a + (2 * b + c) / 3, a + b + c + d);
+    return { x: maxSlope(x), y: maxSlope(y) };
+  });
+  const reach = Math.ceil(maxRadius / MULTIPLAYER_GATE_SPACING);
+  cached = slopes.map((slope, index) => {
+    let { x, y } = slope;
+    for (let nearby = Math.max(0, index - reach); nearby <= Math.min(slopes.length - 1, index + reach); nearby += 1) {
+      x = Math.max(x, slopes[nearby].x);
+      y = Math.max(y, slopes[nearby].y);
+    }
+    // In a slice at z, an enclosing sphere displaced by dz from that slice
+    // can reach at most maxSlope*|dz| + sqrt(radius² - dz²) along either axis.
+    return { x: maxRadius * Math.hypot(1, x) + 1, y: maxRadius * Math.hypot(1, y) + 1 };
+  });
+  tubeBeamBounds.set(course, cached);
+  return cached;
 }
 
 function tubeCamera(ship, course) {
@@ -5460,6 +5620,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let lastRearStandardCraftOnly;
   let lastRearTrackDetailReduced;
   let lastRearPortals = '';
+  let lastRearPowerups = '';
   let renderCourse = null;
   const portalOpened = new Map();
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -5535,7 +5696,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, ownCraft = null, opponentGaps, laserShots = [], lockedTargetId = null, serverTime,
-    racePortals = NO_PORTALS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
+    racePortals = NO_RACE_OBJECTS, racePowerups = NO_RACE_OBJECTS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
     rearTargets, trackDetailReduced = false,
   } = {}) {
     if (resolutionDirty) resize();
@@ -5581,21 +5742,23 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     if (rearRenderer) {
       const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => `${portal.id}:${portal.opensAt}`).join(',') : '';
+      const powerupIds = multiplayer && racePowerups.length ? racePowerups.map(({ id }) => id).join(',') : '';
       const rearInterval = resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
       const rearTargetIds = rearTargets?.map(target => target.id).join(',') ?? '';
       if (lastRearMultiplayer !== multiplayer || lastRearStandardCraftOnly !== standardCraftOnly
         || lastRearTrackDetailReduced !== trackDetailReduced
-        || lastRearPortals !== portalIds || lastRearTargetIds !== rearTargetIds || now - lastRearTime >= rearInterval
+        || lastRearPortals !== portalIds || lastRearPowerups !== powerupIds || lastRearTargetIds !== rearTargetIds || now - lastRearTime >= rearInterval
         || (wasAnimatingPortals && !portalsAnimating)) {
         lastRearTime = now;
         lastRearMultiplayer = multiplayer;
         lastRearStandardCraftOnly = standardCraftOnly;
         lastRearTrackDetailReduced = trackDetailReduced;
         lastRearPortals = portalIds;
+        lastRearPowerups = powerupIds;
         lastRearTargetIds = rearTargetIds;
         rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
           bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer,
-        { laserShots, serverTime, racePortals, portalRoomId, portalReveal: reveal, course: activeCourse,
+        { laserShots, serverTime, racePortals, racePowerups, portalRoomId, portalReveal: reveal, course: activeCourse,
           craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets, trackDetailReduced });
         visibleRearLockId = rearRenderer.rearLockId;
       }
@@ -6045,6 +6208,35 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     let tubeEyeClearance;
+    function occludedTubeObject(x, y, z, radius) {
+      if (!activeCourse || Math.abs(z - ship.z) <= radius + 650) return false;
+      const direction = Math.sign(z - ship.z);
+      const distance = Math.abs(z - ship.z);
+      const { x: originX, altitude: originY } = ship;
+      const spanBounds = tubeSpanBounds(activeCourse);
+      const dx = x - originX;
+      const dy = y - originY;
+      // Reject only when one complete cross-section is in the way of every
+      // ray to the object. A blocked centre alone can hide a visible ring arc.
+      for (let sample = 650; sample < distance - radius; sample += 650) {
+        const station = ship.z + direction * sample;
+        if (station <= MULTIPLAYER_TUBE_START_Z || station >= MULTIPLAYER_TUBE_END_Z) return true;
+        const axis = multiplayerTubeCenterline(station, activeCourse);
+        const index = Math.floor((station - MULTIPLAYER_TUBE_START_Z) / MULTIPLAYER_GATE_SPACING);
+        const bounds = spanBounds[index];
+        const near = sample / (distance - radius);
+        const far = sample / (distance + radius);
+        const minX = Math.min((dx - radius) * near, (dx - radius) * far);
+        const maxX = Math.max((dx + radius) * near, (dx + radius) * far);
+        const minY = Math.min((dy - radius) * near, (dy - radius) * far);
+        const maxY = Math.max((dy + radius) * near, (dy + radius) * far);
+        const tubeX = axis.x - originX;
+        const tubeY = axis.y - originY;
+        if (minX > tubeX + bounds.x || maxX < tubeX - bounds.x
+          || minY > tubeY + bounds.y || maxY < tubeY - bounds.y) return true;
+      }
+      return false;
+    }
     function tubeRayClearance(x, y, z) {
       if (activeCourse) {
         // The ball at this station is contained by the same curved tube as
@@ -6201,6 +6393,36 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.restore();
     }
 
+    function drawPowerupRune(gate, screen, centre) {
+      const radius = clamp(gate.radius * focal / screen.depth, 5, rearView ? 18 : 42) * screen.depth / focal;
+      const mark = gate.kind === 'shield' ? SHIELD_MARK : OVERDRIVE_MARK;
+      const { tint, edge } = POWERUP_STYLE[gate.kind];
+      context.save();
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.beginPath();
+      let drawn = false;
+      for (const shape of [RUNE_DIAMOND, mark]) {
+        let previous;
+        for (const [side, up] of shape) {
+          const point = { side: centre.side + radius * side, up: centre.up + radius * up, depth: centre.depth };
+          if (previous) drawn = appendVisibleTubeSpan(previous, point) || drawn;
+          previous = point;
+        }
+      }
+      if (drawn) {
+        context.globalAlpha = clamp((gateDrawRange - screen.depth) / Math.min(2200, gateDrawRange * 0.24), 0, 1);
+        context.lineCap = 'round';
+        context.lineJoin = 'round';
+        context.strokeStyle = edge;
+        context.lineWidth = rearView ? 2.5 : 4.5;
+        context.stroke();
+        context.strokeStyle = tint;
+        context.lineWidth = rearView ? 1 : 1.75;
+        context.stroke();
+      }
+      context.restore();
+    }
+
     const gates = [];
     const ringWindow = multiplayer ? multiplayerRingWindow(ship.z) : {
       from: Math.floor((ship.z - gateRange) / GATE_SPACING),
@@ -6237,6 +6459,18 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     if (multiplayer) {
+      for (const powerup of racePowerups) {
+        if (!Object.hasOwn(POWERUP_STYLE, powerup.kind) || ![powerup.x, powerup.y, powerup.z, powerup.radius].every(Number.isFinite)
+          || powerup.radius <= 0) continue;
+        const centre = cameraPoint(powerup.x, powerup.y, powerup.z);
+        const { depth } = centre;
+        if (depth < NEAR_PLANE || depth > gateDrawRange) continue;
+        const screen = { ...rolledPoint(centre.side, centre.up, depth), depth };
+        const margin = rearView ? 21 : 45;
+        if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin
+          || !visible(powerup, screen, true)) continue;
+        gates.push({ gate: powerup, screen, centre, isPowerup: true });
+      }
       for (const portal of racePortals) {
         const { x, altitude: y, z, radius, heading, pitch } = portal;
         if (![x, y, z, radius, heading, pitch].every(Number.isFinite) || radius <= 0) continue;
@@ -6440,6 +6674,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         continue;
       }
       const { gate, index, isRune, isPortal, screen } = object;
+      if (object.isPowerup) {
+        drawPowerupRune(gate, screen, object.centre);
+        continue;
+      }
       if (multiplayer && isRune) {
         drawRepairRune(gate, screen);
         continue;
@@ -6450,6 +6688,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const passed = isCourseRing && ship.clearedRings.has(index);
       const struck = isCourseRing && ship.touchingRings.has(index);
       const radius = multiplayer && isCourseRing ? gate.radius - gate.tube - 26 : gate.radius;
+      if (multiplayer && !isRune && !isFinish && occludedTubeObject(gate.x, gate.y, gate.z, radius)) continue;
       const projectedRadius = radius * scale;
       const reduceRing = trackDetailReduced && isCourseRing && !isFinish;
       const regularSides = clamp(Math.ceil(projectedRadius * 0.7), quality.ringMin, quality.ringMax);
@@ -6651,7 +6890,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillRect(0, 0, width, height);
     }
 
-    function appendCombatSpan(tail, tip) {
+    function appendVisibleTubeSpan(tail, tip) {
       if (tip.depth < NEAR_PLANE && tail.depth < NEAR_PLANE) return false;
       const from = tail.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 0;
       const to = tip.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 1;
@@ -6714,7 +6953,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const tip = boltView(tipTime);
       context.globalAlpha = fade;
       context.beginPath();
-      if (appendCombatSpan(boltView(tailTime), tip)) {
+      if (appendVisibleTubeSpan(boltView(tailTime), tip)) {
         context.lineWidth = rearView ? 2 : 3.5;
         context.strokeStyle = LASER_EDGE;
         context.stroke();
@@ -6843,7 +7082,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       for (let segment = 1; segment <= segments; segment += 1) {
         const point = missileView(mix(start, end, segment / segments));
         context.beginPath();
-        if (appendCombatSpan(previous, point)) {
+        if (appendVisibleTubeSpan(previous, point)) {
           context.globalAlpha = fade * mix(0.12, 0.88, segment / segments);
           context.strokeStyle = MISSILE_EDGE;
           context.lineWidth = (rearView ? 2.6 : 5.4) * mix(0.22, 1, segment / segments);
@@ -7415,7 +7654,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, enablePrivateRace = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
+function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, enablePrivateRace = false, enableRacePowerups = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
   const origin = apiOrigin ? new URL(apiOrigin).origin : '';
   let session = null;
   let opening = false;
@@ -7749,6 +7988,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         candidates.unshift(...privateCandidates.map(candidate => ({ ...candidate, poseRelay: true, privateRace: true, racePortals: true,
           ...(enableRaceRecovery && { raceRecovery: true }) })));
       }
+      if (enableRacePowerups) {
+        const modern = candidates[0];
+        if (modern.poseRelay && modern.missileCombat) candidates.unshift({ ...modern, racePowerups: true });
+      }
       const selectedModelId = readModelId?.();
       for (const candidate of candidates) {
         try {
@@ -7983,7 +8226,7 @@ return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 
 (() => {
 const { createFlightControls, isRightControl } = gameControls;
-const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, updateFlight, MAX_SPEED, TUBE_COURSE_VERSION } = gameFlight;
+const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, updateFlight, MAX_SPEED, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { AI_RING_COUNT, createAIPilot, updateAIPilot } = gamePilot;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
@@ -8036,6 +8279,10 @@ const slipstreamIndicator = document.querySelector('#slipstream-indicator');
 const slipstreamGain = document.querySelector('#slipstream-gain');
 const graphicsDetail = document.querySelector('#graphics-detail');
 const fpsValue = document.querySelector('#fps-value');
+const shieldPowerup = document.querySelector('#shield-powerup');
+const shieldPowerupTime = document.querySelector('#shield-powerup-time');
+const overdrivePowerup = document.querySelector('#overdrive-powerup');
+const overdrivePowerupTime = document.querySelector('#overdrive-powerup-time');
 const trainingClock = document.querySelector('#training-clock');
 const trainingTime = document.querySelector('#training-time');
 const trainingFinish = document.querySelector('#training-finish');
@@ -8122,6 +8369,13 @@ let drawnResolution = 1;
 shell.dataset.graphics = String(drawnQuality);
 let flight = createFlightState();
 let roomCourse = null;
+let racePowerups = null;
+let visibleRacePowerups = [];
+let lastPickupMask = -1;
+let renderedPickupMask = -1;
+let renderedPickupCourse = null;
+let shieldEndsAt = 0;
+let overdriveEndsAt = 0;
 const cameraBeforeStep = {};
 const renderCamera = {};
 let cameraFlight = null;
@@ -8304,6 +8558,7 @@ const room = createMultiplayer({
   tubeCourseVersion: TUBE_COURSE_VERSION,
   enableRaceRecovery: true,
   enablePrivateRace: true,
+  enableRacePowerups: true,
   onPortalJump(pose, jump) {
     if (jump?.kind === 'race-start') {
       if (roomSpawn) preparePrivateRace(pose);
@@ -8342,11 +8597,11 @@ const room = createMultiplayer({
     ].join(':');
     const previousCrashState = flight.crashState;
     const hits = room.takeLaserHits();
-    for (const { kind, impactX, impactY, rear } of hits) {
+    for (const { kind, impactX, impactY, rear, shielded = false } of hits) {
       if (kind === 'missile') {
         if (!flight.crashState) showCockpitSparks(impactX, impactY);
-        applyMissileHit(flight, impactX, impactY, rear);
-      } else applyLaserHit(flight, impactX, impactY);
+        applyMissileHit(flight, impactX, impactY, rear, shielded);
+      } else applyLaserHit(flight, impactX, impactY, shielded);
     }
     if (hits.length) updateDamageDisplay(previousCrashState);
     if (lockId !== lastLockId) updateCombatReadout();
@@ -8363,6 +8618,7 @@ const room = createMultiplayer({
     const count = `${roomPilotCount} / 6`;
     if (roomCount.textContent !== count) roomCount.textContent = count;
     showRoomMatch(snapshot.match || null);
+    receiveRacePowerups(snapshot.racePowerups);
     updateAutoFire();
     updatePrivateRaceButton();
     if (defaultRoomInvitation) showDefaultRoomInvitation();
@@ -8471,10 +8727,12 @@ function updateAutoFire() {
   const cooldowns = room.combat?.autoFire;
   if (!cooldowns || !canUseWeapons()) return;
   const now = performance.now();
+  const overdrive = now < overdriveEndsAt;
   if (room.missileCombat && now >= rearMissileRetryAt && cooldowns['rear-missile'] === 0 && rearMissileLock()) {
-    rearMissileRetryAt = now + AUTO_FIRE_RETRY_MS;
+    rearMissileRetryAt = now + (overdrive ? 100 : AUTO_FIRE_RETRY_MS);
     void fireWeapon('rear-missile', true);
   }
+  if (overdrive) return;
   for (const [weapon, control] of weaponControls) {
     if (!control.automatic || control.retryAt > now || cooldowns[weapon] !== 0 || !weaponLock(weapon)) continue;
     control.retryAt = now + AUTO_FIRE_RETRY_MS;
@@ -8611,6 +8869,30 @@ function updateMenuVisibility(delta) {
 function updateText(element, value) {
   const text = String(value);
   if (element.textContent !== text) element.textContent = text;
+}
+
+function receiveRacePowerups(pickups) {
+  racePowerups = pickups ?? null;
+  const now = performance.now();
+  shieldEndsAt = now + (racePowerups?.shieldMs ?? 0);
+  overdriveEndsAt = now + (racePowerups?.overdriveMs ?? 0);
+  flight.shieldRemainingMs = Math.max(0, shieldEndsAt - now);
+  const mask = racePowerups ? racePowerups.collected.reduce((bits, id) => bits | (1 << id), 0) : -1;
+  if (mask !== lastPickupMask) {
+    lastPickupMask = mask;
+    redraw();
+  }
+  updatePowerupReadout(now);
+}
+
+function updatePowerupReadout(now = performance.now()) {
+  const show = room.active && !flight.crashState && !finishView;
+  const shield = show ? Math.ceil((shieldEndsAt - now) / 1000) : 0;
+  const overdrive = show ? Math.ceil((overdriveEndsAt - now) / 1000) : 0;
+  shieldPowerup.hidden = shield <= 0;
+  overdrivePowerup.hidden = overdrive <= 0;
+  if (shield > 0) updateText(shieldPowerupTime, shield);
+  if (overdrive > 0) updateText(overdrivePowerupTime, overdrive);
 }
 
 function updateRoomCountdown() {
@@ -8791,6 +9073,7 @@ function updateReadouts() {
   if (boost > 0) updateText(slipstreamGain, `+${boost} m/s`);
   updateCombatReadout();
   updateRearMissileReadout();
+  updatePowerupReadout();
 }
 
 function rearMissileLock() {
@@ -8818,12 +9101,13 @@ function updateCombatReadout() {
   const lock = ready && room.combat?.lock;
   const portalReloading = weaponsReloadingAfterPortal();
   const cooldowns = room.combat?.autoFire;
+  const overdrive = performance.now() < overdriveEndsAt;
   missileButton.hidden = !solo && !room.missileCombat;
   missileButton.disabled = !ready || !room.missileCombat;
   missileButton.classList.toggle('is-awaiting-target', !lock?.missile);
   missileButton.classList.toggle('is-reloading', cooldowns?.missile > 0 || portalReloading);
   laserButton.disabled = !ready;
-  laserButton.classList.toggle('is-reloading', cooldowns?.laser > 0 || portalReloading);
+  laserButton.classList.toggle('is-reloading', portalReloading || (!overdrive && cooldowns?.laser > 0));
   const pilot = lock && remotePilots.find(pilot => pilot.id === lock.id);
   targetLock.hidden = !solo && !ready;
   targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
@@ -9078,6 +9362,7 @@ function simulate(input, relay = false) {
     return;
   }
   const leader = relay ? findSlipstreamLeader(flight, remotePilots) : pilot?.ship;
+  if (relay) flight.shieldRemainingMs = Math.max(0, shieldEndsAt - performance.now());
   updateFlight(flight, input, FLIGHT_STEP, leader, relay, roomCourse, !room.active || room.directionalDodge);
   if (relay && roomMatch?.phase === 'racing' && Number.isFinite(roomPilot()?.progress)
     && crossesMultiplayerFinish(cameraBeforeStep, flight, roomCourse)) startFinishView(cameraBeforeStep);
@@ -9136,6 +9421,12 @@ function drawFrame(time, moving) {
   }
   const laserShots = room.combat?.shots;
   const serverTime = room.combatTime;
+  if (renderedPickupMask !== lastPickupMask || renderedPickupCourse !== roomCourse) {
+    renderedPickupMask = lastPickupMask;
+    renderedPickupCourse = roomCourse;
+    visibleRacePowerups = racePowerups
+      ? multiplayerPowerups(roomCourse).filter(pickup => !(lastPickupMask & (1 << pickup.id))) : [];
+  }
   renderer.render(finishView?.camera ?? cameraForFrame(moving), pilot?.ship, remotePilots, room.active, {
     course: roomCourse,
     craftQuality: graphics.craftQuality,
@@ -9149,6 +9440,7 @@ function drawFrame(time, moving) {
     lockedTargetId: !finishView && !flight.crashState ? room.combat?.lock?.id : null,
     rearTargets: gunsReady() && !weaponsReloadingAfterPortal() ? room.combat?.rearTargets : undefined,
     racePortals: room.portalGates,
+    racePowerups: visibleRacePowerups,
     portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
   });
   updateRearMissileReadout();
@@ -9457,6 +9749,7 @@ async function startPrivateRace() {
 function exitRoom(message, { keepResults = false } = {}) {
   if (roomMatch) dismissedInvitationCode = roomMenuCode.textContent;
   room.leave();
+  receiveRacePowerups(null);
   resetWeaponControls();
   portalWeaponsReadyAt = 0;
   window.clearTimeout(portalWeaponsTimer);
