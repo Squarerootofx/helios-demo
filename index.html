@@ -1503,7 +1503,7 @@ input {
   color: #ffd9a3;
 }
 
-.rear-missile-button {
+.rear-missile-status {
   position: absolute;
   top: calc(var(--hud-top) + var(--mirror-height) + 24px);
   left: 50%;
@@ -1511,7 +1511,7 @@ input {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 44px;
+  min-height: 24px;
   padding: 0 8px;
   transform: translateX(-50%);
   border: 1px solid #698692;
@@ -1520,35 +1520,23 @@ input {
   background: #0c1b24e6;
   font: 700 9px/1 ui-monospace, monospace;
   white-space: nowrap;
-  touch-action: none;
-  cursor: pointer;
+  pointer-events: none;
 }
 
-.rear-missile-button[hidden] {
+.rear-missile-status[hidden] {
   display: none;
 }
 
-.rear-missile-button svg {
+.rear-missile-status svg {
   width: 14px;
   height: 14px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.4;
-  pointer-events: none;
-}
-
-.rear-missile-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.rear-missile-button:focus-visible {
-  outline: 2px solid #b1f4db;
-  outline-offset: 2px;
 }
 
 @media (orientation: landscape) and (min-width: 501px) {
-  .rear-missile-button {
+  .rear-missile-status {
     top: var(--hud-top);
     left: calc(50% + clamp(48px, 13vw, 180px) + 6px);
     transform: none;
@@ -1875,16 +1863,16 @@ input {
   color: #f0ab8a;
 }
 
-:is(.gun-button, .rear-missile-button).is-reloading {
+:is(.gun-button, .rear-missile-status).is-reloading {
   opacity: 0.5;
 }
 
 .weapon-auto,
-:is(.gun-button, .rear-missile-button)[aria-pressed="true"] > .weapon-label {
+.gun-button[aria-pressed="true"] > .weapon-label {
   display: none;
 }
 
-:is(.gun-button, .rear-missile-button)[aria-pressed="true"] > .weapon-auto {
+.gun-button[aria-pressed="true"] > .weapon-auto {
   display: inline;
 }
 
@@ -2831,7 +2819,7 @@ input {
 .site-shell.is-finish-view .damage-rim,
 .site-shell.is-finish-view #cockpit-sparks,
 .site-shell.is-finish-view .rear-view-display,
-.site-shell.is-finish-view .rear-missile-button,
+.site-shell.is-finish-view .rear-missile-status,
 .site-shell.is-finish-view .target-lock,
 .site-shell.is-finish-view .target-warning,
 .site-shell.is-finish-view .gun-controls {
@@ -3378,11 +3366,10 @@ input {
           <span aria-hidden="true">REAR VIEW</span>
         </section>
         <div class="target-lock" id="target-lock" role="status" aria-atomic="true" hidden>SEARCHING</div>
-        <button class="rear-missile-button" id="rear-missile" type="button" aria-label="Launch rear missile"
-          aria-pressed="false" aria-describedby="rear-missile-lock" title="Tap to fire. Double-tap to toggle automatic fire." hidden disabled>
+        <div class="rear-missile-status" id="rear-missile" role="group" aria-label="Automatic rear missile" hidden>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 18c2-2 3-4 3-7V7H7v4c0 3 1 5 3 7ZM7 11 4 8V5h3m6 6 3-3V5h-3m-3 0V2"/></svg>
-          <span class="weapon-label">REAR</span><span class="weapon-auto" aria-hidden="true">AUTO</span><span id="rear-missile-lock">NO LOCK</span>
-        </button>
+          <span>REAR AUTO</span><span id="rear-missile-lock">NO LOCK</span>
+        </div>
         <div class="fps-readout" title="Actual rendered frames per second. A dash means no active rendering.">
           <span id="fps-value">—</span> <span>FPS</span>
         </div>
@@ -7948,7 +7935,7 @@ const { createMultiplayer, MISSILE_IMPACT_MS } = multiplayer;
 const canvas = document.querySelector('#game');
 const gameSurface = document.querySelector('.game-shell');
 const rearCanvas = document.querySelector('#rear-view');
-const rearMissileButton = document.querySelector('#rear-missile');
+const rearMissileStatus = document.querySelector('#rear-missile');
 const rearMissileLockText = document.querySelector('#rear-missile-lock');
 const gunControls = document.querySelector('#gun-controls');
 const missileButton = document.querySelector('#gun-left');
@@ -8082,6 +8069,7 @@ let roomMoving = false;
 let lastLockId = null;
 let portalWeaponsReadyAt = 0;
 let portalWeaponsTimer;
+let rearMissileRetryAt = 0;
 let combatWasOnScreen = false;
 let cockpitSparkTimer;
 let roomSpawn = null;
@@ -8369,6 +8357,7 @@ function cancelWeaponGestures() {
 
 function resetWeaponControls() {
   cancelWeaponGestures();
+  rearMissileRetryAt = 0;
   for (const control of weaponControls.values()) {
     control.setAutomatic(false);
     control.retryAt = 0;
@@ -8379,6 +8368,10 @@ function updateAutoFire() {
   const cooldowns = room.combat?.autoFire;
   if (!cooldowns || !gunsReady() || document.hidden || weaponsReloadingAfterPortal()) return;
   const now = performance.now();
+  if (room.missileCombat && now >= rearMissileRetryAt && cooldowns['rear-missile'] === 0 && rearMissileLock()) {
+    rearMissileRetryAt = now + AUTO_FIRE_RETRY_MS;
+    void fireWeapon('rear-missile', true);
+  }
   for (const [weapon, control] of weaponControls) {
     if (!control.automatic || control.retryAt > now || cooldowns[weapon] !== 0 || !weaponLock(weapon)) continue;
     control.retryAt = now + AUTO_FIRE_RETRY_MS;
@@ -8491,7 +8484,6 @@ function bindWeaponButton(button, weapon) {
 
 bindWeaponButton(missileButton, 'missile');
 bindWeaponButton(laserButton, 'laser');
-bindWeaponButton(rearMissileButton, 'rear-missile');
 window.addEventListener('blur', cancelWeaponGestures);
 
 function setMenuHidden(hidden) {
@@ -8716,9 +8708,8 @@ function updateRearMissileReadout() {
   const reloading = portalReloading || room.combat?.autoFire?.['rear-missile'] > 0;
   const ready = Boolean(available && gunsReady() && !portalReloading);
   const locked = ready && Boolean(rearMissileLock());
-  rearMissileButton.hidden = !available;
-  rearMissileButton.disabled = !ready;
-  rearMissileButton.classList.toggle('is-reloading', reloading);
+  rearMissileStatus.hidden = !available;
+  rearMissileStatus.classList.toggle('is-reloading', reloading);
   updateText(rearMissileLockText, reloading ? 'RELOAD' : locked ? 'LOCKED' : 'NO LOCK');
 }
 

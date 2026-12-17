@@ -945,8 +945,8 @@ const MISSILE_SPEED = 12500;
 const MISSILE_LIFETIME_MS = 850;
 const MISSILE_COOLDOWN_MS = 2000;
 const PORTAL_WEAPON_RELOAD_MS = 1000;
-const REAR_MISSILE_TURN_PER_SECOND = 3 * Math.PI / 4;
-const FRONT_MISSILE_TURN_PER_SECOND = REAR_MISSILE_TURN_PER_SECOND * 1.2;
+const FRONT_MISSILE_TURN_PER_SECOND = 0.9 * Math.PI;
+const REAR_MISSILE_TURN_PER_SECOND = Math.PI;
 const MISSILE_MAX_STEP_MS = 1000 / 60;
 const MISSILE_TERMINAL_RANGE = 2800;
 const MISSILE_TUBE_LOOKAHEAD = 900;
@@ -1679,7 +1679,8 @@ function advanceMissile(room, shot, now) {
     const { vx, vy, vz } = shot.terminal ? point : guideMissile(point, target, time, elapsed, distance, room.course, shot.rear);
     // Lock in the final run while the target still has time to dodge. Sweep
     // this approach normally so a pilot who stays on course can still be hit.
-    if (distance <= MISSILE_TERMINAL_RANGE) shot.terminal = true;
+    const terminalRange = shot.rear ? MISSILE_CLOSE_RANGE : MISSILE_TERMINAL_RANGE;
+    if (distance <= terminalRange) shot.terminal = true;
     const dx = vx * elapsed;
     const dy = vy * elapsed;
     const dz = vz * elapsed;
