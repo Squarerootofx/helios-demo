@@ -629,17 +629,19 @@ input {
 
 .course-map {
   position: absolute;
-  top: calc(var(--hud-top) + 74px);
-  left: var(--hud-left);
+  top: var(--hud-top);
+  bottom: calc(clamp(116px, 9vw, 156px) + 62px + env(safe-area-inset-bottom));
+  left: max(10px, env(safe-area-inset-left));
   z-index: 3;
-  width: clamp(82px, 12vw, 132px);
-  height: clamp(102px, 31dvh, 254px);
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  border: 1px solid #82b4a43d;
+  width: clamp(64px, 6.5vw, 88px);
+  border: 1px solid #82b4a433;
   border-radius: 7px;
-  background: #0d202992;
+  background: #0d202977;
   pointer-events: none;
+}
+
+.site-shell.is-moving .course-map {
+  top: calc(var(--hud-top) + 50px);
 }
 
 .course-map[hidden] {
@@ -650,19 +652,6 @@ input {
   display: block;
   width: 100%;
   height: 100%;
-}
-
-.course-map-key {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  padding: 2px 4px 5px;
-  font: 600 8px ui-monospace, monospace;
-  color: #94ffe2;
-}
-
-.course-map-key span:last-child {
-  color: #ffd88a;
 }
 
 .race-roster-list {
@@ -712,8 +701,22 @@ input {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--pilot-color, currentColor);
   content: "";
+}
+
+#multiplayer-roster-list li {
+  grid-template-columns: 8px minmax(0, 1fr) max-content;
+  padding-left: 2px;
+}
+
+#multiplayer-roster-list li::before {
+  width: 8px;
+  height: 8px;
+}
+
+#multiplayer-roster-list li[data-own="true"]::before {
+  box-shadow: 0 0 0 1.5px white;
 }
 
 .race-roster-list li[data-status="active"] {
@@ -2844,6 +2847,12 @@ input {
     --hud-left: max(22px, env(safe-area-inset-left));
   }
 
+  .site-shell .course-map {
+    top: calc(var(--hud-top) + 68px);
+    bottom: calc(164px + env(safe-area-inset-bottom));
+    left: var(--hud-left);
+  }
+
   .gun-button {
     bottom: max(8%, 48px);
   }
@@ -2879,6 +2888,16 @@ input {
     width: 100px;
   }
 
+  #multiplayer-roster {
+    width: clamp(112px, 35vw, 144px);
+    padding: 6px;
+  }
+
+  #multiplayer-roster-list li {
+    column-gap: 4px;
+    font-size: 9px;
+  }
+
   .flight-readout {
     bottom: 198px;
   }
@@ -2901,11 +2920,6 @@ input {
 
   .training-clock {
     top: calc(var(--hud-top) + 63px);
-  }
-
-  .course-map {
-    top: calc(var(--hud-top) + 67px);
-    height: clamp(100px, 26dvh, 192px);
   }
 
   .topbar {
@@ -2983,6 +2997,23 @@ input {
   .crash-alert {
     top: 25%;
     padding: 13px 18px;
+  }
+}
+
+@media (max-height: 520px) and (min-width: 501px) {
+  .site-shell .game-shell .course-map {
+    top: var(--hud-top);
+    bottom: calc(106px + env(safe-area-inset-bottom));
+    left: max(106px, calc(env(safe-area-inset-left) + 92px));
+    width: 62px;
+  }
+
+  .site-shell .game-shell:has(.course-map:not([hidden])) .score-hud {
+    left: max(14px, env(safe-area-inset-left));
+  }
+
+  .site-shell.is-moving .game-shell:has(.course-map:not([hidden])) .score-hud {
+    top: calc(var(--hud-top) + 48px);
   }
 }
 
@@ -3231,6 +3262,11 @@ input {
 }
 
 @media (orientation: landscape) and (min-width: 501px) and (max-width: 980px) and (max-height: 500px) and (any-pointer: coarse) {
+  .site-shell .game-shell .course-map {
+    bottom: calc(var(--phone-bottom-inset) + 58px);
+    left: max(24vw, calc(env(safe-area-inset-left) + 132px));
+  }
+
   .flight-readout {
     right: max(calc(4vw + 137px), calc(env(safe-area-inset-right, 0px) + 137px));
     bottom: calc(var(--phone-bottom-inset) + 64px);
@@ -3411,7 +3447,7 @@ input {
           </div>
         </section>
         <section class="race-hud" id="multiplayer-roster" aria-label="Match pilots" hidden>
-          <h2>RACE STANDINGS</h2>
+          <h2 id="multiplayer-roster-heading">RACE STANDINGS</h2>
           <ul class="race-roster-list" id="multiplayer-roster-list"></ul>
         </section>
         <section class="multiplayer-invite" id="multiplayer-invite" aria-label="Quick play invitation" hidden>
@@ -3434,7 +3470,6 @@ input {
         </section>
         <section class="course-map" id="course-map" aria-label="Tunnel map" hidden>
           <canvas id="course-map-canvas" aria-hidden="true"></canvas>
-          <div class="course-map-key"><span>You</span><span>Rivals</span></div>
         </section>
         <section class="training-clock" id="training-clock" aria-label="Training time remaining" hidden>
           <span>TRAINING</span>
@@ -4115,13 +4150,14 @@ function createFlightState(multiplayer = false, course = null) {
 }
 
 function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = true, shielded = state.shieldRemainingMs > 0) {
-  state.hull = Math.max(0, state.hull - amount * (shielded ? SHIELD_DAMAGE_MULTIPLIER : 1));
   if (slowsShip) {
     state.speed *= IMPACT_SPEED_FACTOR;
     state.lateralSpeed *= IMPACT_SPEED_FACTOR;
     state.verticalSpeed = (state.verticalSpeed ?? 0) * IMPACT_SPEED_FACTOR;
     state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
   }
+  if (amount === 0) return;
+  state.hull = Math.max(0, state.hull - amount * (shielded ? SHIELD_DAMAGE_MULTIPLIER : 1));
   state.damageFlash = 0.42;
   state.hullWarning = warning;
   state.impactX = impactX;
@@ -4316,13 +4352,14 @@ function updateFall(state, dt, multiplayer, course) {
     : state.altitude - terrainHeight(state.x, state.z);
 }
 
-function updateRings(state, previous, multiplayer, course) {
+function updateRings(state, previous, multiplayer, course, shieldedWall) {
   const reach = MAX_RING_RADIUS * (multiplayer ? MULTIPLAYER_RING_SCALE : 1) + SHIP_RADIUS + 230;
   const spacing = multiplayer ? MULTIPLAYER_GATE_SPACING : GATE_SPACING;
   const window = multiplayer ? multiplayerRingWindow(state.z) : { from: -Infinity, to: Infinity };
   const from = Math.max(window.from, Math.ceil((Math.min(previous.z, state.z) - reach) / spacing));
   const to = Math.min(window.to, Math.floor((Math.max(previous.z, state.z) + reach) / spacing));
   const touching = new Set();
+  let hitRim = false;
   const pathX = state.x - previous.x;
   const pathY = state.altitude - previous.y;
   const pathZ = state.z - previous.z;
@@ -4377,7 +4414,8 @@ function updateRings(state, previous, multiplayer, course) {
         const impactX = cameraSide * Math.cos(state.bank) + cameraUp * Math.sin(state.bank);
         const impactY = cameraUp * Math.cos(state.bank) - cameraSide * Math.sin(state.bank);
         const length = Math.hypot(impactX, impactY) || 1;
-        damage(state, RING_DAMAGE, 'RING IMPACT', sideOfRim * impactX / length, sideOfRim * impactY / length);
+        damage(state, shieldedWall ? 0 : RING_DAMAGE, 'RING IMPACT', sideOfRim * impactX / length, sideOfRim * impactY / length);
+        hitRim = true;
       }
       if (state.crashState) break;
     } else if (throughOpening && !state.clearedRings.has(index)) {
@@ -4388,6 +4426,7 @@ function updateRings(state, previous, multiplayer, course) {
     }
   }
   state.touchingRings = touching;
+  return hitRim;
 }
 
 function updateRunes(state, previous, multiplayer, course) {
@@ -4551,10 +4590,12 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.trackOffset = Math.abs(state.x - (multiplayer && course ? multiplayerTubeCenterline(state.z, course).x : trackX(state.z)));
   const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
-  const hullBeforeRings = state.hull;
-  if (dt > 0 && !state.crashState) updateRings(state, previous, multiplayer, course);
-  if (tubeImpact && !wasTouchingTube && state.hull === hullBeforeRings) {
-    damage(state, TUBE_IMPACT_DAMAGE, 'TUBE IMPACT', tubeImpact.x, tubeImpact.y);
+  // A checkpoint rim can share the wall surface. Treat that overlap as one
+  // protected collision while keeping the usual speed loss and rebound.
+  const shieldedWall = state.tubeContact && state.shieldRemainingMs > 0;
+  const hitRim = dt > 0 && !state.crashState && updateRings(state, previous, multiplayer, course, shieldedWall);
+  if (tubeImpact && !wasTouchingTube && !hitRim) {
+    damage(state, shieldedWall ? 0 : TUBE_IMPACT_DAMAGE, 'TUBE IMPACT', tubeImpact.x, tubeImpact.y);
   }
   if (dt > 0 && !state.crashState) updateRunes(state, previous, multiplayer, course);
   if (tubeImpact) {
@@ -5573,8 +5614,8 @@ function pilotLabel(name, gap) {
       .replace(/\s+/g, ' ').trim()
     : '';
   const shortName = Array.from(cleaned).slice(0, gap ? 18 : 24).join('').trim();
-  if (gap) return `${shortName || 'PILOT'} · ${gap}`;
-  return shortName ? 'PILOT ' + shortName : 'PILOT';
+  if (!shortName) return gap || '';
+  return gap ? `${shortName} · ${gap}` : shortName;
 }
 
 function makeTerrainChunk(chunkX, chunkZ, step) {
@@ -5739,6 +5780,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
+    const lightMirror = rearView && trackDetailReduced;
     const activeCourse = multiplayer ? course : null;
     const modelQuality = clamp(craftQuality ?? (qualityLevel === 0 ? 1 : 2), 0, 2);
     if (renderCourse !== activeCourse) {
@@ -5753,7 +5795,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     const localShip = ship;
     if (multiplayer) ship = tubeCamera(localShip, activeCourse);
-    const showFinishGate = multiplayer && finishGate;
+    const showFinishGate = !lightMirror && multiplayer && finishGate;
     const now = performance.now();
     const room = multiplayer ? portalRoomId : null;
     const reveal = portalReveal ?? portalOpened;
@@ -5764,7 +5806,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     const wasAnimatingPortals = portalsAnimating;
     portalsAnimating = false;
-    if (multiplayer) {
+    if (multiplayer && !lightMirror) {
       for (const portal of racePortals) {
         let opening = reveal.get(portal.id);
         if (!opening || opening.opensAt !== portal.opensAt) {
@@ -5779,19 +5821,18 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       portalOpened.clear();
     }
     if (rearRenderer) {
-      const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => `${portal.id}:${portal.opensAt}`).join(',') : '';
-      const powerupIds = racePowerups.length ? racePowerups.map(({ id }) => id).join(',') : '';
+      const portalIds = !trackDetailReduced && multiplayer && racePortals.length ? racePortals.map(portal => `${portal.id}:${portal.opensAt}`).join(',') : '';
+      const powerupIds = !trackDetailReduced && racePowerups.length ? racePowerups.map(({ id }) => id).join(',') : '';
       const rearInterval = trackDetailReduced ? REAR_REDUCED_FRAME_INTERVAL
         : resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
-      const rearTargetIds = rearTargets?.map(target => target.id).join(',') ?? '';
-      // Always drop an invalid lock. Under a frame budget, wait for the next
-      // mirror image before acquiring a new one or updating portal animation.
+      const rearTargetIds = trackDetailReduced ? '' : rearTargets?.map(target => target.id).join(',') ?? '';
+      // Always drop an invalid lock. On a slow device, acquire a new target
+      // only when it appears in a fresh mirror frame.
       if (visibleRearLockId !== null && !rearTargets?.some(target => target.id === visibleRearLockId)) visibleRearLockId = null;
-      if (lastRearMultiplayer !== multiplayer || lastRearLocalCombat !== localCombat || lastRearStandardCraftOnly !== standardCraftOnly
-        || lastRearTrackDetailReduced !== trackDetailReduced
-        || lastRearPowerups !== powerupIds || now - lastRearTime >= rearInterval
-        || (!trackDetailReduced && (lastRearPortals !== portalIds || lastRearTargetIds !== rearTargetIds
-          || (wasAnimatingPortals && !portalsAnimating)))) {
+      if (lastRearMultiplayer !== multiplayer || lastRearLocalCombat !== localCombat
+        || lastRearTrackDetailReduced !== trackDetailReduced || now - lastRearTime >= rearInterval
+        || (!trackDetailReduced && (lastRearStandardCraftOnly !== standardCraftOnly || lastRearPowerups !== powerupIds
+          || lastRearPortals !== portalIds || lastRearTargetIds !== rearTargetIds || (wasAnimatingPortals && !portalsAnimating)))) {
         lastRearTime = now;
         lastRearMultiplayer = multiplayer;
         lastRearLocalCombat = localCombat;
@@ -5844,7 +5885,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const cosPitch = Math.cos(ship.pitch);
     const sinRoll = Math.sin(ship.bank);
     const cosRoll = Math.cos(ship.bank);
-    const nextBackgroundKey = [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
+    const nextBackgroundKey = lightMirror ? '' : [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
       qualityLevel, width, height, ratio, terrainRange, roadRange, gateRange, Boolean(multiplayer),
       multiplayer && trackDetailReduced].join('|');
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
@@ -5854,6 +5895,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       repeatedBackground = 0;
     }
     const useBackground = backgroundBitmap !== null;
+    const drawScenery = !lightMirror && !useBackground;
 
     function cameraPoint(x, y, z, target = {}) {
       const dx = x - ship.x;
@@ -5922,7 +5964,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     context.rotate(ship.bank);
     context.translate(-width / 2, -middleY);
 
-    if (!useBackground && !multiplayer) {
+    if (drawScenery && !multiplayer) {
       const sky = context.createLinearGradient(0, horizon - height, 0, horizon + 50);
       sky.addColorStop(0, '#07111e');
       sky.addColorStop(0.5, '#152b3d');
@@ -5972,7 +6014,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     // Sample heights and lighting once on a world grid. Camera motion only
     // changes the projection, so ridges cannot change shape between frames.
     const surface = [];
-    if (!useBackground && !multiplayer) {
+    if (drawScenery && !multiplayer) {
       const firstX = Math.floor((ship.x - terrainRange) / CHUNK_SIZE);
       const lastX = Math.floor((ship.x + terrainRange) / CHUNK_SIZE);
       const firstZ = Math.floor((ship.z - terrainRange) / CHUNK_SIZE);
@@ -6159,9 +6201,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
     }
 
-    if (!useBackground && multiplayer) {
+    if (drawScenery && multiplayer) {
       drawTube();
-    } else if (!useBackground) {
+    } else if (drawScenery) {
       for (const cell of surface) {
         const distance = cell.distance;
         const haze = Math.max(0, (distance - terrainFadeStart) / (terrainRange - terrainFadeStart));
@@ -6331,7 +6373,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         ship.z + forward * cosYaw - side * sinYaw);
     }
 
-    if (!useBackground && !multiplayer) {
+    if (drawScenery && !multiplayer) {
       const roadSegments = [];
       const roadStep = quality.roadStep;
       const first = Math.floor((ship.z - roadRange) / roadStep) * roadStep;
@@ -6360,7 +6402,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     // Capture only the background, before any gates or spacecraft are painted.
     // A moving camera never copies pixels or builds a backup surface. Bound the
     // optional opaque bitmap to16MB even on very large/high-DPI displays.
-    if (!useBackground && repeatedBackground >= 2 && canvas.width * canvas.height <= 4000000) {
+    if (drawScenery && repeatedBackground >= 2 && canvas.width * canvas.height <= 4000000) {
       let bitmap = null;
       if (typeof OffscreenCanvas !== 'undefined') bitmap = new OffscreenCanvas(canvas.width, canvas.height);
       else if (typeof document !== 'undefined') {
@@ -6492,7 +6534,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (!screen || screen.depth > gateDrawRange) return;
       const margin = gate.radius * focal / screen.depth * 3 + 32;
       if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) return;
-      if ((!multiplayer || isRune) && !visible(gate, screen, multiplayer && isRune)) return;
+      // Without a wall mesh, test each ring centre once instead of ray marching
+      // every projected edge. Ship visibility and missile locks stay independent.
+      if ((!multiplayer || isRune || lightMirror) && !visible(gate, screen, multiplayer && isRune)) return;
       gates.push({ gate, index, isRune, screen });
     }
     function addRune(index) {
@@ -6506,14 +6550,14 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     for (let index = firstGate; index <= lastGate; index += 1) {
       addGate(ringAt(index, multiplayer, activeCourse), index, false);
-      if (!denseRunes && index % 2 === 0) addRune(index / 2);
+      if (!lightMirror && !denseRunes && index % 2 === 0) addRune(index / 2);
     }
-    if (denseRunes) {
+    if (!lightMirror && denseRunes) {
       const { from, to } = multiplayerRuneWindow(ship.z - gateDrawRange, ship.z + gateDrawRange, activeCourse);
       for (let index = from; index <= to; index += 1) addRune(index);
     }
 
-    if (multiplayer || localCombat) {
+    if (!lightMirror && (multiplayer || localCombat)) {
       for (const powerup of racePowerups) {
         if (!Object.hasOwn(POWERUP_STYLE, powerup.kind) || ![powerup.x, powerup.y, powerup.z, powerup.radius].every(Number.isFinite)
           || powerup.radius <= 0) continue;
@@ -6527,7 +6571,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         gates.push({ gate: powerup, screen, centre, isPowerup: true });
       }
     }
-    if (multiplayer) {
+    if (!lightMirror && multiplayer) {
       for (const portal of racePortals) {
         const { x, altitude: y, z, radius, heading, pitch } = portal;
         if (![x, y, z, radius, heading, pitch].every(Number.isFinite) || radius <= 0) continue;
@@ -6618,7 +6662,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
           ? [face.tint[2] * 0.8, face.tint[1] * 0.93, face.tint[0]] : face.tint;
         faces.push({ corners, tint, emission: face.emission ?? 0, depth });
       }
-      const powered = !craft.crashState;
+      const powered = !lightMirror && !craft.crashState;
       const speedRatio = clamp(craft.speed / MAX_SPEED, 0, 1);
       const rearFacing = (ship.x - craft.x) * forward.x
         + (ship.altitude - craft.altitude) * forward.y + (ship.z - craft.z) * forward.z < 0;
@@ -6692,7 +6736,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const centre = cameraPoint(craft.x, craft.altitude, craft.z);
       if (centre.depth >= NEAR_PLANE && centre.depth < (locked ? LOCK_DRAW_RANGE : rivalRange)) {
         const screen = perspective(centre);
-        const model = standardCraftOnly || (!multiplayer && craft === rival) ? standardCraftModel : craftModelFor(modelId);
+        const model = lightMirror || standardCraftOnly || (!multiplayer && craft === rival) ? standardCraftModel : craftModelFor(modelId);
         const margin = model.bounds * focal / screen.depth * SHIP_MODEL_SCALE + 28;
         if (screen.x > -margin && screen.x < width + margin && screen.y > -margin && screen.y < height + margin
           && visible({ x: craft.x, y: craft.altitude, z: craft.z, screen })) {
@@ -6745,7 +6789,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const passed = isCourseRing && ship.clearedRings.has(index);
       const struck = isCourseRing && ship.touchingRings.has(index);
       const radius = multiplayer && isCourseRing ? gate.radius - gate.tube - 26 : gate.radius;
-      if (multiplayer && !isRune && !isFinish && occludedTubeObject(gate.x, gate.y, gate.z, radius)) continue;
+      if (multiplayer && !lightMirror && !isRune && !isFinish && occludedTubeObject(gate.x, gate.y, gate.z, radius)) continue;
       const projectedRadius = radius * scale;
       const reduceRing = trackDetailReduced && isCourseRing && !isFinish;
       const regularSides = clamp(Math.ceil(projectedRadius * 0.7), quality.ringMin, quality.ringMax);
@@ -6881,7 +6925,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
               bSide = mix(bSide, aSide, t); bUp = mix(bUp, aUp, t); bDepth = NEAR_PLANE;
               uncut = false;
             }
-            if (multiplayer && !isRune) {
+            if (multiplayer && !lightMirror && !isRune) {
               drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth);
               if (bDepth !== depth) priorTubeVisibility = undefined;
             } else {
@@ -6938,6 +6982,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     context.restore();
+    if (lightMirror) return;
     if (vignette) context.drawImage(vignette, 0, 0, width, height);
     else {
       const shade = context.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
@@ -7237,6 +7282,7 @@ const COURSE_LIMIT_NEAR = -6500;
 const COURSE_LIMIT_FAR = 90000;
 const TURN_APPROACH_RANGE = 3500;
 const TURN_ALTITUDE = 1700;
+const RIVAL_RECOVERY_SECONDS = 3;
 const CONTROL_RESPONSE = { throttle: 2.1, strafe: 4.5, yaw: 3.8, pitch: 4.2, lift: 4.5 };
 const DEFAULT_AI_SKILL = 3;
 const FLIGHT_SKILLS = [
@@ -7265,13 +7311,17 @@ function coursePoint(z) {
   return { x: near.x + (far.x - near.x) * fraction, y: near.y + (far.y - near.y) * fraction };
 }
 
-function spawnPilot(ahead, right, height) {
+function spawnShip(ahead, right, height) {
   const ship = createFlightState();
   ship.x += Math.sin(ship.heading) * ahead + Math.cos(ship.heading) * right;
   ship.z += Math.cos(ship.heading) * ahead - Math.sin(ship.heading) * right;
   ship.altitude += height;
   ship.clearance = ship.altitude - terrainHeight(ship.x, ship.z);
-  return { ship, nextRing: 0, complete: false, elapsed: 0, direction: 1, turn: null,
+  return ship;
+}
+
+function spawnPilot(ahead, right, height) {
+  return { ship: spawnShip(ahead, right, height), nextRing: 0, complete: false, elapsed: 0, direction: 1, turn: null,
     input: { throttle: 0, strafe: 0, yaw: 0, pitch: 0, lift: 0 } };
 }
 
@@ -7296,7 +7346,7 @@ function createAIRivals(playerModelId, value = DEFAULT_AI_SKILL) {
     const pilot = spawnPilot(profile.ahead, profile.right, profile.height);
     const modelId = availableModels[slot];
     pilot.ship.modelId = modelId;
-    return { ...pilot, id: `ai-${slot + 1}`, name: profile.name, slot, modelId, profile, skill };
+    return { ...pilot, id: `ai-${slot + 1}`, name: profile.name, slot, modelId, profile, skill, wreckedFor: 0 };
   });
 }
 
@@ -7382,9 +7432,24 @@ function readAIPilot(pilot, opponent, rivals, difficulty) {
 }
 
 function updateAIPilot(pilot, delta, opponent = null, rivals = []) {
-  const { ship, input } = pilot;
-  if (ship.crashState === 'wrecked') return;
+  const { ship, profile, input } = pilot;
   const dt = clamp(delta, 0, 0.05);
+  if (ship.crashState === 'wrecked') {
+    if (!profile) return;
+    pilot.wreckedFor += dt;
+    if (pilot.wreckedFor + 1e-9 < RIVAL_RECOVERY_SECONDS) {
+      updateFlight(ship, input, dt);
+      return;
+    }
+    const { score, clearedRings, missedRings, collectedRunes } = ship;
+    const spawn = spawnShip(profile.ahead, profile.right, profile.height);
+    Object.assign(ship, spawn, { score, clearedRings, missedRings, collectedRunes, overdriveRemainingMs: 0 });
+    for (const axis in input) input[axis] = 0;
+    pilot.direction = 1;
+    pilot.turn = null;
+    pilot.wreckedFor = 0;
+    return;
+  }
   pilot.elapsed += dt;
   const difficulty = FLIGHT_SKILLS[(pilot.skill ?? DEFAULT_AI_SKILL) - 1];
   const target = readAIPilot(pilot, opponent, rivals, difficulty);
@@ -7864,40 +7929,56 @@ const courseMapModule = (() => {
 const { clamp, multiplayerTubeCenterline, MULTIPLAYER_FINISH_INDEX, ringAt } = gameFlight;
 const MAP_SAMPLES = MULTIPLAYER_FINISH_INDEX * 4;
 const END_PADDING = 18;
-const SIDE_PADDING = 10;
+const SIDE_PADDING = 5.5;
 const POSITION_STEPS_PER_PIXEL = 4;
-const OWN_COLOR = '#94ffe2';
-const MARKER_COLORS = { active: '#ffd88a', finished: '#edf5ff', eliminated: '#ff9290' };
+const PILOT_COLORS = ['#55e6ff', '#ffc14f', '#f78bff', '#9af672', '#ff7970', '#ac9cff'];
+const MARKER_SPACING = 9.75;
+
+function pilotColorsFor(pilots) {
+  // Older servers also send pilots in registration order, before ranking.
+  return new Map(pilots.map(({ id, slot }, index) => [id, PILOT_COLORS[slot] ?? PILOT_COLORS[index]]));
+}
 
 function layoutCourse(course, width, height) {
   const start = ringAt(0, true, course);
   const finish = ringAt(MULTIPLAYER_FINISH_INDEX, true, course);
   const distance = finish.z - start.z;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  const axis = Array.from({ length: MAP_SAMPLES + 1 }, (_, index) => {
+  const samples = Array.from({ length: MAP_SAMPLES + 1 }, (_, index) => {
     const z = start.z + distance * index / MAP_SAMPLES;
-    const sample = multiplayerTubeCenterline(z, course);
-    const extent = Number.isFinite(sample.slopeX) ? Math.hypot(1, sample.slopeX) * sample.radius : sample.radius;
-    minX = Math.min(minX, sample.x - extent);
-    maxX = Math.max(maxX, sample.x + extent);
-    return sample.x;
+    return multiplayerTubeCenterline(z, course).x;
   });
-  const mapWidth = width - SIDE_PADDING * 2;
+  // Average nearby bends once. A marker then follows the same drawn route
+  // as the track, including on narrow screens with many turns per pixel.
+  const axis = samples.map((_, index) => {
+    let sum = 0;
+    for (let offset = -8; offset <= 8; offset += 1) {
+      sum += samples[clamp(index + offset, 0, MAP_SAMPLES)] * (9 - Math.abs(offset));
+    }
+    return sum / 81;
+  });
   const mapHeight = height - END_PADDING * 2;
-  const xAt = x => SIDE_PADDING + clamp((x - minX) / Math.max(1, maxX - minX), 0, 1) * mapWidth;
-  const yAt = z => height - END_PADDING - clamp((z - start.z) / distance, 0, 1) * mapHeight;
-  return { start, finish, axis, xAt, yAt };
+  const high = Math.max(...axis);
+  const middle = (Math.min(...axis) + high) / 2;
+  const scale = Math.min(width * 0.24, mapHeight * 0.045) / Math.max(1, high - middle);
+  const route = axis.map(x => width / 2 + (x - middle) * scale);
+  const progress = z => clamp((z - start.z) / distance, 0, 1);
+  const yAt = z => height - END_PADDING - progress(z) * mapHeight;
+  function xAt(z) {
+    const position = progress(z) * MAP_SAMPLES;
+    const i = Math.min(MAP_SAMPLES - 1, Math.floor(position));
+    return route[i] + (route[i + 1] - route[i]) * (position - i);
+  }
+  return { start, finish, route, xAt, yAt };
 }
 
 function paintCourse(context, layout, width, height) {
-  const { axis, finish, start, xAt, yAt } = layout;
+  const { route, finish, start, xAt, yAt } = layout;
   const step = (finish.z - start.z) / MAP_SAMPLES;
   context.lineJoin = 'round';
   context.lineCap = 'round';
   context.beginPath();
-  context.moveTo(xAt(axis[0]), yAt(start.z));
-  for (let i = 1; i < axis.length; i += 1) context.lineTo(xAt(axis[i]), yAt(start.z + i * step));
+  context.moveTo(route[0], yAt(start.z));
+  for (let i = 1; i < route.length; i += 1) context.lineTo(route[i], yAt(start.z + i * step));
   context.lineWidth = 9;
   context.strokeStyle = '#66bea957';
   context.stroke();
@@ -7912,10 +7993,10 @@ function paintCourse(context, layout, width, height) {
   context.textBaseline = 'middle';
   context.font = '700 8px ui-monospace, monospace';
   for (const [point, label, color, textY] of [
-    [start, 'START', OWN_COLOR, height - 7],
-    [finish, 'FINISH', '#ffdf9a', 7],
+    [start, 'START', '#b3e0d9', height - 7],
+    [finish, 'FINISH', '#e9fff8', 7],
   ]) {
-    const x = xAt(point.x);
+    const x = xAt(point.z);
     const y = yAt(point.z);
     context.fillStyle = color;
     context.fillRect(x - 5, y - 1, 10, 2);
@@ -7923,7 +8004,24 @@ function paintCourse(context, layout, width, height) {
   }
 }
 
-function createCourseMap(canvas) {
+function separateMarkers(markers, width) {
+  if (markers.length < 2) return;
+  const ordered = [...markers].sort((a, b) => a.y - b.y);
+  for (let first = 0; first < ordered.length;) {
+    let end = first + 1;
+    while (end < ordered.length && ordered[end].y - ordered[end - 1].y < MARKER_SPACING) end += 1;
+    if (end - first > 1) {
+      const cluster = ordered.slice(first, end).sort((a, b) => a.slot - b.slot);
+      const span = Math.min(width - SIDE_PADDING * 2, (cluster.length - 1) * MARKER_SPACING);
+      const center = cluster.reduce((sum, marker) => sum + marker.x, 0) / cluster.length;
+      const left = clamp(center - span / 2, SIDE_PADDING, width - SIDE_PADDING - span);
+      cluster.forEach((marker, index) => { marker.x = left + index * span / (cluster.length - 1); });
+    }
+    first = end;
+  }
+}
+
+function createCourseMap(canvas, requestRedraw) {
   const context = canvas?.getContext('2d');
   const document = canvas?.ownerDocument;
   const base = document?.createElement('canvas');
@@ -7937,11 +8035,14 @@ function createCourseMap(canvas) {
   let bounds;
   const ViewResizeObserver = document?.defaultView?.ResizeObserver;
   if (context && ViewResizeObserver) {
-    const observer = new ViewResizeObserver(([entry]) => { bounds = entry.contentRect; });
+    const observer = new ViewResizeObserver(([entry]) => {
+      bounds = entry.contentRect;
+      if (bounds.width && bounds.height) requestRedraw?.();
+    });
     observer.observe(canvas);
   }
 
-  function draw(course, ownShip, peers = [], match = null, ownId = null) {
+  function draw(course, ownShip, peers = [], match = null, ownId = null, colors) {
     if (!context) return;
     const size = bounds ?? canvas.getBoundingClientRect();
     const nextWidth = Math.round(size.width);
@@ -7966,39 +8067,52 @@ function createCourseMap(canvas) {
       }
     }
 
+    colors ??= pilotColorsFor([{ id: ownId }, ...peers]);
     const markers = [];
     const addMarker = (ship, id, own = false) => {
       const status = match?.pilots?.find(pilot => pilot.id === id)?.status;
       if (!Number.isFinite(ship?.x) || !Number.isFinite(ship?.z) || status === 'disconnected') return;
-      const x = Math.round(layout.xAt(ship.x) * POSITION_STEPS_PER_PIXEL) / POSITION_STEPS_PER_PIXEL;
       const z = status === 'finished' ? layout.finish.z : ship.z;
+      const x = Math.round(layout.xAt(z) * POSITION_STEPS_PER_PIXEL) / POSITION_STEPS_PER_PIXEL;
       const y = Math.round(layout.yAt(z) * POSITION_STEPS_PER_PIXEL) / POSITION_STEPS_PER_PIXEL;
-      const color = own ? OWN_COLOR : MARKER_COLORS[ship.crashState ? 'eliminated' : status] ?? MARKER_COLORS.active;
-      markers.push({ x, y, color, own });
+      const color = colors.get(id) ?? PILOT_COLORS[0];
+      const out = Boolean(ship.crashState) || status === 'eliminated';
+      markers.push({ x, y, color, own, out, slot: PILOT_COLORS.indexOf(color) });
     };
     for (const peer of peers) addMarker(peer.ship, peer.id);
     addMarker(ownShip, ownId, true);
     const key = JSON.stringify(markers);
     if (key === markerKey) return;
     markerKey = key;
+    separateMarkers(markers, width);
     context.clearRect(0, 0, width, height);
     if (baseContext) context.drawImage(base, 0, 0, width, height);
     else paintCourse(context, layout, width, height);
-    for (const { x, y, color, own } of markers) {
+    for (const { x, y, color, own, out } of markers) {
       context.beginPath();
-      context.arc(x, y, own ? 4.25 : 2.7, 0, Math.PI * 2);
-      context.fillStyle = own ? '#142f34' : color;
+      context.arc(x, y, own ? 4.5 : 3.75, 0, Math.PI * 2);
+      context.fillStyle = color;
       context.fill();
-      context.lineWidth = own ? 2 : 1;
-      context.strokeStyle = own ? color : '#16262d';
+      context.lineWidth = own ? 1.75 : 1;
+      context.strokeStyle = own ? '#ffffff' : '#102331';
       context.stroke();
+      if (out) {
+        context.beginPath();
+        context.moveTo(x - 2, y - 2);
+        context.lineTo(x + 2, y + 2);
+        context.moveTo(x + 2, y - 2);
+        context.lineTo(x - 2, y + 2);
+        context.strokeStyle = '#401d28';
+        context.lineWidth = 1.5;
+        context.stroke();
+      }
     }
   }
 
   return { draw };
 }
 
-return {createCourseMap};
+return {pilotColorsFor, createCourseMap};
 })();
 
 const adaptiveGraphics = (() => {
@@ -8638,7 +8752,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       }
     }
     receiveCombat(session, snapshot.combat, sentAt, receivedAt);
-    onSnapshot?.(snapshot, changed, needsFrame || changed);
+    // Rune durations were measured when the server sent this pose. Don't
+    // extend their protection by the network delay or the combat replay buffer.
+    const measuredAt = Number.isFinite(snapshot.combat?.time) && Number.isFinite(session.combatOffset)
+      ? Math.min(receivedAt, snapshot.combat.time + session.combatOffset) : sampleTime;
+    onSnapshot?.(snapshot, changed, needsFrame || changed, measuredAt);
   }
 
   function reset() {
@@ -9023,7 +9141,7 @@ const { createRenderer } = gameRenderer;
 const { createAIRivals, normalizeAISkill, setAIRivalSkill, updateAIPilot } = gamePilot;
 const { createAICombat } = aiCombatModule;
 const { createAIRunes } = aiRunesModule;
-const { createCourseMap } = courseMapModule;
+const { createCourseMap, pilotColorsFor } = courseMapModule;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
 const { normalizeCraftModelId } = craftModels;
 const { createAccountMenu } = accounts;
@@ -9032,7 +9150,7 @@ const canvas = document.querySelector('#game');
 const gameSurface = document.querySelector('.game-shell');
 const rearCanvas = document.querySelector('#rear-view');
 const courseMapPanel = document.querySelector('#course-map');
-const courseMap = createCourseMap(document.querySelector('#course-map-canvas'));
+const courseMap = createCourseMap(document.querySelector('#course-map-canvas'), redraw);
 const rearMissileStatus = document.querySelector('#rear-missile');
 const rearMissileLabel = document.querySelector('#rear-missile-label');
 const rearMissileLockText = document.querySelector('#rear-missile-lock');
@@ -9126,6 +9244,7 @@ const defaultRoomInviteDismiss = document.querySelector('#default-room-invite-di
 const roomCountdown = document.querySelector('#multiplayer-countdown');
 const roomCountdownText = document.querySelector('#multiplayer-countdown-text');
 const roomRoster = document.querySelector('#multiplayer-roster');
+const roomRosterHeading = document.querySelector('#multiplayer-roster-heading');
 const roomRosterList = document.querySelector('#multiplayer-roster-list');
 const graphics = createAdaptiveGraphics(1);
 const renderer = createRenderer(canvas, graphics.level, { rearCanvas });
@@ -9190,6 +9309,7 @@ let aiRunes = null;
 let aiRosterSignature = '';
 let remotePilots = [];
 let courseMapPilots = [];
+let roomPilotColors = new Map();
 let roomMoving = false;
 let lastLockId = null;
 let portalWeaponsReadyAt = 0;
@@ -9419,13 +9539,13 @@ const room = createMultiplayer({
     lastLockId = lockId;
     shell.classList.toggle('is-targeted', Boolean(combat?.targeted) && !flight.crashState && !finishView);
   },
-  onSnapshot(snapshot, changed, needsFrame) {
+  onSnapshot(snapshot, changed, needsFrame, measuredAt) {
     if (roomMenuCode.textContent !== snapshot.code) roomMenuCode.textContent = snapshot.code;
     roomPilotCount = snapshot.players.length;
     const count = `${roomPilotCount} / 6`;
     if (roomCount.textContent !== count) roomCount.textContent = count;
-    showRoomMatch(snapshot.match || null);
-    receiveRacePowerups(snapshot.racePowerups);
+    showRoomMatch(snapshot.match || null, snapshot.players);
+    receiveRacePowerups(snapshot.racePowerups, measuredAt);
     updateAutoFire();
     updatePrivateRaceButton();
     if (defaultRoomInvitation) showDefaultRoomInvitation();
@@ -9693,11 +9813,11 @@ function updateText(element, value) {
   if (element.textContent !== text) element.textContent = text;
 }
 
-function receiveRacePowerups(pickups) {
+function receiveRacePowerups(pickups, measuredAt = performance.now()) {
   racePowerups = pickups ?? null;
   const now = performance.now();
-  shieldEndsAt = now + (racePowerups?.shieldMs ?? 0);
-  overdriveEndsAt = now + (racePowerups?.overdriveMs ?? 0);
+  shieldEndsAt = measuredAt + (racePowerups?.shieldMs ?? 0);
+  overdriveEndsAt = measuredAt + (racePowerups?.overdriveMs ?? 0);
   flight.shieldRemainingMs = Math.max(0, shieldEndsAt - now);
   let mask = -1;
   if (racePowerups) {
@@ -9764,7 +9884,7 @@ function shortGap(gap) {
   return gap.replace(/ (?:ahead|behind)$/, '');
 }
 
-function showRoomMatch(match) {
+function showRoomMatch(match, players = []) {
   const previousPhase = roomMatch?.phase;
   const previousRaceId = roomMatch?.raceId;
   const phase = match?.phase;
@@ -9779,18 +9899,26 @@ function showRoomMatch(match) {
   }
   updateRoomAutoExit();
 
-  const showRoster = phase === 'racing' || phase === 'finished';
+  // A private room can accept new players before a new race replaces the old results.
+  const backInLobby = phase === 'finished' && match.privateRace && players.length > 0
+    && (dismissedPrivateRaceId === match.raceId || players.some(player => !match.pilots.some(p => p.id === player.id)));
+  const racing = phase === 'racing' || (phase === 'finished' && !backInLobby);
+  const members = backInLobby ? players : match?.pilots ?? players;
+  roomPilotColors = pilotColorsFor(members);
+  const showRoster = members.length > 0;
   if (roomRoster.hidden === showRoster) roomRoster.hidden = !showRoster;
+  updateText(roomRosterHeading, racing ? 'RACE STANDINGS' : 'ROOM');
   const own = roomPilot();
-  const pilots = showRoster ? [...match.pilots].sort((first, second) => (first.place ?? Infinity) - (second.place ?? Infinity)) : [];
+  const pilots = racing ? [...members].sort((first, second) => (first.place ?? Infinity) - (second.place ?? Infinity)) : members;
   opponentGaps = new Map();
   const standings = pilots.map(pilot => {
     const isOwn = pilot.id === room.playerId;
     const status = pilot.status === 'eliminated' ? 'Out' : pilot.status === 'disconnected' ? 'Left' : '';
-    const name = isOwn && pilot.place ? `#${pilot.place} ${pilot.name} · You` : pilot.name;
-    const detail = status || (isOwn ? (pilot.status === 'finished' ? 'Finished' : '') : pilotGap(pilot, own));
+    const rank = isOwn && racing && pilot.place ? `#${pilot.place} ` : '';
+    const name = isOwn ? `${rank}${pilot.name} · You` : pilot.name;
+    const detail = status || (isOwn ? (pilot.status === 'finished' ? 'Finished' : '') : racing ? pilotGap(pilot, own) : '');
     if (!isOwn && detail && !status) opponentGaps.set(pilot.id, shortGap(detail));
-    return { name, detail, isOwn, status: pilot.status };
+    return { name, detail, isOwn, status: pilot.status ?? 'active', color: roomPilotColors.get(pilot.id) };
   });
   const signature = standings.length ? JSON.stringify(standings) : '';
   if (signature === rosterSignature) return;
@@ -9799,25 +9927,41 @@ function showRoomMatch(match) {
 }
 
 function renderPilotRoster(list, standings) {
-  list.replaceChildren(...standings.map(pilot => {
-    const row = document.createElement('li');
-    row.dataset.status = pilot.status;
-    if (pilot.isOwn) row.dataset.own = 'true';
-    const name = document.createElement('span');
-    name.textContent = pilot.name;
-    name.title = pilot.name;
-    row.append(name);
-    if (pilot.detail) {
-      const detail = document.createElement('small');
+  if (list.children?.length !== standings.length) {
+    list.replaceChildren(...standings.map(() => {
+      const row = document.createElement('li');
+      row.append(document.createElement('span'));
+      return row;
+    }));
+  }
+  standings.forEach((pilot, index) => {
+    const row = list.children[index];
+    if (row.dataset.status !== pilot.status) row.dataset.status = pilot.status;
+    if (pilot.color && row.style.getPropertyValue('--pilot-color') !== pilot.color) {
+      row.style.setProperty('--pilot-color', pilot.color);
+    }
+    if (Boolean(row.dataset.own) !== Boolean(pilot.isOwn)) {
+      if (pilot.isOwn) row.dataset.own = 'true';
+      else delete row.dataset.own;
+    }
+    const [name, existing] = row.children;
+    if (name.title !== pilot.name) {
+      name.textContent = pilot.name;
+      name.title = pilot.name;
+    }
+    if (!pilot.detail) {
+      if (existing) row.replaceChildren(name);
+    } else if (existing?.title !== pilot.detail) {
+      const detail = existing ?? document.createElement('small');
       detail.textContent = shortGap(pilot.detail);
       detail.title = pilot.detail;
       detail.setAttribute('aria-label', pilot.detail);
-      if (pilot.detail.startsWith('+')) detail.dataset.gap = 'ahead';
-      if (pilot.detail.startsWith('−')) detail.dataset.gap = 'behind';
-      row.append(detail);
+      const gap = pilot.detail.startsWith('+') ? 'ahead' : pilot.detail.startsWith('−') ? 'behind' : '';
+      if (gap) detail.dataset.gap = gap;
+      else delete detail.dataset.gap;
+      if (!existing) row.append(detail);
     }
-    return row;
-  }));
+  });
 }
 
 function showRaceStandings(match, own) {
@@ -10080,10 +10224,6 @@ function updateAIRoster() {
   renderPilotRoster(aiRosterList, standings);
 }
 
-function aiIsFlying() {
-  return aiRivals.some(pilot => pilot.ship.crashState !== 'wrecked');
-}
-
 function hasVisibleShots(shots, time) {
   return Boolean(shots?.some(shot => {
     const tailTime = shot.hitShip || shot.wallImpact || shot.flight?.wallImpact ? MISSILE_IMPACT_MS : LASER_TAIL_MS;
@@ -10096,13 +10236,14 @@ function sceneIsMoving() {
   const serverTime = aiCombat ? combat?.time : room.combatTime;
   const shotsMoving = hasVisibleShots(combat?.shots, serverTime);
   if (finishView) return finishView.elapsed < FINISH_FLYBY_SECONDS || roomMoving || shotsMoving;
-  if (shotsMoving || renderer.portalsAnimating) return true;
+  // Wrecked AI pilots still need simulation steps for their recovery timers.
+  if (shotsMoving || renderer.portalsAnimating || aiRivals.length) return true;
   if (room.active && !room.poseRelay) return roomMoving;
-  if (flight.crashState === 'wrecked') return roomMoving || aiIsFlying();
+  if (flight.crashState === 'wrecked') return roomMoving;
   return flight.crashState === 'falling' || Math.abs(flight.speed) > 0.001
     || Math.abs(flight.lateralSpeed) > 0.001 || Math.abs(flight.verticalSpeed ?? 0) > 0.001 || Math.abs(flight.bank) > 0.001
     || Math.abs(flight.cameraFov - BASE_FOV) > 0.01
-    || roomMoving || aiIsFlying();
+    || roomMoving;
 }
 
 function resetFlightAtStart(spawn, previous = null, multiplayer = true) {
@@ -10300,7 +10441,7 @@ function drawFrame(time, moving) {
     racePowerups: aiRunes?.visible ?? visibleRacePowerups,
     portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
   });
-  if (!courseMapPanel.hidden) courseMap.draw(roomCourse, viewShip, courseMapPilots, roomMatch, room.playerId);
+  if (!courseMapPanel.hidden) courseMap.draw(roomCourse, viewShip, courseMapPilots, roomMatch, room.playerId, roomPilotColors);
   updateRearMissileReadout();
   updateAutoFire();
   combatWasOnScreen = hasVisibleShots(laserShots, serverTime);

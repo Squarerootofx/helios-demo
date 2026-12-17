@@ -531,13 +531,14 @@ function createFlightState(multiplayer = false, course = null) {
 }
 
 function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = true, shielded = state.shieldRemainingMs > 0) {
-  state.hull = Math.max(0, state.hull - amount * (shielded ? SHIELD_DAMAGE_MULTIPLIER : 1));
   if (slowsShip) {
     state.speed *= IMPACT_SPEED_FACTOR;
     state.lateralSpeed *= IMPACT_SPEED_FACTOR;
     state.verticalSpeed = (state.verticalSpeed ?? 0) * IMPACT_SPEED_FACTOR;
     state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
   }
+  if (amount === 0) return;
+  state.hull = Math.max(0, state.hull - amount * (shielded ? SHIELD_DAMAGE_MULTIPLIER : 1));
   state.damageFlash = 0.42;
   state.hullWarning = warning;
   state.impactX = impactX;
@@ -732,13 +733,14 @@ function updateFall(state, dt, multiplayer, course) {
     : state.altitude - terrainHeight(state.x, state.z);
 }
 
-function updateRings(state, previous, multiplayer, course) {
+function updateRings(state, previous, multiplayer, course, shieldedWall) {
   const reach = MAX_RING_RADIUS * (multiplayer ? MULTIPLAYER_RING_SCALE : 1) + SHIP_RADIUS + 230;
   const spacing = multiplayer ? MULTIPLAYER_GATE_SPACING : GATE_SPACING;
   const window = multiplayer ? multiplayerRingWindow(state.z) : { from: -Infinity, to: Infinity };
   const from = Math.max(window.from, Math.ceil((Math.min(previous.z, state.z) - reach) / spacing));
   const to = Math.min(window.to, Math.floor((Math.max(previous.z, state.z) + reach) / spacing));
   const touching = new Set();
+  let hitRim = false;
   const pathX = state.x - previous.x;
   const pathY = state.altitude - previous.y;
   const pathZ = state.z - previous.z;
@@ -793,7 +795,8 @@ function updateRings(state, previous, multiplayer, course) {
         const impactX = cameraSide * Math.cos(state.bank) + cameraUp * Math.sin(state.bank);
         const impactY = cameraUp * Math.cos(state.bank) - cameraSide * Math.sin(state.bank);
         const length = Math.hypot(impactX, impactY) || 1;
-        damage(state, RING_DAMAGE, 'RING IMPACT', sideOfRim * impactX / length, sideOfRim * impactY / length);
+        damage(state, shieldedWall ? 0 : RING_DAMAGE, 'RING IMPACT', sideOfRim * impactX / length, sideOfRim * impactY / length);
+        hitRim = true;
       }
       if (state.crashState) break;
     } else if (throughOpening && !state.clearedRings.has(index)) {
@@ -804,6 +807,7 @@ function updateRings(state, previous, multiplayer, course) {
     }
   }
   state.touchingRings = touching;
+  return hitRim;
 }
 
 function updateRunes(state, previous, multiplayer, course) {
@@ -967,10 +971,12 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.trackOffset = Math.abs(state.x - (multiplayer && course ? multiplayerTubeCenterline(state.z, course).x : trackX(state.z)));
   const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
-  const hullBeforeRings = state.hull;
-  if (dt > 0 && !state.crashState) updateRings(state, previous, multiplayer, course);
-  if (tubeImpact && !wasTouchingTube && state.hull === hullBeforeRings) {
-    damage(state, TUBE_IMPACT_DAMAGE, 'TUBE IMPACT', tubeImpact.x, tubeImpact.y);
+  // A checkpoint rim can share the wall surface. Treat that overlap as one
+  // protected collision while keeping the usual speed loss and rebound.
+  const shieldedWall = state.tubeContact && state.shieldRemainingMs > 0;
+  const hitRim = dt > 0 && !state.crashState && updateRings(state, previous, multiplayer, course, shieldedWall);
+  if (tubeImpact && !wasTouchingTube && !hitRim) {
+    damage(state, shieldedWall ? 0 : TUBE_IMPACT_DAMAGE, 'TUBE IMPACT', tubeImpact.x, tubeImpact.y);
   }
   if (dt > 0 && !state.crashState) updateRunes(state, previous, multiplayer, course);
   if (tubeImpact) {
@@ -1047,6 +1053,8 @@ const PORTAL_SWEEP_TOLERANCE = 125;
 const PORTAL_COOLDOWN_MS = 1500;
 const PORTAL_SNAP_MS = 125;
 const PORTAL_EXIT_CLEARANCE = 40;
+const BOT_PORTAL_APPROACH_DISTANCE = 2000;
+const BOT_PORTAL_USE_DISTANCE = 600;
 const PORTAL_FINISH_CLEARANCE = 180;
 const PORTAL_FINISH_FALLBACK_DISTANCE = 1000;
 const PORTAL_MIN_GAIN = 15;
@@ -1325,8 +1333,8 @@ function raceStandings(room) {
   const ordered = [...pilots].sort((first, second) => groups[first.status] - groups[second.status]
     || (first.finishPlace ?? 0) - (second.finishPlace ?? 0)
     || second.progress - first.progress || first.slot - second.slot);
-  return pilots.map(({ id, name, status, progress, finishMs, elapsedMs, score, hitsDealt, hitsReceived, bot }) => ({
-    id, name, status, progress, finishMs, score, hitsDealt, hitsReceived, place: ordered.findIndex(pilot => pilot.id === id) + 1,
+  return pilots.map(({ id, name, slot, status, progress, finishMs, elapsedMs, score, hitsDealt, hitsReceived, bot }) => ({
+    id, name, slot, status, progress, finishMs, score, hitsDealt, hitsReceived, place: ordered.findIndex(pilot => pilot.id === id) + 1,
     ...(bot && { bot: true }),
     ...(elapsedMs !== undefined && { elapsedMs }),
     ...(match.phase === 'racing' && pilotCanRecover(room, match.pilots.get(id)) && { recoverable: true }),
@@ -1676,8 +1684,15 @@ function botFlightInput(room, player, now) {
   const missile = room.shots.find(shot => shot.kind === 'missile' && shot.targetId === player.id
     && !shot.hitShip && !shot.wallImpact && !shot.flight && shot.endTime > now && shot.startTime + 150 - bot.skill * 20 <= now);
   const dodge = missile ? (70 + bot.skill * 13) * (bot.index % 2 ? 1 : -1) : 0;
-  const lane = approachingFinish ? 0 : bot.lane + Math.sin(pace) * weave + dodge;
-  const height = approachingFinish ? 0 : bot.height + Math.cos(pace * 0.81) * weave - dodge * 0.5;
+  let lane = approachingFinish ? 0 : bot.lane + Math.sin(pace) * weave + dodge;
+  let height = approachingFinish ? 0 : bot.height + Math.cos(pace * 0.81) * weave - dodge * 0.5;
+  const gate = !approachingFinish && botPortalTarget(room, player, now);
+  if (gate) {
+    const targetCenter = multiplayerTubeCenterline(gate.z, room.course);
+    const approach = Math.max(0, Math.min(1, 1 - (gate.z - ship.z - 550) / (BOT_PORTAL_APPROACH_DISTANCE - 550)));
+    lane += (gate.x - targetCenter.x - lane) * approach;
+    height += (gate.altitude - targetCenter.y - height) * approach;
+  }
   const errorX = center.x + lane - ship.x;
   const errorY = center.y + height - ship.altitude;
   const bearing = Math.atan2(ahead.x - center.x + errorX * 0.50, preview);
@@ -1687,8 +1702,9 @@ function botFlightInput(room, player, now) {
     + Math.abs((ahead.slopeY ?? slopeY) - slopeY);
   const steering = 1.55 + 0.45 * bot.skill;
   const paceSpeed = 1400 + 110 * bot.skill + 45 * bot.index + 180 * Math.sin(pace * 0.49);
-  const speed = Math.min(MAX_SPEED - 120, paceSpeed - curvature * (850 - 75 * bot.skill) - Math.abs(headingError) * 550);
-  const gain = 1.20 + 0.24 * bot.skill;
+  const speed = Math.min(MAX_SPEED - 120, paceSpeed - curvature * (850 - 75 * bot.skill)
+    - Math.abs(headingError) * 550 - (gate ? 300 : 0));
+  const gain = (gate ? 3.2 : 1.20) + 0.24 * bot.skill;
   // Nose follows the curve ahead while lateral thrust corrects drift now.
   // Separate the two axes so the bots stay inside tight bends naturally.
   const sideways = slopeX * courseSpeed + errorX * gain - Math.sin(ship.heading) * ship.speed * Math.cos(ship.pitch);
@@ -2180,12 +2196,9 @@ function racePortalSnapshot(room, viewer, now) {
   return { leaderId, gates, jump: viewer.portalJump };
 }
 
-function portalDestination(room, player, next, now, sourceGapMs) {
-  const previous = player.ship;
-  if (!player.racePortals || previous.crashState || next.crashState || now < player.portalCooldownUntil
-    || !continuousPortalMotion(previous, next, now - player.poseReceivedAt, sourceGapMs)) return null;
+function portalExitForPilot(room, player, progress, now, minimumGain = PORTAL_MIN_GAIN) {
   const leader = racePortalLeader(room);
-  if (!leader || leader.id === player.id || leader.progress <= multiplayerRaceProgress(next, room.course)) return null;
+  if (!leader || leader.id === player.id || leader.progress <= progress + minimumGain) return null;
   const leaderPlayer = room.players.get(leader.id);
   const reference = leader.exit ?? delayedPortalExit(leaderPlayer, now);
   if (!reference) return null;
@@ -2194,12 +2207,41 @@ function portalDestination(room, player, next, now, sourceGapMs) {
   // before the tilted finish plane, even if the winner crawled over the line.
   const exit = finishPlaneDistance(finish, reference) <= -PORTAL_FINISH_CLEARANCE ? reference : portalCenter(finish.z - PORTAL_MIN_SPACING, room.course);
   const exitProgress = multiplayerRaceProgress(exit, room.course);
-  if (exitProgress < multiplayerRaceProgress(next, room.course) + PORTAL_MIN_GAIN || exitProgress >= leader.progress) return null;
+  if (exitProgress < progress + minimumGain || exitProgress >= leader.progress) return null;
+  return { exit, leader, leaderShip: leaderPlayer?.ship };
+}
 
+function portalIsAvailable(gate, player, leaderShip, now) {
+  return gate.opensAt !== null && gate.opensAt <= now && !player.usedPortals.has(gate.id)
+    && (!leaderShip || portalPlaneDepth(gate, leaderShip) > 0);
+}
+
+function botPortalTarget(room, player, now) {
+  if (!room.quick?.portalRace.enabled || !player.racePortals || player.ship.crashState
+    || now < player.portalCooldownUntil) return null;
+  const { ship } = player;
+  for (const gate of room.quick.portalRace.gates) {
+    if (gate.station > ship.z + BOT_PORTAL_APPROACH_DISTANCE) break;
+    if (gate.station < ship.z - PORTAL_MIN_SPACING || !portalIsAvailable(gate, player, null, now)
+      || portalPlaneDepth(gate, ship) > 0) continue;
+    const destination = portalExitForPilot(room, player, multiplayerRaceProgress(ship, room.course), now,
+      BOT_PORTAL_USE_DISTANCE + Math.max(0, gate.station - ship.z));
+    if (!destination) break;
+    if (portalIsAvailable(gate, player, destination.leader.exit ? null : destination.leaderShip, now)) return gate;
+  }
+  return null;
+}
+
+function portalDestination(room, player, previous, next, now, sourceGapMs) {
+  if (!room.quick?.portalRace.enabled || !player.racePortals || previous.crashState || next.crashState
+    || now < player.portalCooldownUntil || !continuousPortalMotion(previous, next, now - player.poseReceivedAt, sourceGapMs)) return null;
+  const destination = portalExitForPilot(room, player, multiplayerRaceProgress(next, room.course), now);
+  if (!destination) return null;
+  const { exit, leader, leaderShip } = destination;
   for (const gate of room.quick.portalRace.gates) {
     if (gate.station > Math.max(previous.z, next.z) + PORTAL_MIN_SPACING) break;
-    if (gate.station < Math.min(previous.z, next.z) - PORTAL_MIN_SPACING || gate.opensAt === null || gate.opensAt > now
-      || (!leader.exit && portalPlaneDepth(gate, leaderPlayer.ship) <= 0) || player.usedPortals.has(gate.id)) continue;
+    if (gate.station < Math.min(previous.z, next.z) - PORTAL_MIN_SPACING
+      || !portalIsAvailable(gate, player, leader.exit ? null : leaderShip, now)) continue;
     const crossing = portalPlaneCrossing(gate, previous, next);
     if (crossing === null || gate.opensAt > player.poseReceivedAt + (now - player.poseReceivedAt) * crossing
       || positionDistance(gate, portalPointAt(previous, next, crossing)) > gate.radius) continue;
@@ -2212,6 +2254,31 @@ function portalDestination(room, player, next, now, sourceGapMs) {
     return { id: player.portalJumpId + 1, gateId: gate.id, pose };
   }
   return null;
+}
+
+function applyPortalJump(room, player, pilot, jump, now) {
+  player.portalJump = player.bot ? null : jump;
+  player.portalJumpId = jump.id;
+  player.portalCooldownUntil = now + PORTAL_COOLDOWN_MS;
+  player.portalSnapUntil = now + PORTAL_SNAP_MS;
+  player.laserBurst = null;
+  if (player.bot) {
+    player.weaponsBlockedUntil = now + PORTAL_WEAPON_RELOAD_MS;
+    player.bot.targetId = null;
+    const ship = player.ship;
+    recordSkippedMultiplayerRings(ship, jump.pose.z);
+    ship.clearance = multiplayerTubeClearance(jump.pose.x, jump.pose.altitude, jump.pose.z, room.course);
+    ship.tubeContact = false;
+    ship.boundaryContact = false;
+    ship.groundContact = false;
+    ship.slipstreamBoost = 0;
+    ship.touchingRings.clear();
+  }
+  player.usedPortals.add(jump.gateId);
+  Object.assign(player.ship, jump.pose, { verticalSpeed: 0 });
+  pilot.progress = multiplayerRaceProgress(jump.pose, room.course);
+  addPortalTrail(player, jump.pose, now, true);
+  room.combatLocks.clear();
 }
 
 function createMultiplayerService({
@@ -2326,7 +2393,7 @@ function createMultiplayerService({
 
   function respawnQuickPilot(room, player, pilot, now) {
     const oldShip = player.ship;
-    const ship = createFlightState(true, room.course);
+    const ship = player.bot ? botSpawn(room, player.bot) : createFlightState(true, room.course);
     ship.score = pilot.score;
     ship.clearedRings = oldShip.clearedRings;
     ship.missedRings = oldShip.missedRings;
@@ -2341,7 +2408,8 @@ function createMultiplayerService({
 
   function resetRaceShip(player, ship, kind, now) {
     player.ship = ship;
-    player.portalJump = player.bot ? null : { id: ++player.portalJumpId, kind, pose: publicPose(ship) };
+    player.portalJumpId += 1;
+    player.portalJump = player.bot ? null : { id: player.portalJumpId, kind, pose: publicPose(ship) };
     player.portalCooldownUntil = now;
     player.laserBurst = null;
     player.shieldUntil = 0;
@@ -2362,6 +2430,10 @@ function createMultiplayerService({
       discontinuity: true, portalJumpId: player.portalJumpId };
     player.poseReceivedAt = now;
     player.laserHits = [];
+    if (player.bot) {
+      player.bot.nextAttack = now + PORTAL_WEAPON_RELOAD_MS;
+      player.bot.targetId = null;
+    }
   }
 
   function advertisedQuickRoom(now) {
@@ -2497,7 +2569,7 @@ function createMultiplayerService({
     const revision = ++snapshotRevision;
     if (viewer.poseRelay) {
       const players = [...room.players.values()].map(player => {
-        const summary = { id: player.id, name: player.name, ...(player.bot && { bot: true }) };
+        const summary = { id: player.id, name: player.name, slot: player.slot, ...(player.bot && { bot: true }) };
         if (entering || player !== viewer) summary.modelId = player.modelId;
         if (player !== viewer) {
           summary.ship = publicPose(player.ship);
@@ -2522,7 +2594,7 @@ function createMultiplayerService({
       viewer.historyRevision = revision;
     }
     const omitHistory = allowCompact && ack >= viewer.historyRevision;
-    const players = [...room.players.values()].map(player => ({ id: player.id, name: player.name, modelId: player.modelId,
+    const players = [...room.players.values()].map(player => ({ id: player.id, name: player.name, slot: player.slot, modelId: player.modelId,
       ...(player.bot && { bot: true }),
       ship: publicShip(player.ship, omitHistory) }));
     return snapshot(room, revision, players, viewer, now);
@@ -2588,6 +2660,7 @@ function createMultiplayerService({
           if (player.ship.crashState === 'wrecked') {
             if (room.quick) {
               completeQuickPilot(room.quick, room.quick.pilots.get(player.id), 'eliminated', now);
+              if (player.bot) player.wreckedAt = now;
               player.input = NEUTRAL_INPUT;
               continue;
             }
@@ -2607,14 +2680,19 @@ function createMultiplayerService({
             : now - player.lastInput <= INPUT_TIMEOUT ? player.input : NEUTRAL_INPUT;
           const ownPrevious = ships.find(ship => ship.id === player.id);
           updateFlight(player.ship, input, STEP, slipstreamLeader(ownPrevious, ships), true, room.course);
-          player.poseSample = { sequence: ++player.poseSequence, time: now };
-          // Race starts publish a discontinuity. After it the bot poses, like
-          // human relay poses, can be interpolated continuously by observers.
-          player.poseBlocked = false;
           const pilot = room.quick?.pilots.get(player.id);
           recordQuickProgress(room, pilot, ownPrevious.state, player.ship, now);
-          if (player.bot) collectRacePowerups(room, player, pilot, ownPrevious.state, player.ship, now, STEP * 1000);
-          recordPortalCourse(room, player, ownPrevious.state, player.ship, now);
+          if (player.bot && pilot.status === 'eliminated') player.wreckedAt ??= now;
+          const jump = player.bot && pilot.status === 'active'
+            ? portalDestination(room, player, ownPrevious.state, player.ship, now, STEP * 1000) : null;
+          if (jump) applyPortalJump(room, player, pilot, jump, now);
+          else {
+            if (player.bot) collectRacePowerups(room, player, pilot, ownPrevious.state, player.ship, now, STEP * 1000);
+            recordPortalCourse(room, player, ownPrevious.state, player.ship, now);
+          }
+          player.poseSample = { sequence: ++player.poseSequence, time: now,
+            ...(jump && { discontinuity: true }), ...(player.portalJumpId && { portalJumpId: player.portalJumpId }) };
+          player.poseBlocked = Boolean(jump);
           player.poseReceivedAt = now;
           if (pilot && pilot.status !== 'active') player.input = NEUTRAL_INPUT;
           if (player.ship.clearedRings.size > MAX_HISTORY_ITEMS || player.ship.collectedRunes.size > MAX_HISTORY_ITEMS) removePlayer({ room, player }, now);
@@ -2623,6 +2701,14 @@ function createMultiplayerService({
         advancePowerupWeapons(room, now);
         continueLaserBursts(room, now);
         advanceWeapons(room, now);
+        // A bot retry must not keep an otherwise completed human match open.
+        if (room.botCount && room.quick && activePlayers.some(player => !player.bot && room.quick.pilots.get(player.id)?.status === 'active')) {
+          for (const player of room.players.values()) {
+            if (!player.bot || player.wreckedAt === null || now - player.wreckedAt < RESPAWN_DELAY) continue;
+            const pilot = room.quick.pilots.get(player.id);
+            if (pilot?.status === 'eliminated') respawnQuickPilot(room, player, pilot, now);
+          }
+        }
         advanceQuick(room, now);
       }
       accumulated = Math.max(0, accumulated - STEP);
@@ -2689,7 +2775,7 @@ function createMultiplayerService({
         };
         newPlayer(room, `Bot ${index + 1}`, now, {
           bot, modelId: availableModels[index], poseRelay: false, laserCombat: true, missileCombat: true,
-          privateRace: true, racePowerups: capabilities.racePowerups,
+          privateRace: true, racePortals: capabilities.racePortals, racePowerups: capabilities.racePowerups,
         });
       }
     }
@@ -2978,17 +3064,9 @@ function createMultiplayerService({
               const sourceGapMs = timed && player.poseSample ? Math.max(0, body.sampleTime - player.poseSample.time) : undefined;
               if (hasScore && pilot) pilot.score = Math.max(pilot.score, body.score);
               recordQuickProgress(room, pilot, finishFrom || previous, update, now);
-              const jump = !resuming && pilot?.status === 'active' ? portalDestination(room, player, update, now, sourceGapMs) : null;
-              if (jump) {
-                player.portalJump = jump;
-                player.laserBurst = null;
-                player.portalJumpId = jump.id;
-                player.portalCooldownUntil = now + PORTAL_COOLDOWN_MS;
-                player.portalSnapUntil = now + PORTAL_SNAP_MS;
-                player.usedPortals.add(jump.gateId);
-                pilot.progress = multiplayerRaceProgress(jump.pose, room.course);
-                addPortalTrail(player, jump.pose, now, true);
-              } else {
+              const jump = !resuming && pilot?.status === 'active' ? portalDestination(room, player, previous, update, now, sourceGapMs) : null;
+              if (jump) applyPortalJump(room, player, pilot, jump, now);
+              else {
                 if (!resuming) collectRacePowerups(room, player, pilot, previous, update, now, sourceGapMs);
                 recordPortalCourse(room, player, previous, update, now, sourceGapMs);
               }
@@ -3000,8 +3078,7 @@ function createMultiplayerService({
                 || update.verticalSpeed !== previous.verticalSpeed || blocked !== player.poseBlocked) {
                 room.combatLocks.clear();
               }
-              Object.assign(player.ship, jump?.pose ?? update);
-              if (jump) player.ship.verticalSpeed = 0;
+              if (!jump) Object.assign(player.ship, update);
               player.poseBlocked = blocked;
               player.poseSample = { sequence: body.sequence, time: timed ? body.sampleTime : now,
                 ...((jump || resuming) && { discontinuity: true }), ...(player.portalJumpId && { portalJumpId: player.portalJumpId }) };
