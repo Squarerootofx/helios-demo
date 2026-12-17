@@ -1338,6 +1338,10 @@ function canStartPrivateRace(room) {
     && [...room.players.values()].every(player => player.privateRace));
 }
 
+function privateRaceGridReady(room) {
+  return room.players.size >= ROOM_CAPACITY || room.players.size - room.botCount >= 2;
+}
+
 function snapshot(room, revision, players, viewer, now) {
   const racePilot = room.quick?.phase === 'racing' && room.quick.pilots.get(viewer.id);
   return {
@@ -2232,7 +2236,8 @@ function createMultiplayerService({
     const match = room.quick;
     if (!match) return;
     if (match.phase === 'waiting' && match.waitEndsAt !== null && now >= match.waitEndsAt) {
-      room.quick = match.previousMatch;
+      if (room.botCount > 0 && room.players.size >= 2) beginPrivateCountdown(room, now);
+      else room.quick = match.previousMatch;
       return;
     }
     if (match.phase === 'countdown') {
@@ -2433,7 +2438,7 @@ function createMultiplayerService({
     match.hostName = starter.name;
     room.quick = match;
     for (const player of room.players.values()) addRacePilot(match, player);
-    if (room.players.size >= 2) beginPrivateCountdown(room, now);
+    if (privateRaceGridReady(room)) beginPrivateCountdown(room, now);
     else match.waitEndsAt = now + PRIVATE_RACE_WAIT_MS;
   }
 
@@ -2655,9 +2660,9 @@ function createMultiplayerService({
     if (room.quick && room.quick.phase !== 'finished') {
       const match = room.quick;
       addRacePilot(match, player);
-      if (match.phase === 'waiting' && room.players.size >= 2) {
-        if (match.privateRace) beginPrivateCountdown(room, now);
-        else {
+      if (match.phase === 'waiting') {
+        if (match.privateRace && privateRaceGridReady(room)) beginPrivateCountdown(room, now);
+        else if (!match.privateRace && room.players.size >= 2) {
           match.phase = 'countdown';
           match.startsAt = now + QUICK_COUNTDOWN_MS;
         }
