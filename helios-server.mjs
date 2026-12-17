@@ -945,7 +945,8 @@ const MISSILE_SPEED = 12500;
 const MISSILE_LIFETIME_MS = 850;
 const MISSILE_COOLDOWN_MS = 2000;
 const PORTAL_WEAPON_RELOAD_MS = 1000;
-const MISSILE_TURN_PER_SECOND = 3 * Math.PI / 4;
+const REAR_MISSILE_TURN_PER_SECOND = 3 * Math.PI / 4;
+const FRONT_MISSILE_TURN_PER_SECOND = REAR_MISSILE_TURN_PER_SECOND * 1.2;
 const MISSILE_MAX_STEP_MS = 1000 / 60;
 const MISSILE_TERMINAL_RANGE = 2800;
 const MISSILE_TUBE_LOOKAHEAD = 900;
@@ -1625,7 +1626,7 @@ function guideMissile(point, target, time, elapsed, distance, course, rear) {
     + point.vz * desired.vz) / MISSILE_SPEED ** 2));
   if (cosine <= 0) return point;
   const angle = Math.acos(cosine);
-  const turn = MISSILE_TURN_PER_SECOND * elapsed;
+  const turn = (rear ? REAR_MISSILE_TURN_PER_SECOND : FRONT_MISSILE_TURN_PER_SECOND) * elapsed;
   if (angle <= turn) return desired;
   const oldWeight = Math.sin(angle - turn) / Math.sin(angle);
   const newWeight = Math.sin(turn) / Math.sin(angle);
