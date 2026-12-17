@@ -5394,6 +5394,7 @@ const LOCK_FOG_START = 7000;
 const LOCK_DRAW_RANGE = 7700;
 const REAR_FRAME_INTERVAL = 1000 / 15;
 const REAR_LOW_FRAME_INTERVAL = 1000 / 10;
+const REAR_REDUCED_FRAME_INTERVAL = 1000 / 6;
 const TUBE_FOG = [32, 26, 33];
 const TUBE_MESH = [
   { step: 550, sides: 20 }, { step: 412.5, sides: 24 }, { step: 330, sides: 28 },
@@ -5743,12 +5744,17 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (rearRenderer) {
       const portalIds = multiplayer && racePortals.length ? racePortals.map(portal => `${portal.id}:${portal.opensAt}`).join(',') : '';
       const powerupIds = multiplayer && racePowerups.length ? racePowerups.map(({ id }) => id).join(',') : '';
-      const rearInterval = resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
+      const rearInterval = trackDetailReduced ? REAR_REDUCED_FRAME_INTERVAL
+        : resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
       const rearTargetIds = rearTargets?.map(target => target.id).join(',') ?? '';
+      // Always drop an invalid lock. Under a frame budget, wait for the next
+      // mirror image before acquiring a new one or updating portal animation.
+      if (visibleRearLockId !== null && !rearTargets?.some(target => target.id === visibleRearLockId)) visibleRearLockId = null;
       if (lastRearMultiplayer !== multiplayer || lastRearStandardCraftOnly !== standardCraftOnly
         || lastRearTrackDetailReduced !== trackDetailReduced
-        || lastRearPortals !== portalIds || lastRearPowerups !== powerupIds || lastRearTargetIds !== rearTargetIds || now - lastRearTime >= rearInterval
-        || (wasAnimatingPortals && !portalsAnimating)) {
+        || lastRearPowerups !== powerupIds || now - lastRearTime >= rearInterval
+        || (!trackDetailReduced && (lastRearPortals !== portalIds || lastRearTargetIds !== rearTargetIds
+          || (wasAnimatingPortals && !portalsAnimating)))) {
         lastRearTime = now;
         lastRearMultiplayer = multiplayer;
         lastRearStandardCraftOnly = standardCraftOnly;
