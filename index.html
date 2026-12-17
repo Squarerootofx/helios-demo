@@ -9624,6 +9624,9 @@ function setRoomControls() {
 }
 
 function showMultiplayerDialog() {
+  const localName = playerNameInput.value.trim();
+  const savedName = localName && localName !== 'Player 1' ? localName : signedInUser?.displayName?.trim();
+  roomName.value = savedName?.slice(0, 24).trimEnd() || 'Player 1';
   // Exclude text inputs from initial focus, including on Samsung Internet.
   const fields = [roomName, roomCode];
   for (const field of fields) {
@@ -9706,7 +9709,6 @@ async function openRoomDialog(autoJoin = false) {
   if (roomDialog.open) return;
   closeMenus();
   controls.reset();
-  roomName.value ||= playerNameInput.value.trim() || 'Player 1';
   roomCode.value ||= defaultRoomCode;
   roomCheckController?.abort();
   ++roomRequestVersion;
@@ -9877,7 +9879,6 @@ defaultRoomInviteAccept.addEventListener('click', () => {
   selectedRaceInviteId = raceInvite ? defaultRoomInvitation.activationId : undefined;
   defaultRoomSwitch = switchRoom;
   closeMenus();
-  roomName.value ||= playerNameInput.value.trim() || 'Player 1';
   roomCode.value = code;
   roomAvailable = true;
   showMultiplayerDialog();
