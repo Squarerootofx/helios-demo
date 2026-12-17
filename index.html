@@ -7399,7 +7399,7 @@ function updateAIPilot(pilot, delta, opponent = null, rivals = []) {
 return {AI_RING_COUNT, createAIPilot, normalizeAISkill, setAIRivalSkill, createAIRivals, updateAIPilot};
 })();
 
-const aiCombat = (() => {
+const aiCombatModule = (() => {
 const { applyLaserHit, applyMissileHit, clamp, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, terrainHeight } = gameFlight;
 const PLAYER_ID = 'local-player';
 const ATTACK_RANGE = 7000;
@@ -7793,7 +7793,7 @@ function createAICombat(initialAggression = 3) {
 return {createAICombat};
 })();
 
-const aiRunes = (() => {
+const aiRunesModule = (() => {
 const { POWERUP_DURATION_MS, crossesMultiplayerPowerup, ringAt, terrainHeight } = gameFlight;
 const RESPAWN_SECONDS = 5;
 const STATIONS = [
@@ -7860,7 +7860,7 @@ function createAIRunes() {
 return {createAIRunes};
 })();
 
-const courseMap = (() => {
+const courseMapModule = (() => {
 const { clamp, multiplayerTubeCenterline, MULTIPLAYER_FINISH_INDEX, ringAt } = gameFlight;
 const MAP_SAMPLES = MULTIPLAYER_FINISH_INDEX * 4;
 const END_PADDING = 18;
@@ -9021,9 +9021,9 @@ const { createFlightControls, isRightControl } = gameControls;
 const { applyLaserHit, applyMissileHit, BASE_FOV, clamp, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, updateFlight, MAX_SPEED, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { createAIRivals, normalizeAISkill, setAIRivalSkill, updateAIPilot } = gamePilot;
-const { createAICombat } = aiCombat;
-const { createAIRunes } = aiRunes;
-const { createCourseMap } = courseMap;
+const { createAICombat } = aiCombatModule;
+const { createAIRunes } = aiRunesModule;
+const { createCourseMap } = courseMapModule;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
 const { normalizeCraftModelId } = craftModels;
 const { createAccountMenu } = accounts;

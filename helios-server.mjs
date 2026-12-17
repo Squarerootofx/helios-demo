@@ -1533,7 +1533,9 @@ function combatSnapshot(room, viewer, now) {
     } else shots.push({ id, shooterId, startTime, endTime, bolts });
   }
   const targeted = playableCombatPilot(room, viewer) && [...room.players.values()]
-    .some(pilot => pilot !== viewer && combatLock(room, pilot)?.id === viewer.id);
+    .some(pilot => pilot !== viewer && (pilot.bot
+      ? pilot.bot.targetId === viewer.id && playableCombatPilot(room, pilot)
+      : combatLock(room, pilot)?.id === viewer.id));
   return { time: now, shots, lock: combatLock(room, viewer), targeted, hits: viewer.laserHits,
     ...(viewer.missileCombat && { rearTargets: rearCombatTargets(room, viewer) }),
     autoFire: {
@@ -1629,6 +1631,7 @@ function updateBotWeapons(room, player, now) {
   bot.nextAttack = now + (overdrive ? 150 : 750 - 100 * bot.aggression + randomInt(180));
   const lock = combatLock(room, player);
   const hasFrontTarget = lock && lock.distance <= 2100 + 950 * bot.aggression;
+  bot.targetId = hasFrontTarget ? lock.id : null;
   const launchMissile = hasFrontTarget && now >= weaponReadyAt(player, 'missile', now)
     && (overdrive || randomInt(6) < bot.aggression)
     && fireLockedMissile(room, player, 'missile', now, lock.id);
@@ -2248,7 +2251,10 @@ function createMultiplayerService({
           player.input = NEUTRAL_INPUT;
           player.lastInput = now;
           player.poseReceivedAt = now;
-          if (player.bot) player.bot.nextAttack = now + 8500 - 750 * player.bot.aggression;
+          if (player.bot) {
+            player.bot.nextAttack = now + 8500 - 750 * player.bot.aggression;
+            player.bot.targetId = null;
+          }
           if (match.portalRace.enabled) addPortalTrail(player, player.ship, now);
         }
       }
@@ -2570,7 +2576,7 @@ function createMultiplayerService({
         advanceQuick(room, now);
         if (room.quick && room.quick.phase !== 'racing') continue;
         const activePlayers = [...room.players.values()].filter(player => !room.quick || room.quick.pilots.get(player.id)?.status === 'active');
-        const simulatePhysics = activePlayers.some(player => !player.poseRelay);
+        const simulatePhysics = activePlayers.some(player => !player.poseRelay && (!player.bot || room.quick));
         const ships = simulatePhysics && activePlayers.map(player => ({ id: player.id, state: { ...player.ship } }));
         for (const player of activePlayers) {
           if (player.poseRelay || (player.bot && !room.quick)) continue;
@@ -2672,7 +2678,7 @@ function createMultiplayerService({
       for (let index = 0; index < room.botCount; index += 1) {
         const angle = index * 2.4 + 0.5;
         const bot = {
-          index, finishZ, phase: randomInt(6284) / 1000, nextAttack: Infinity,
+          index, finishZ, phase: randomInt(6284) / 1000, nextAttack: Infinity, targetId: null,
           lane: 120 * Math.cos(angle), height: 95 * Math.sin(angle),
           aggression: room.botAggression, skill: room.botSkill,
         };
