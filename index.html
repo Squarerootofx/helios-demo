@@ -5272,6 +5272,7 @@ const TUBE_MESH = [
   { step: 550, sides: 20 }, { step: 412.5, sides: 24 }, { step: 330, sides: 28 },
   { step: 275, sides: 32 }, { step: 220, sides: 36 },
 ];
+const REDUCED_TUBE_MESH = { step: MULTIPLAYER_GATE_SPACING / 4, sides: 14 };
 // Every grid step divides the fixed world chunk size, including at negative
 // coordinates. A tier always uses one uniform grid, so chunk edges stay joined.
 const QUALITY_TIERS = [
@@ -5431,7 +5432,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   const context = canvas.getContext('2d', { alpha: false });
   const rearRenderer = rearCanvas ? createRenderer(rearCanvas, 0, { rearView: true }) : null;
   const terrainChunks = new Map();
-  const tubeSlices = new Map();
+  const regularTubeSlices = new Map();
+  const reducedTubeSlices = new Map();
   const roadVertices = new Map();
   const roadGeometry = new Map();
   const soloRuneCache = new Map();
@@ -5459,6 +5461,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let lastRearTime = -Infinity;
   let lastRearMultiplayer;
   let lastRearStandardCraftOnly;
+  let lastRearTrackDetailReduced;
   let lastRearPortals = '';
   let renderCourse = null;
   const portalOpened = new Map();
@@ -5513,7 +5516,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const previousStep = quality.step;
     qualityLevel = nextLevel;
     quality = QUALITY_TIERS[qualityLevel];
-    tubeSlices.clear();
+    regularTubeSlices.clear();
     backgroundBitmap = null;
     backgroundKey = '';
     // Never mix different grid resolutions within a frame. Distance/fog eases
@@ -5536,7 +5539,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, ownCraft = null, opponentGaps, laserShots = [], lockedTargetId = null, serverTime,
     racePortals = NO_PORTALS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
-    rearTargets,
+    rearTargets, trackDetailReduced = false,
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
@@ -5544,7 +5547,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const modelQuality = clamp(craftQuality ?? (qualityLevel === 0 ? 1 : 2), 0, 2);
     if (renderCourse !== activeCourse) {
       renderCourse = activeCourse;
-      tubeSlices.clear();
+      regularTubeSlices.clear();
+      reducedTubeSlices.clear();
       multiplayerRuneCache.clear();
       backgroundBitmap = null;
       backgroundKey = '';
@@ -5583,17 +5587,19 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const rearInterval = resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
       const rearTargetIds = rearTargets?.map(target => target.id).join(',') ?? '';
       if (lastRearMultiplayer !== multiplayer || lastRearStandardCraftOnly !== standardCraftOnly
+        || lastRearTrackDetailReduced !== trackDetailReduced
         || lastRearPortals !== portalIds || lastRearTargetIds !== rearTargetIds || now - lastRearTime >= rearInterval
         || (wasAnimatingPortals && !portalsAnimating)) {
         lastRearTime = now;
         lastRearMultiplayer = multiplayer;
         lastRearStandardCraftOnly = standardCraftOnly;
+        lastRearTrackDetailReduced = trackDetailReduced;
         lastRearPortals = portalIds;
         lastRearTargetIds = rearTargetIds;
         rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
           bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer,
         { laserShots, serverTime, racePortals, portalRoomId, portalReveal: reveal, course: activeCourse,
-          craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets });
+          craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets, trackDetailReduced });
         visibleRearLockId = rearRenderer.rearLockId;
       }
     }
@@ -5635,7 +5641,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const sinRoll = Math.sin(ship.bank);
     const cosRoll = Math.cos(ship.bank);
     const nextBackgroundKey = [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
-      qualityLevel, width, height, ratio, terrainRange, roadRange, gateRange, Boolean(multiplayer)].join('|');
+      qualityLevel, width, height, ratio, terrainRange, roadRange, gateRange, Boolean(multiplayer),
+      multiplayer && trackDetailReduced].join('|');
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
     else {
       backgroundBitmap = null;
@@ -5842,7 +5849,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     function drawTube() {
-      const { step, sides } = TUBE_MESH[qualityLevel];
+      const { step, sides } = trackDetailReduced ? REDUCED_TUBE_MESH : TUBE_MESH[qualityLevel];
+      const tubeSlices = trackDetailReduced ? reducedTubeSlices : regularTubeSlices;
       const distance = rearView ? REAR_VIEW_RANGE : Math.max(7200, terrainRange);
       const first = Math.max(MULTIPLAYER_TUBE_START_Z, Math.floor((ship.z - distance) / step) * step);
       const last = Math.min(MULTIPLAYER_TUBE_END_Z, Math.ceil((ship.z + distance) / step) * step);
@@ -6445,12 +6453,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const passed = isCourseRing && ship.clearedRings.has(index);
       const struck = isCourseRing && ship.touchingRings.has(index);
       const radius = multiplayer && isCourseRing ? gate.radius - gate.tube - 26 : gate.radius;
-      const sides = isRune ? 4 : clamp(Math.ceil(radius * scale * 0.7), quality.ringMin, quality.ringMax);
+      const projectedRadius = radius * scale;
+      const reduceRing = trackDetailReduced && isCourseRing && !isFinish;
+      const regularSides = clamp(Math.ceil(projectedRadius * 0.7), quality.ringMin, quality.ringMax);
+      const sides = isRune ? 4 : reduceRing ? Math.min(regularSides, clamp(Math.ceil(projectedRadius * 0.2), 8, 24)) : regularSides;
       const tint = isPortal ? PORTAL_CORE : isFinish ? FINISH_TINT : isRune ? RUNE_TINT : struck ? '#ff635f' : passed ? '#677f9f' : '#62ffe2';
       const normalWidth = isPortal ? clamp(radius * scale * 0.07, 1.6, 8)
         : Math.max(1.5, Math.min(isRune ? 12 : 24, (isRune ? 6 : gate.tube * 2) * scale));
       const lineWidth = isCourseRing ? normalWidth / 3 : normalWidth;
-      const glow = passed && !isFinish ? 0 : quality.glow * (isPortal ? 0.9 : isRune ? 1.4 : isFinish ? 0.65 : 0.45);
+      const glow = reduceRing || (passed && !isFinish) ? 0 : quality.glow * (isPortal ? 0.9 : isRune ? 1.4 : isFinish ? 0.65 : 0.45);
       const pad = Math.ceil(lineWidth * (isPortal ? 1.2 : 0.5) + glow * 3 + 3);
       const units = circlePoints(sides);
       const centre = object.centre ?? cameraPoint(gate.x, gate.y, gate.z);
@@ -6986,6 +6997,8 @@ const DOWNGRADE_COOLDOWN_MS = 20000;
 const RESOLUTION_SCALES = [1, 0.8, 0.67];
 const DETAIL_DROP_FPS = 35;
 const CRAFT_DETAIL_RECOVERY_FPS = 40;
+const TRACK_DETAIL_RECOVERY_FPS = 42;
+const TRACK_DETAIL_RECOVERY_MS = 2200;
 const STANDARD_CRAFT_FPS = 15;
 const CUSTOM_CRAFT_FPS = 30;
 const CUSTOM_CRAFT_RECOVERY_MS = 3000;
@@ -7004,6 +7017,8 @@ function createAdaptiveGraphics(initialLevel = 2) {
   let headroom = 0;
   let cooldown = 0;
   let craftHeadroom = 0;
+  let trackDetailReduced = false;
+  let trackHeadroom = 0;
   let standardCraftOnly = false;
   let customCraftHeadroom = 0;
 
@@ -7033,6 +7048,17 @@ function createAdaptiveGraphics(initialLevel = 2) {
     return previousStandardCraftOnly !== standardCraftOnly;
   }
 
+  function sampleTrackPerformance(fps) {
+    const previous = trackDetailReduced;
+    if (fps < DETAIL_DROP_FPS) trackDetailReduced = true;
+    trackHeadroom = trackDetailReduced && fps >= TRACK_DETAIL_RECOVERY_FPS ? trackHeadroom + elapsed : 0;
+    if (trackHeadroom >= TRACK_DETAIL_RECOVERY_MS) {
+      trackDetailReduced = false;
+      trackHeadroom = 0;
+    }
+    return previous !== trackDetailReduced;
+  }
+
   function observe(interval, renderTime) {
     if (!Number.isFinite(interval) || interval <= 0) return false;
     // Bound the influence of a one-off interruption without hiding sustained stalls.
@@ -7047,6 +7073,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
       && (frames * 1000 / elapsed < 24 || renderTotal / frames > 40)) {
       const severe = frames * 1000 / elapsed < 18 || renderTotal / frames > 65;
       sampleCraftPerformance();
+      sampleTrackPerformance(Math.round(frames * 1000 / elapsed));
       if (level > 0) level = Math.max(0, level - (severe ? 2 : 1));
       else resolutionLevel += 1;
       craftQuality = 0;
@@ -7058,7 +7085,9 @@ function createAdaptiveGraphics(initialLevel = 2) {
     if (elapsed < SAMPLE_MS) return false;
 
     const fps = frames * 1000 / elapsed;
-    const lowFps = Math.round(fps) <= DETAIL_DROP_FPS;
+    const roundedFps = Math.round(fps);
+    const lowFps = roundedFps <= DETAIL_DROP_FPS;
+    const trackModeChanged = sampleTrackPerformance(roundedFps);
     const craftModeChanged = sampleCraftPerformance();
     const slowRatio = slowFrames / frames;
     const averageRender = renderTotal / frames;
@@ -7066,7 +7095,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
     lowWindows = lowFps ? lowWindows + 1 : 0;
     const previousCraftQuality = craftQuality;
     const targetCraftQuality = lowFps ? 0 : fps < 51 ? 1 : 2;
-    craftHeadroom = targetCraftQuality > craftQuality && Math.round(fps) >= CRAFT_DETAIL_RECOVERY_FPS
+    craftHeadroom = targetCraftQuality > craftQuality && roundedFps >= CRAFT_DETAIL_RECOVERY_FPS
       && averageRender <= 12 ? craftHeadroom + elapsed : 0;
     if (targetCraftQuality < craftQuality) {
       craftQuality = targetCraftQuality;
@@ -7090,7 +7119,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
     } else if (level < QUALITY_NAMES.length - 1 && headroom >= UPGRADE_MS) {
       level += 1;
     } else {
-      return craftModeChanged || previousCraftQuality !== craftQuality;
+      return trackModeChanged || craftModeChanged || previousCraftQuality !== craftQuality;
     }
     resetTrend();
     return true;
@@ -7100,11 +7129,13 @@ function createAdaptiveGraphics(initialLevel = 2) {
     resetTrend();
     measuredFps = null;
     customCraftHeadroom = 0;
+    trackHeadroom = 0;
   }
 
   return {
     get level() { return level; }, get fps() { return measuredFps; }, get craftQuality() { return craftQuality; },
     get standardCraftOnly() { return standardCraftOnly; },
+    get trackDetailReduced() { return trackDetailReduced; },
     get resolutionScale() { return RESOLUTION_SCALES[resolutionLevel]; }, observe, reset,
   };
 }
@@ -9015,6 +9046,7 @@ function drawFrame(time, moving) {
     course: roomCourse,
     craftQuality: graphics.craftQuality,
     standardCraftOnly: graphics.standardCraftOnly,
+    trackDetailReduced: graphics.trackDetailReduced,
     finishGate: Number.isFinite(roomPilot()?.progress),
     ownCraft: finishView && finishView.elapsed < FINISH_FLYBY_SECONDS ? finishView.craft : null,
     opponentGaps,
