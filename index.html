@@ -1888,10 +1888,6 @@ input {
   display: inline;
 }
 
-:is(.gun-button, .rear-missile-button).is-arming {
-  cursor: progress;
-}
-
 .gun-button[hidden] {
   display: none;
 }
@@ -3380,7 +3376,7 @@ input {
         </section>
         <div class="target-lock" id="target-lock" role="status" aria-atomic="true" hidden>SEARCHING</div>
         <button class="rear-missile-button" id="rear-missile" type="button" aria-label="Launch rear missile"
-          aria-pressed="false" aria-describedby="rear-missile-lock" title="Tap to fire. Hold for 2 seconds to toggle automatic fire." hidden disabled>
+          aria-pressed="false" aria-describedby="rear-missile-lock" title="Tap to fire. Double-tap to toggle automatic fire." hidden disabled>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 18c2-2 3-4 3-7V7H7v4c0 3 1 5 3 7ZM7 11 4 8V5h3m6 6 3-3V5h-3m-3 0V2"/></svg>
           <span class="weapon-label">REAR</span><span class="weapon-auto" aria-hidden="true">AUTO</span><span id="rear-missile-lock">NO LOCK</span>
         </button>
@@ -3467,11 +3463,11 @@ input {
           <div class="control-footer" id="look-help"><span>ARROWS / DRAG</span><span class="alternate-keys">I J K L</span></div>
         </section>
         <div class="gun-controls" id="gun-controls" role="group" aria-label="Weapon controls" hidden>
-          <button class="gun-button gun-left" id="gun-left" type="button" data-fire="missile" aria-label="Launch missile" aria-pressed="false" title="Tap to fire at a locked target. Hold for 2 seconds to toggle automatic fire." disabled>
+          <button class="gun-button gun-left" id="gun-left" type="button" data-fire="missile" aria-label="Launch missile" aria-pressed="false" title="Tap to fire at a locked target. Double-tap to toggle automatic fire." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2c2 2 3 4 3 7v4H7V9c0-3 1-5 3-7ZM7 9l-3 3v3h3m6-6 3 3v3h-3m-3 0v3"/></svg>
             <span class="weapon-label">MISSILE</span><span class="weapon-auto" aria-hidden="true">AUTO</span>
           </button>
-          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-pressed="false" aria-keyshortcuts="Space F" title="Tap for a three-shot burst. Hold for 2 seconds to toggle automatic fire." disabled>
+          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-pressed="false" aria-keyshortcuts="Space F" title="Tap for a three-shot burst. Double-tap to toggle automatic fire." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
             <span class="weapon-label">LASERS</span><span class="weapon-auto" aria-hidden="true">AUTO</span>
           </button>
@@ -6988,6 +6984,8 @@ const SAMPLE_MS = 400;
 const UPGRADE_MS = 8000;
 const DOWNGRADE_COOLDOWN_MS = 20000;
 const RESOLUTION_SCALES = [1, 0.8, 0.67];
+const DETAIL_DROP_FPS = 35;
+const CRAFT_DETAIL_RECOVERY_FPS = 40;
 const STANDARD_CRAFT_FPS = 15;
 const CUSTOM_CRAFT_FPS = 30;
 const CUSTOM_CRAFT_RECOVERY_MS = 3000;
@@ -7060,16 +7058,19 @@ function createAdaptiveGraphics(initialLevel = 2) {
     if (elapsed < SAMPLE_MS) return false;
 
     const fps = frames * 1000 / elapsed;
+    const lowFps = Math.round(fps) <= DETAIL_DROP_FPS;
     const craftModeChanged = sampleCraftPerformance();
     const slowRatio = slowFrames / frames;
     const averageRender = renderTotal / frames;
     cooldown = Math.max(0, cooldown - elapsed);
-    lowWindows = fps < 38 ? lowWindows + 1 : 0;
+    lowWindows = lowFps ? lowWindows + 1 : 0;
     const previousCraftQuality = craftQuality;
-    const targetCraftQuality = fps < 34 ? 0 : fps < 51 ? 1 : 2;
-    craftHeadroom = targetCraftQuality > craftQuality && averageRender <= 12 ? craftHeadroom + elapsed : 0;
-    if (targetCraftQuality < craftQuality) craftQuality = targetCraftQuality;
-    else if (craftHeadroom >= 1600) {
+    const targetCraftQuality = lowFps ? 0 : fps < 51 ? 1 : 2;
+    craftHeadroom = targetCraftQuality > craftQuality && Math.round(fps) >= CRAFT_DETAIL_RECOVERY_FPS
+      && averageRender <= 12 ? craftHeadroom + elapsed : 0;
+    if (targetCraftQuality < craftQuality) {
+      craftQuality = targetCraftQuality;
+    } else if (craftHeadroom >= 1600) {
       craftQuality += 1;
       craftHeadroom = 0;
     }
@@ -7078,10 +7079,10 @@ function createAdaptiveGraphics(initialLevel = 2) {
     headroom = canRaise ? headroom + elapsed : 0;
     resetSamples();
 
-    if (level > 0 && (fps < 35 || slowRatio > 0.4 || lowWindows >= 2 || (fps < 52 && averageRender > 18))) {
+    if (level > 0 && (lowFps || slowRatio > 0.4 || (fps < 52 && averageRender > 18))) {
       level -= 1;
       cooldown = DOWNGRADE_COOLDOWN_MS;
-    } else if (level === 0 && resolutionLevel < RESOLUTION_SCALES.length - 1 && lowWindows >= 2 && fps < 32) {
+    } else if (level === 0 && resolutionLevel < RESOLUTION_SCALES.length - 1 && lowWindows >= 2) {
       resolutionLevel += 1;
       cooldown = DOWNGRADE_COOLDOWN_MS;
     } else if (resolutionLevel > 0 && headroom >= UPGRADE_MS) {
@@ -8012,7 +8013,7 @@ const TRAINING_DURATION = 180000;
 const FINISH_FLYBY_SECONDS = 2.5;
 const ROOM_RESULT_MS = 1500;
 const LASER_TAIL_MS = 42;
-const WEAPON_AUTO_HOLD_MS = 2000;
+const WEAPON_DOUBLE_TAP_MS = 280;
 const AUTO_FIRE_RETRY_MS = 250;
 const PORTAL_WEAPON_PAUSE_MS = 1000;
 const NEUTRAL_FLIGHT_INPUT = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
@@ -8232,7 +8233,7 @@ const room = createMultiplayer({
     portalWeaponsReadyAt = performance.now() + PORTAL_WEAPON_PAUSE_MS;
     window.clearTimeout(portalWeaponsTimer);
     portalWeaponsTimer = window.setTimeout(updateCombatReadout, PORTAL_WEAPON_PAUSE_MS);
-    cancelWeaponHolds();
+    cancelWeaponGestures();
     Object.assign(flight, pose, {
       clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z, roomCourse),
       tubeContact: false, boundaryContact: false, groundContact: false, slipstreamBoost: 0,
@@ -8328,12 +8329,12 @@ function fireWeapon(weapon, automatic = false) {
 
 const weaponControls = new Map();
 
-function cancelWeaponHolds() {
-  for (const control of weaponControls.values()) control.endHold();
+function cancelWeaponGestures() {
+  for (const control of weaponControls.values()) control.cancelGesture();
 }
 
 function resetWeaponControls() {
-  cancelWeaponHolds();
+  cancelWeaponGestures();
   for (const control of weaponControls.values()) {
     control.setAutomatic(false);
     control.retryAt = 0;
@@ -8352,7 +8353,8 @@ function updateAutoFire() {
 }
 
 function bindWeaponButton(button, weapon) {
-  let hold;
+  let pressed;
+  let pendingTap;
   const control = {
     automatic: false,
     retryAt: 0,
@@ -8361,40 +8363,49 @@ function bindWeaponButton(button, weapon) {
       this.automatic = value;
       button.setAttribute('aria-pressed', String(value));
     },
-    endHold() {
-      if (!hold) return false;
-      const { id, timer, toggled } = hold;
-      hold = undefined;
-      window.clearTimeout(timer);
-      button.classList.toggle('is-arming', false);
-      if (typeof id === 'number' && button.hasPointerCapture(id)) button.releasePointerCapture(id);
-      return !toggled;
+    cancelGesture() {
+      endPress();
+      window.clearTimeout(pendingTap);
+      pendingTap = undefined;
     },
   };
   weaponControls.set(weapon, control);
-  function startHold(id) {
-    if (hold || !gunsReady() || button.disabled) return false;
-    const timer = window.setTimeout(() => {
-      if (!hold || !gunsReady() || button.disabled || document.hidden) return;
-      hold.toggled = true;
-      button.classList.toggle('is-arming', false);
-      if (!room.combat?.autoFire) return;
-      const enabling = !control.automatic;
-      if (enabling) {
-        const isLaser = weapon === 'laser';
-        for (const [otherWeapon, otherControl] of weaponControls) {
-          if ((otherWeapon === 'laser') !== isLaser) {
-            otherControl.setAutomatic(false);
-            otherControl.endHold();
-          }
-        }
-      }
-      control.setAutomatic(enabling);
-      updateAutoFire();
-    }, WEAPON_AUTO_HOLD_MS);
-    hold = { id, timer, toggled: false };
-    button.classList.toggle('is-arming', true);
+  const canTap = () => gunsReady() && !button.disabled && !document.hidden && !weaponsReloadingAfterPortal();
+  function startPress(id) {
+    if (pressed !== undefined || !canTap()) return false;
+    pressed = id;
     return true;
+  }
+  function endPress() {
+    const id = pressed;
+    pressed = undefined;
+    if (typeof id === 'number' && button.hasPointerCapture(id)) button.releasePointerCapture(id);
+  }
+  function tap() {
+    if (!canTap()) return;
+    if (!room.combat?.autoFire) {
+      fireWeapon(weapon);
+      return;
+    }
+    // A completed double tap changes modes instead of also firing a manual shot.
+    if (pendingTap === undefined) {
+      pendingTap = window.setTimeout(() => {
+        pendingTap = undefined;
+        if (canTap()) fireWeapon(weapon);
+      }, WEAPON_DOUBLE_TAP_MS);
+      return;
+    }
+    window.clearTimeout(pendingTap);
+    pendingTap = undefined;
+    const enabling = !control.automatic;
+    if (enabling) {
+      const isLaser = weapon === 'laser';
+      for (const [otherWeapon, otherControl] of weaponControls) {
+        if ((otherWeapon === 'laser') !== isLaser) otherControl.setAutomatic(false);
+      }
+    }
+    control.setAutomatic(enabling);
+    updateAutoFire();
   }
   function pointerOnButton(event) {
     if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return true;
@@ -8402,44 +8413,52 @@ function bindWeaponButton(button, weapon) {
     return event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
   }
   button.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || !startHold(event.pointerId)) return;
+    if (event.button !== 0 || !startPress(event.pointerId)) return;
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
   });
   button.addEventListener('pointerup', event => {
-    if (hold?.id !== event.pointerId) return;
-    if (control.endHold() && pointerOnButton(event)) fireWeapon(weapon);
+    if (pressed !== event.pointerId) return;
+    endPress();
+    if (pointerOnButton(event)) tap();
   });
   button.addEventListener('pointermove', event => {
-    if (hold?.id === event.pointerId && !pointerOnButton(event)) control.endHold();
+    if (pressed === event.pointerId && !pointerOnButton(event)) endPress();
   });
   const cancelPointer = event => {
-    if (hold?.id === event.pointerId) control.endHold();
+    if (pressed === event.pointerId) endPress();
   };
   button.addEventListener('pointercancel', cancelPointer);
   button.addEventListener('lostpointercapture', cancelPointer);
   button.addEventListener('contextmenu', event => event.preventDefault());
-  button.addEventListener('blur', () => control.endHold());
+  // WebKit can still start a native gesture after handling the pointer taps.
+  const stopNativeGesture = event => {
+    if (event.cancelable) event.preventDefault();
+  };
+  button.addEventListener('touchstart', stopNativeGesture, { passive: false });
+  button.addEventListener('touchend', stopNativeGesture, { passive: false });
+  button.addEventListener('blur', endPress);
   button.addEventListener('keydown', event => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault();
-    if (!event.repeat) startHold(event.key);
+    if (!event.repeat) startPress(event.key);
   });
   button.addEventListener('keyup', event => {
-    if (hold?.id !== event.key) return;
+    if (pressed !== event.key) return;
     event.preventDefault();
-    if (control.endHold()) fireWeapon(weapon);
+    endPress();
+    tap();
   });
   button.addEventListener('click', event => {
     // Assistive technology can activate the button without a pointer or key.
-    if (event.detail === 0) fireWeapon(weapon);
+    if (event.detail === 0 && !event.pointerType) tap();
   });
 }
 
 bindWeaponButton(missileButton, 'missile');
 bindWeaponButton(laserButton, 'laser');
 bindWeaponButton(rearMissileButton, 'rear-missile');
-window.addEventListener('blur', cancelWeaponHolds);
+window.addEventListener('blur', cancelWeaponGestures);
 
 function setMenuHidden(hidden) {
   if (hidden === menuIsHidden) return;
@@ -9891,7 +9910,7 @@ document.addEventListener('keydown', event => {
 document.addEventListener('visibilitychange', () => {
   resetClock();
   if (document.hidden) {
-    cancelWeaponHolds();
+    cancelWeaponGestures();
     window.clearTimeout(invitationTimer);
     invitationController?.abort();
     window.clearTimeout(defaultRoomTimer);
