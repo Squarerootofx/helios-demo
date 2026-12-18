@@ -3527,6 +3527,10 @@ input {
                 <span><strong>Display</strong><small id="fullscreen-description">Enter full screen</small></span>
                 <span class="row-action">Open</span>
               </button>
+              <label class="setting-row toggle-setting" for="flight-sound">
+                <span><strong>Flight sounds</strong><small>Engine, weapons and hits</small></span>
+                <input id="flight-sound" type="checkbox" checked />
+              </label>
               <div class="ship-setting">
                 <label for="ship-model">Ship</label>
                 <select id="ship-model" aria-describedby="ship-setting-note">
@@ -5440,6 +5444,259 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
 }
 
 return {isRightControl, createFlightControls};
+})();
+
+const gameSoundSamples = (() => {
+const TAU = 2 * Math.PI;
+const durations = { turbine: 1.8, missile: 1.12, laser: 0.34, missileHit: 1.28, laserHit: 0.48 };
+
+// Seeded air noise split into a low rumble, a broad body and a bright hiss.
+function airFilter(rate) {
+  const coefficient = hz => 1 - Math.exp(-TAU * hz / rate);
+  const low = coefficient(125), mid = coefficient(860), high = coefficient(4500);
+  let seed = 0x51f14e, rumble = 0, body = 0, air = 0;
+  return {
+    step() {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      const white = seed / 2147483648;
+      rumble += low * (white - rumble);
+      body += mid * (white - body);
+      air += high * (white - air);
+      this.low = rumble * 10;
+      this.mid = (body - rumble) * 4;
+      this.high = (air - body) * 2;
+    },
+    resetSeed() { seed = 0x51f14e; },
+  };
+}
+
+function turbine(samples, noise) {
+  // Warm up the filters with the same air passing through the end of the loop.
+  // Every rotor and modulation frequency is an integer number of cycles.
+  for (let i = 0; i < samples.length; i++) noise.step();
+  noise.resetSeed();
+  for (let i = 0; i < samples.length; i++) {
+    noise.step();
+    const phase = TAU * i / samples.length;
+    const rotor = 129 * phase + 0.27 * Math.sin(3 * phase);
+    const hum = 0.58 * Math.sin(rotor) + 0.35 * Math.sin(2 * rotor + 0.5)
+      + 0.21 * Math.sin(3 * rotor) + 0.14 * Math.sin(397 * phase);
+    const whine = 0.09 * Math.sin(7 * rotor + Math.sin(5 * phase)) + 0.044 * Math.sin(1510 * phase);
+    const wind = 0.45 * noise.low + 0.24 * noise.mid + 0.09 * noise.high;
+    samples[i] = 0.105 * (hum + whine + wind * (1 + 0.06 * Math.sin(2 * phase)));
+  }
+}
+
+// Phase integral of a pitch sweep from startHz towards endHz.
+function sweep(t, startHz, endHz, decay) {
+  return TAU * (endHz * t + (startHz - endHz) * (1 - Math.exp(-decay * t)) / decay);
+}
+
+function laser(t, noise) {
+  const phase = sweep(t, 1320, 165, 22);
+  const bolt = Math.sin(phase + 0.64 * Math.sin(2.03 * phase) * Math.exp(-27 * t));
+  const twin = Math.sin(phase * 1.027 + 0.2);
+  const snap = 0.48 * noise.high + 0.9 * Math.sin(sweep(t, 640, 95, 79));
+  return (bolt + 0.43 * twin) * Math.exp(-14 * t) + snap * Math.exp(-68 * t);
+}
+
+function missile(t, noise) {
+  const latch = (0.6 * noise.mid + 0.35 * noise.high + Math.sin(1530 * t)) * Math.exp(-65 * t);
+  const thrust = Math.max(0, t - 0.037);
+  const flare = (1 - Math.exp(-98 * thrust)) * Math.exp(-4.3 * thrust);
+  const exhaust = 0.58 * noise.low + 0.55 * noise.mid + 0.32 * noise.high;
+  const phase = sweep(thrust, 180, 745, 8) - TAU * 220 * thrust * thrust;
+  const whine = Math.sin(phase) + 0.45 * Math.sin(phase * 1.51);
+  const boost = Math.sin(sweep(thrust, 205, 54, 25)) * Math.exp(-10 * thrust);
+  return latch + flare * (exhaust + 0.8 * boost + 0.50 * whine);
+}
+
+function missileHit(t, noise) {
+  const shock = Math.sin(sweep(t, 247, 49, 31)) + 0.44 * Math.sin(sweep(t, 360, 103, 29));
+  const blast = (1.1 * noise.low + 0.74 * noise.mid) * Math.exp(-4.6 * t);
+  const shards = Math.max(0, Math.sin(93 * t) * Math.cos(51 * t));
+  return shock * Math.exp(-8 * t) + 0.86 * blast + noise.high * (0.95 * Math.exp(-39 * t)
+    + 0.52 * shards * Math.exp(-5.5 * t));
+}
+
+function laserHit(t, noise) {
+  const zap = Math.sin(sweep(t, 380, 1720, 35) + 1.6 * Math.sin(4300 * t));
+  const metal = Math.sin(2450 * t) + 0.52 * Math.sin(6320 * t) + 0.27 * Math.sin(9180 * t);
+  const crack = 0.95 * noise.mid + 0.86 * noise.high + 0.52 * zap;
+  return crack * Math.exp(-21 * t) + 0.46 * metal * Math.exp(-11 * t)
+    + Math.sin(sweep(t, 320, 112, 58)) * Math.exp(-25 * t);
+}
+
+function synthFlightSound(kind, sampleRate = 24000) {
+  if (!Object.hasOwn(durations, kind)) throw new RangeError('Unknown flight sound');
+  const samples = new Float32Array(Math.round(sampleRate * durations[kind]));
+  const noise = airFilter(sampleRate);
+  if (kind === 'turbine') {
+    turbine(samples, noise);
+  } else {
+    const voice = { laser, missile, laserHit, missileHit }[kind];
+    for (let i = 0; i < samples.length; i++) {
+      noise.step();
+      const t = i / sampleRate;
+      const fade = Math.min(1, t * 900, (samples.length - 1 - i) * 25 / sampleRate);
+      samples[i] = 0.65 * fade * Math.tanh(1.12 * voice(t, noise));
+    }
+  }
+  return samples;
+}
+
+return {synthFlightSound};
+})();
+
+const gameAudio = (() => {
+const { synthFlightSound } = gameSoundSamples;
+const SAMPLE_RATE = 24000;
+const VOLUME = 0.34;
+
+function createFlightAudio(document, window) {
+  const toggle = document.querySelector('#flight-sound');
+  const storageKey = 'helios-flight-sound';
+  toggle.checked = true;
+  try { toggle.checked = localStorage.getItem(storageKey) !== 'off'; } catch {}
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  let context, master, engine, engineVolume, scope;
+  let nextEngineUpdate = 0;
+  const buffers = new Map();
+  const lastPlayed = new Map();
+  const seen = new Map();
+
+  function getBuffer(kind) {
+    if (!buffers.has(kind)) {
+      const samples = synthFlightSound(kind, SAMPLE_RATE);
+      const buffer = context.createBuffer(1, samples.length, SAMPLE_RATE);
+      buffer.getChannelData(0).set(samples);
+      buffers.set(kind, buffer);
+    }
+    return buffers.get(kind);
+  }
+
+  function unlock() {
+    if (!toggle.checked || !Audio || document.hidden) return;
+    try {
+      if (!context) {
+        context = new Audio();
+        master = context.createGain();
+        master.gain.value = VOLUME;
+        master.connect(context.destination);
+        // Prepare one short clip per idle slot instead of stalling the first volley.
+        if (window.requestIdleCallback) {
+          const queue = ['turbine', 'laser', 'missile', 'laserHit', 'missileHit'];
+          const prepare = () => {
+            if (!toggle.checked || document.hidden) return;
+            getBuffer(queue.shift());
+            if (queue.length) window.requestIdleCallback(prepare);
+          };
+          window.requestIdleCallback(prepare);
+        }
+      }
+      if (context.state !== 'running') context.resume().catch(() => {});
+    } catch {
+      // Audio may be disabled by the browser. Keep flight controls available.
+      master = null;
+      context = null;
+    }
+  }
+
+  function stopEngine() {
+    if (!engine) return;
+    engineVolume.gain.setTargetAtTime(0, context.currentTime, 0.045);
+    engine.stop(context.currentTime + 0.25);
+    engine = null;
+    nextEngineUpdate = 0;
+  }
+
+  function syncVolume() {
+    if (!toggle.checked || document.hidden) {
+      stopEngine();
+      if (master) master.gain.setTargetAtTime(0, context.currentTime, 0.012);
+      if (document.hidden && context) context.suspend().catch(() => {});
+    } else if (master) {
+      master.gain.setTargetAtTime(VOLUME, context.currentTime, 0.02);
+      if (context.state !== 'running') context.resume().catch(() => {});
+    }
+  }
+  document.addEventListener('pointerdown', unlock, true);
+  document.addEventListener('touchend', unlock, { capture: true, passive: true });
+  document.addEventListener('keydown', unlock, true);
+  document.addEventListener('visibilitychange', syncVolume);
+  window.addEventListener('pagehide', stopEngine);
+  toggle.addEventListener('change', () => {
+    try { localStorage.setItem(storageKey, toggle.checked ? 'on' : 'off'); } catch {}
+    if (toggle.checked) unlock();
+    syncVolume();
+  });
+
+  function thrust(speed, throttle) {
+    if (!master || !toggle.checked || document.hidden || (speed < 0.001 && throttle <= 0)) {
+      stopEngine();
+      return;
+    }
+    const now = context.currentTime;
+    if (now < nextEngineUpdate) return;
+    nextEngineUpdate = now + 0.04;
+    if (!engine) {
+      engineVolume = context.createGain();
+      engineVolume.gain.value = 0;
+      engineVolume.connect(master);
+      engine = context.createBufferSource();
+      engine.buffer = getBuffer('turbine');
+      engine.loop = true;
+      engine.connect(engineVolume);
+      engine.start();
+    }
+    const power = Math.min(1, Math.max(0, throttle));
+    const rate = 0.7 + speed * 0.6 + power * 0.15;
+    const level = 0.22 * speed + power * (0.46 + 0.45 * speed);
+    engine.playbackRate.setTargetAtTime(rate, now, 0.14);
+    engineVolume.gain.setTargetAtTime(level, now, power ? 0.1 : 0.23);
+  }
+
+  function play(kind, volume = 1) {
+    if (!master || !toggle.checked || document.hidden || context.state !== 'running') return;
+    const now = context.currentTime;
+    // Avoid stacking identical sounds when a delayed packet contains several hits.
+    if (now - (lastPlayed.get(kind) ?? -Infinity) < 0.045) return;
+    lastPlayed.set(kind, now);
+    const voice = context.createBufferSource();
+    voice.buffer = getBuffer(kind);
+    const level = context.createGain();
+    level.gain.value = volume;
+    level.connect(master);
+    voice.connect(level);
+    voice.start();
+  }
+
+  function hit(kind) {
+    if (kind !== 'mine') play(kind === 'missile' ? 'missileHit' : 'laserHit');
+  }
+
+  function weapons(combat, pilotId, race) {
+    if (race !== scope) {
+      seen.clear();
+      scope = race;
+    }
+    if (!combat?.shots || !pilotId) return;
+    for (const shot of combat.shots) {
+      if (shot.shooterId !== pilotId) continue;
+      const missile = shot.kind === 'missile';
+      const struck = Boolean(shot.hitShip || shot.struck || shot.hits?.size);
+      if (!seen.has(shot.id) && combat.time - shot.startTime < 500) play(missile ? 'missile' : 'laser');
+      if (struck && !seen.get(shot.id)) play(missile ? 'missileHit' : 'laserHit', 0.58);
+      seen.set(shot.id, struck || seen.get(shot.id) === true);
+    }
+    while (seen.size > 64) seen.delete(seen.keys().next().value);
+  }
+  return { thrust, stopEngine, hit, weapons };
+}
+
+return {createFlightAudio};
 })();
 
 const craftModels = (() => {
@@ -9473,7 +9730,8 @@ const multiplayer = (() => {
 const POLL_MS = 50;
 const MAX_IN_FLIGHT = 4;
 const REQUEST_TIMEOUT_MS = 3500;
-const PUBLIC_STATUS_TIMEOUT_MS = 12000;
+const PUBLIC_STATUS_TIMEOUT_MS = 8000;
+const PUBLIC_ENTRY_TIMEOUT_MS = 12000;
 const MULTIPLAYER_API_ORIGIN = "https://helios-multiplayer.onrender.com";
 const NEUTRAL = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const TRANSFORMS = ['x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'cameraFov'];
@@ -9602,7 +9860,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     });
   }
 
-  async function status({ signal, onProgress, maxWaitMs = 75000, retryDelayMs = 2000 } = {}) {
+  async function status({ signal, onProgress, maxWaitMs = 120000, retryDelayMs = 1500 } = {}) {
     // Local servers fail quickly; public hosts may need time to wake up.
     if (!origin) return call('status', undefined, { signal });
     const started = performance.now();
@@ -9619,7 +9877,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         });
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
-        if (error.status && error.status < 500 && error.status !== 429) throw error;
+        // A waking host may serve an HTML loading page with a successful HTTP code.
+        if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) throw error;
         lastError = error;
       }
       const remaining = deadline - performance.now();
@@ -9920,14 +10179,16 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         }
       }
       const selectedModelId = readModelId?.();
+      // Only retry an explicit capability rejection. A timed-out POST may already have created a room.
+      const entryOptions = { signal, timeoutMs: origin ? PUBLIC_ENTRY_TIMEOUT_MS : REQUEST_TIMEOUT_MS };
       for (const candidate of candidates) {
         try {
           try {
-            entry = await call(action, selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate, { signal });
+            entry = await call(action, selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate, entryOptions);
           } catch (error) {
             // Servers released before ship selection still accept the same capabilities.
             if (!selectedModelId || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
-            entry = await call(action, candidate, { signal });
+            entry = await call(action, candidate, entryOptions);
           }
           break;
         } catch (error) {
@@ -9978,9 +10239,14 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         spawn: poseRelay ? ownPilot.ship : undefined,
         rtt: 0, gap: 50, lastSampleTime: null, ownDelay: 0, remoteDelay: 75,
       };
-      accept(snapshot, began);
       const current = session;
-      scheduleSync(current);
+      try {
+        accept(snapshot, began);
+        scheduleSync(current);
+      } catch (error) {
+        if (session === current) leave();
+        throw error;
+      }
     } finally {
       opening = false;
     }
@@ -10163,11 +10429,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     status,
     quickStatus: ({ signal } = {}) => call('quick', undefined, { signal }),
     roomStatus: (code, { signal } = {}) => call(`room-status?code=${encodeURIComponent(code)}`, undefined, { signal }),
-    quickStart: (name, expectedCode = null, bots) => enter('quick-start', {
+    quickStart: (name, expectedCode = null, bots, { signal } = {}) => enter('quick-start', {
       name, ...(expectedCode === null ? bots : { code: expectedCode }),
-    }),
-    quickJoin: (code, name) => enter('quick-join', { name, code }),
-    create: (name, bots) => enter('create', { name, ...bots }),
+    }, { signal }),
+    quickJoin: (code, name, { signal } = {}) => enter('quick-join', { name, code }, { signal }),
+    create: (name, bots, { signal } = {}) => enter('create', { name, ...bots }, { signal }),
     join: (code, name, options) => enter('join', {
       code, name, ...(options?.raceInviteId ? { raceInviteId: options.raceInviteId } : options?.bots),
     }, options),
@@ -10180,6 +10446,7 @@ return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 
 (() => {
 const { createFlightControls, isRightControl } = gameControls;
+const { createFlightAudio } = gameAudio;
 const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMineHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, terrainHeight, updateFlight, MAX_SPEED, MINE_BLAST_MS, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { createAIRivals, normalizeAISkill, setAIRivalSkill, updateAIPilot } = gamePilot;
@@ -10502,6 +10769,7 @@ function updateResultStats(score, stats) {
 }
 
 function showFlightResults(result, elapsedMs, pilotResult = null) {
+  flightAudio.stopEngine();
   const race = Boolean(pilotResult);
   const eliminated = pilotResult?.status === 'eliminated';
   const ai = !race && Boolean(aiCombat);
@@ -10544,6 +10812,7 @@ function updateTrainingClock() {
 }
 
 const controls = createFlightControls(scheduleFrame, fireLasers, () => invertPitchInput.checked);
+const flightAudio = createFlightAudio(document, window);
 function readRoomInput() {
   return roomDialog.open || finishView || (roomMatch && roomMatch.phase !== 'racing')
     ? NEUTRAL_FLIGHT_INPUT : controls.read();
@@ -10590,6 +10859,7 @@ const room = createMultiplayer({
   },
   onCombat() {
     const combat = room.combat;
+    flightAudio.weapons(combat, room.playerId, room.playerId);
     const cooldowns = combat?.autoFire;
     const lockId = [
       combat?.lock?.id, combat?.lock?.missile, weaponsReloadingAfterPortal(),
@@ -10600,6 +10870,7 @@ const room = createMultiplayer({
     const hits = room.takeLaserHits();
     for (const { id, kind, damage, impactX, impactY, rear, shielded } of hits) {
       if (flight.crashState) break;
+      flightAudio.hit(kind);
       if (kind === 'mine') {
         if (applyMineHit(flight, damage, impactX, impactY, shielded)) showCockpitSparks(impactX, impactY);
       } else if (kind === 'missile') {
@@ -11507,6 +11778,7 @@ function simulate(input, relay = false) {
     }
     const { playerHit, killAward } = aiCombat.update(FLIGHT_STEP, flight, aiRivals, mineOwners);
     killPoints = killAward;
+    if (playerHit) flightAudio.hit(playerHit.kind);
     if (playerHit?.kind === 'missile' || playerHit?.kind === 'mine') showCockpitSparks(playerHit.impactX, playerHit.impactY);
     shell.classList.toggle('is-targeted', Boolean(aiCombat.combat.targeted) && !flight.crashState);
   }
@@ -11566,6 +11838,7 @@ function drawFrame(time, moving) {
   }
   const combat = currentCombat();
   const laserShots = combat?.shots;
+  if (aiCombat) flightAudio.weapons(combat, 'local-player', aiCombat);
   const serverTime = aiCombat ? combat?.time : room.combatTime;
   const viewShip = finishView?.camera ?? cameraForFrame(moving);
   if (renderedPickupMask !== lastPickupMask || renderedPickupCourse !== roomCourse) {
@@ -11651,6 +11924,8 @@ function frame(time) {
     }
   }
   updateMenuVisibility(delta);
+  if (flight.crashState || finishView || roomDialog.open) flightAudio.stopEngine();
+  else flightAudio.thrust(flight.speed / MAX_SPEED, input.throttle);
   const moving = sceneIsMoving();
   if (combatWasOnScreen && !moving) sceneDirty = true;
   sceneDirty ||= relay && !finishView && cameraChanges;
@@ -12041,11 +12316,23 @@ async function lookupRoomServer() {
   roomCheckController?.abort();
   const controller = new AbortController();
   roomCheckController = controller;
+  const started = performance.now();
+  let progressTimer;
+  function updateProgress() {
+    if (controller.signal.aborted || roomCheckController !== controller || !roomDialog.open) return;
+    const seconds = Math.floor((performance.now() - started) / 1000);
+    if (seconds >= 2) {
+      setRoomMessage('Starting multiplayer server… ' + seconds + 's. You’ll enter automatically.', 'busy');
+    }
+    progressTimer = window.setTimeout(updateProgress, 1000);
+  }
+  if (room.apiOrigin) progressTimer = window.setTimeout(updateProgress, 2000);
   try {
     const status = await room.status({ signal: controller.signal });
     if (status.available) roomServerReadyUntil = performance.now() + 15000;
     return status;
   } finally {
+    window.clearTimeout(progressTimer);
     if (roomCheckController === controller) roomCheckController = null;
   }
 }
@@ -12193,10 +12480,10 @@ function setRoomControls() {
   roomJoinButton.disabled = busy || (room.active && !defaultRoomSwitch);
   roomDialog.dataset.busy = String(busy);
   roomJoin.setAttribute('aria-busy', String(busy));
-  roomQuick.textContent = roomPendingEntry && roomEntryKind === 'quick' ? 'Connecting…'
+  roomQuick.textContent = busy && roomEntryKind === 'quick' ? 'Connecting…'
     : quickInvitation ? 'Join quick game' : 'Quick play';
-  roomCreate.textContent = roomPendingEntry && roomEntryKind === 'create' ? 'Creating…' : 'Create a room';
-  roomJoinButton.textContent = roomPendingEntry && roomEntryKind === 'join' ? 'Joining…' : 'Join room';
+  roomCreate.textContent = busy && roomEntryKind === 'create' ? 'Creating…' : 'Create a room';
+  roomJoinButton.textContent = busy && roomEntryKind === 'join' ? 'Joining…' : 'Join room';
 }
 
 function showMultiplayerDialog() {
@@ -12254,10 +12541,13 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
   const bots = botCount ? { botCount, botAggression, botSkill } : undefined;
   const joinCode = code?.trim().toUpperCase();
   const version = ++roomRequestVersion;
-  const switchController = switchRoom || selectedRaceInviteId ? new AbortController() : null;
-  if (switchController) roomEntryController = switchController;
+  const entryController = new AbortController();
+  roomEntryController = entryController;
+  const { signal } = entryController;
   let ownsEntry = false;
+  let connected = false;
   roomBusy = true;
+  roomEntryKind = quickAction ? 'quick' : joinCode ? 'join' : 'create';
   const entryMessage = quickAction ? 'Connecting to quick play…' : joinCode ? 'Joining room…' : 'Creating room…';
   setRoomMessage(entryMessage, 'busy');
   setRoomControls();
@@ -12270,17 +12560,17 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     if (!roomRequestIsCurrent(version)) return;
     ownsEntry = true;
     roomPendingEntry = true;
-    roomEntryKind = quickAction ? 'quick' : joinCode ? 'join' : 'create';
     setRoomMessage(entryMessage, 'busy');
     setRoomControls();
     const name = multiplayerPilotName();
-    if (quickAction === 'join') await room.quickJoin(inviteCode, name);
-    else if (quickAction === 'start') await room.quickStart(name, inviteCode, bots);
+    if (quickAction === 'join') await room.quickJoin(inviteCode, name, { signal });
+    else if (quickAction === 'start') await room.quickStart(name, inviteCode, bots, { signal });
     else if (joinCode) {
       const raceInviteId = selectedRaceInviteId;
-      await room.join(joinCode, name, { switchRoom, signal: switchController?.signal, raceInviteId, bots });
+      await room.join(joinCode, name, { switchRoom, signal, raceInviteId, bots });
     }
-    else await room.create(name, bots);
+    else await room.create(name, bots, { signal });
+    connected = true;
     if (!roomRequestIsCurrent(version)) {
       room.leave();
       return;
@@ -12322,14 +12612,15 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     canvas.focus({ preventScroll: true });
     redraw();
   } catch (error) {
+    if (connected && room.active) room.leave();
     if (!roomRequestIsCurrent(version)) return;
-    const serverRejected = error.status && error.status < 500 && error.status !== 429;
+    const serverRejected = error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
     if (!serverRejected) roomServerReadyUntil = 0;
-    setRoomMessage(serverRejected ? error.message : 'Online rooms are unavailable. Try again in a moment.',
+    setRoomMessage(serverRejected ? error.message : 'The server didn’t answer. Check your connection and try again.',
       serverRejected ? 'error' : 'offline');
     if (quickAction && error.status >= 400 && error.status < 500) scheduleInvitationCheck(0);
   } finally {
-    if (roomEntryController === switchController) roomEntryController = null;
+    if (roomEntryController === entryController) roomEntryController = null;
     if (ownsEntry) {
       roomPendingEntry = false;
       roomEntryKind = '';
@@ -12513,6 +12804,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => {
+  roomCheckController?.abort();
   roomEntryController?.abort();
   if (room.active) exitRoom();
   window.clearTimeout(invitationTimer);

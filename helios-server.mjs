@@ -1883,13 +1883,14 @@ function combatSnapshot(room, viewer, now) {
   const shots = [];
   const mineBlasts = room.quick?.mineBlasts;
   while (mineBlasts?.length && now - mineBlasts[0].time >= MINE_BLAST_MS) mineBlasts.shift();
-  for (const { id, shooterId, targetId, kind, startTime, endTime, bolts, positions, flight, wallImpact, hitShip, flightAcks } of room.shots) {
+  for (const { id, shooterId, targetId, kind, startTime, endTime, bolts, positions, flight, wallImpact, hitShip, flightAcks, hits } of room.shots) {
     if (kind === 'missile') {
       if (viewer.missileCombat && !flightAcks?.has(viewer.id)) {
         shots.push({ id, shooterId, targetId, kind, startTime, endTime, positions,
           ...(flight && { flight }), ...(wallImpact && { wallImpact: true }), ...(hitShip && { hitShip: true }) });
       }
-    } else shots.push({ id, shooterId, startTime, endTime, bolts });
+    } else shots.push({ id, shooterId, startTime, endTime, bolts,
+      ...(shooterId === viewer.id && hits?.size && { struck: true }) });
   }
   const targeted = playableCombatPilot(room, viewer) && [...room.players.values()]
     .some(pilot => pilot !== viewer && (pilot.bot
