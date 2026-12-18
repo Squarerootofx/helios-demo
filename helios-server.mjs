@@ -9,6 +9,10 @@ const REAR_VIEW_RANGE = 4200;
 const REAR_VIEW_HORIZONTAL_FOCAL = 0.52;
 const REAR_VIEW_VERTICAL_FOCAL = 0.85;
 const GATE_SPACING = 1100;
+const AI_GATE_COUNT = 88;
+const AI_LAP_LENGTH = AI_GATE_COUNT * GATE_SPACING;
+const repairRuneCount = participantCount => 5 + 5 * participantCount;
+const frontReloadBonusMs = participantCount => 100 * participantCount;
 const MULTIPLAYER_GATE_SPACING = GATE_SPACING * 3;
 const MULTIPLAYER_FINISH_INDEX = 79;
 const MULTIPLAYER_TUBE_START_Z = -MULTIPLAYER_GATE_SPACING;
@@ -147,6 +151,120 @@ const POWERUP_STATIONS = [
 ];
 const coursePowerups = new WeakMap();
 let legacyPowerups;
+
+// Race AI uses distance along the curve rather than world Z. Tabulate the
+// arc length once so gates, the race line and the standings share one scale.
+const AI_STEP = 50;
+const AI_SAMPLES = AI_LAP_LENGTH / AI_STEP;
+const aiRings = new Map();
+let aiLine;
+
+function wrapDistance(value, length) {
+  return ((value % length) + length) % length;
+}
+
+function buildAILine() {
+  const raw = [];
+  let length = 0;
+  for (let i = 0; i <= AI_SAMPLES * 2; i++) {
+    const angle = Math.PI * i / AI_SAMPLES;
+    const x = Math.sin(angle) * Math.cos(angle);
+    const z = Math.sin(angle);
+    if (i) length += Math.hypot(x - raw[i - 1].x, z - raw[i - 1].z);
+    raw.push({ x, z, length });
+  }
+  const scale = AI_LAP_LENGTH / length;
+  let end = 1;
+  const line = Array.from({ length: AI_SAMPLES }, (_, i) => {
+    const distance = i * AI_STEP / scale;
+    while (raw[end].length < distance) end++;
+    const a = raw[end - 1], b = raw[end];
+    const t = (distance - a.length) / (b.length - a.length);
+    return { x: scale * (a.x + (b.x - a.x) * t), z: scale * (a.z + (b.z - a.z) * t) - 500 };
+  });
+  const at = i => line[wrapDistance(i, AI_SAMPLES)];
+  // Keep the lower loop clear of the ridges, with a higher pass over the
+  // starting straight on the second visit to the central crossing.
+  const heights = line.map(({ x, z }, i) => {
+    const heading = Math.atan2(at(i + 1).x - at(i - 1).x, at(i + 1).z - at(i - 1).z);
+    const sideX = Math.cos(heading), sideZ = -Math.sin(heading);
+    const halfway = (i * AI_STEP - AI_LAP_LENGTH / 2) / 3600;
+    let y = 770 + 1180 * Math.exp(-halfway * halfway);
+    for (let offset = -400; offset <= 400; offset += 200) {
+      y = Math.max(y, terrainHeight(x + sideX * offset, z + sideZ * offset) + 595);
+    }
+    return y;
+  });
+  // Limit climb and descent in both directions, including across the seam.
+  for (const direction of [1, -1]) {
+    for (let step = 0; step < 2 * AI_SAMPLES; step++) {
+      const i = wrapDistance(step * direction, AI_SAMPLES);
+      heights[i] = Math.max(heights[i], heights[wrapDistance(i - direction, AI_SAMPLES)] - 0.14 * AI_STEP);
+    }
+  }
+  for (let i = 0; i < AI_SAMPLES; i++) {
+    let sum = 0;
+    for (let j = -18; j <= 18; j++) sum += heights[wrapDistance(i + j, AI_SAMPLES)] * (19 - Math.abs(j));
+    line[i].y = sum / (19 * 19);
+  }
+  return line;
+}
+
+function aiCoursePoint(distance) {
+  aiLine ??= buildAILine();
+  const station = wrapDistance(distance, AI_LAP_LENGTH) / AI_STEP;
+  const i = Math.floor(station);
+  const t = station - i;
+  const a = aiLine[i], b = aiLine[(i + 1) % AI_SAMPLES];
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const length = Math.hypot(dx, dz);
+  return { x: a.x + t * dx, y: a.y + t * (b.y - a.y), z: a.z + t * dz,
+    heading: Math.atan2(dx, dz), pitch: Math.atan2(b.y - a.y, length), rightX: dz / length, rightZ: -dx / length };
+}
+
+function aiRingAt(index) {
+  const i = wrapDistance(index, AI_GATE_COUNT);
+  if (!aiRings.has(i)) {
+    aiRings.set(i, { ...aiCoursePoint((i + 0.5) * GATE_SPACING),
+      radius: 375 + 42 * Math.cos(i * Math.PI / 4), tube: 13 });
+  }
+  return aiRings.get(i);
+}
+
+function aiCourseProgress(ship) {
+  // Start with the previous segment to stay on the correct branch at the X.
+  let distance = ship.aiProgress ?? 0;
+  const near = aiCoursePoint(distance);
+  // When way off course, keep the nearest point on this part of the lap.
+  // Searching both lobes here can award half a lap for turning at the X.
+  if (Math.hypot(ship.x - near.x, ship.z - near.z) > 1600) {
+    const base = Math.floor(distance / GATE_SPACING);
+    let best = 1600 ** 2;
+    let found = false;
+    for (let i = base - AI_GATE_COUNT / 4; i <= base + AI_GATE_COUNT / 4; i++) {
+      const ring = aiRingAt(i);
+      const error = (ring.x - ship.x) ** 2 + (ring.z - ship.z) ** 2;
+      if (error >= best) continue;
+      best = error;
+      distance = (i + 0.5) * GATE_SPACING;
+      found = true;
+    }
+    if (!found) return ship.aiProgress ?? 0;
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    const point = pass === 0 && distance === ship.aiProgress ? near : aiCoursePoint(distance);
+    const along = (ship.z - point.z) * point.rightX - (ship.x - point.x) * point.rightZ;
+    distance += clamp(along, -GATE_SPACING, GATE_SPACING);
+    if (Math.abs(along) < 0.05) break;
+  }
+  return Math.max(0, distance);
+}
+
+function createAIFlightState(participantCount = 6) {
+  const start = aiCoursePoint(0);
+  return { ...createFlightState(), x: start.x, z: start.z, altitude: start.y, heading: start.heading, pitch: start.pitch,
+    clearance: start.y - terrainHeight(start.x, start.z), aiProgress: 0, aiLap: 0, repairCount: repairRuneCount(participantCount) };
+}
 
 function cubicSpline(before, start, end, after) {
   // A uniform cubic B-spline matches both slope and curvature at every join.
@@ -418,6 +536,11 @@ function multiplayerTubeClearance(x, y, z, course = null) {
 }
 
 function multiplayerRuneWindow(fromZ, toZ, course = null) {
+  if (course?.repairCount) {
+    const spacing = MULTIPLAYER_GATE_SPACING * MULTIPLAYER_FINISH_INDEX / course.repairCount;
+    return { from: Math.max(0, Math.floor(fromZ / spacing)),
+      to: Math.min(course.repairCount - 1, Math.floor(toZ / spacing)) };
+  }
   const denseCourse = course?.version >= 3;
   const spacing = MULTIPLAYER_GATE_SPACING * (denseCourse ? 1 : 2);
   return {
@@ -429,8 +552,9 @@ function multiplayerRuneWindow(fromZ, toZ, course = null) {
 function runeAt(index, multiplayer = false, course = null) {
   const station = (index * 2 + 0.5) * (multiplayer ? MULTIPLAYER_GATE_SPACING : GATE_SPACING);
   const offset = Math.abs(index % 2) === 0 ? 120 : -120;
-  if (multiplayer && course?.version >= 3) {
-    const z = (index + 0.38 + 0.24 * cellValue(index, course.seed)) * MULTIPLAYER_GATE_SPACING;
+  if (multiplayer && (course?.repairCount || course?.version >= 3)) {
+    const section = course.repairCount ? Math.floor((index + 0.5) * MULTIPLAYER_FINISH_INDEX / course.repairCount) : index;
+    const z = (section + 0.38 + 0.24 * cellValue(index, course.seed)) * MULTIPLAYER_GATE_SPACING;
     const center = sampleCourse(z, course);
     const side = (cellValue(index + 271, course.seed) - 0.5) * 320;
     const height = (cellValue(index - 513, course.seed) - 0.5) * 260;
@@ -449,6 +573,22 @@ function runeAt(index, multiplayer = false, course = null) {
     rune.y = (start.y + end.y) / 2 - 260;
   }
   return rune;
+}
+
+const aiRepairs = new Map();
+function aiRepairRunes(count) {
+  if (!aiRepairs.has(count)) {
+    // Place repairs in the gaps between gates, equally spaced around both lobes.
+    const runes = Array.from({ length: count }, (_, index) => {
+      const distance = Math.round((index + 0.5) * AI_GATE_COUNT / count) * GATE_SPACING;
+      const point = aiCoursePoint(distance);
+      const side = 85 * Math.sin(index * 2.4);
+      return { ...point, distance, x: point.x + side * point.rightX, z: point.z + side * point.rightZ,
+        y: point.y + 45 * Math.cos(index * 1.4), radius: REPAIR_RUNE_RADIUS };
+    });
+    aiRepairs.set(count, runes);
+  }
+  return aiRepairs.get(count);
 }
 
 function multiplayerPowerups(course = null) {
@@ -737,8 +877,11 @@ function updateRings(state, previous, multiplayer, course, shieldedWall) {
   const reach = MAX_RING_RADIUS * (multiplayer ? MULTIPLAYER_RING_SCALE : 1) + SHIP_RADIUS + 230;
   const spacing = multiplayer ? MULTIPLAYER_GATE_SPACING : GATE_SPACING;
   const window = multiplayer ? multiplayerRingWindow(state.z) : { from: -Infinity, to: Infinity };
-  const from = Math.max(window.from, Math.ceil((Math.min(previous.z, state.z) - reach) / spacing));
-  const to = Math.min(window.to, Math.floor((Math.max(previous.z, state.z) + reach) / spacing));
+  const racingAI = Number.isFinite(state.aiProgress);
+  const from = racingAI ? Math.floor(state.aiProgress / spacing) - 1
+    : Math.max(window.from, Math.ceil((Math.min(previous.z, state.z) - reach) / spacing));
+  const to = racingAI ? from + 2
+    : Math.min(window.to, Math.floor((Math.max(previous.z, state.z) + reach) / spacing));
   const touching = new Set();
   let hitRim = false;
   const pathX = state.x - previous.x;
@@ -746,8 +889,9 @@ function updateRings(state, previous, multiplayer, course, shieldedWall) {
   const pathZ = state.z - previous.z;
   const samples = Math.max(1, Math.ceil(Math.hypot(pathX, pathY, pathZ) / 8));
 
-  for (let index = from; index <= to; index += 1) {
-    const ring = ringAt(index, multiplayer, course);
+  for (let station = from; station <= to; station += 1) {
+    const index = racingAI ? wrapDistance(station, AI_GATE_COUNT) : station;
+    const ring = racingAI ? aiRingAt(index) : ringAt(index, multiplayer, course);
     if (!isCourseObjectInBounds(ring, multiplayer)) continue;
     const dx = previous.x - ring.x;
     const dy = previous.y - ring.y;
@@ -799,7 +943,7 @@ function updateRings(state, previous, multiplayer, course, shieldedWall) {
         hitRim = true;
       }
       if (state.crashState) break;
-    } else if (throughOpening && !state.clearedRings.has(index)) {
+    } else if (throughOpening && (!racingAI || forwardCrossing) && !state.clearedRings.has(index)) {
       state.streak += 1;
       state.clearedRings.add(index);
       state.pointsAwarded = state.streak * 10;
@@ -817,7 +961,10 @@ function updateRunes(state, previous, multiplayer, course) {
   const minZ = Math.min(previous.z, state.z);
   const maxZ = Math.max(previous.z, state.z);
   const reach = REPAIR_RUNE_RADIUS + SHIP_RADIUS;
-  const { from, to } = multiplayer && course?.version >= 3
+  const repairs = Number.isFinite(state.aiProgress) ? aiRepairRunes(state.repairCount) : null;
+  const near = repairs ? Math.floor(wrapDistance(state.aiProgress, AI_LAP_LENGTH) * repairs.length / AI_LAP_LENGTH) : 0;
+  const { from, to } = repairs ? { from: Math.max(0, near - 1), to: Math.min(repairs.length - 1, near + 1) }
+    : multiplayer && (course?.repairCount || course?.version >= 3)
     ? multiplayerRuneWindow(minZ - reach, maxZ + reach, course)
     : {
       from: Math.max(multiplayer ? 0 : -Infinity, Math.floor((minZ - gateSpacing * 0.5) / spacing)),
@@ -830,7 +977,7 @@ function updateRunes(state, previous, multiplayer, course) {
   const lengthSquared = dx * dx + dy * dy + dz * dz;
   for (let index = from; index <= to; index += 1) {
     if (state.collectedRunes.has(index)) continue;
-    const rune = runeAt(index, multiplayer, course);
+    const rune = repairs ? repairs[index] : runeAt(index, multiplayer, course);
     if (!isCourseObjectInBounds(rune, multiplayer)) continue;
     const x = rune.x - previous.x;
     const y = rune.y - previous.y;
@@ -968,7 +1115,20 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.tubeContact = Boolean(tubeImpact) || (multiplayer && wasTouchingTube
     && state.clearance < TUBE_RELEASE_CLEARANCE);
   state.groundContact = !multiplayer && (hitGround || (state.groundContact && state.clearance < GROUND_CLEARANCE + 1));
-  state.trackOffset = Math.abs(state.x - (multiplayer && course ? multiplayerTubeCenterline(state.z, course).x : trackX(state.z)));
+  if (Number.isFinite(state.aiProgress)) {
+    state.aiProgress = aiCourseProgress(state);
+    const point = aiCoursePoint(state.aiProgress);
+    state.trackOffset = Math.hypot(point.x - state.x, point.z - state.z);
+    const lap = Math.floor(state.aiProgress / AI_LAP_LENGTH);
+    if (lap > state.aiLap) {
+      state.aiLap = lap;
+      state.clearedRings.clear();
+      state.missedRings.clear();
+      state.collectedRunes.clear();
+    }
+  } else {
+    state.trackOffset = Math.abs(state.x - (multiplayer && course ? multiplayerTubeCenterline(state.z, course).x : trackX(state.z)));
+  }
   const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
   // A checkpoint rim can share the wall surface. Treat that overlap as one
@@ -1526,11 +1686,17 @@ function rearCombatLock(room, player, targetId) {
   return rearCombatTargets(room, player).find(target => target.id === targetId);
 }
 
-function weaponReadyAt(player, weapon, now) {
+function multiplayerRaceSize(room) {
+  // Preserve the roster through crashes, recoveries and individual finishes.
+  return room.quick && room.quick.phase !== 'finished' ? room.quick.pilots.size : room.players.size;
+}
+
+function weaponReadyAt(room, player, weapon, now) {
   const overdrive = now < player.overdriveUntil;
-  if (weapon === 'laser') return overdrive ? player.lastFiredAt.laser + LASER_BURST_GAP_MS : player.laserReloadUntil;
-  const interval = overdrive ? (weapon === 'rear-missile' ? POWERUP_REAR_COOLDOWN_MS : POWERUP_MISSILE_COOLDOWN_MS)
-    : MISSILE_COOLDOWN_MS;
+  if (weapon === 'rear-missile') return player.lastFiredAt[weapon] + (overdrive ? POWERUP_REAR_COOLDOWN_MS : MISSILE_COOLDOWN_MS);
+  const laser = weapon === 'laser';
+  const interval = overdrive ? (laser ? LASER_BURST_GAP_MS : POWERUP_MISSILE_COOLDOWN_MS)
+    : (laser ? LASER_RELOAD_MS : MISSILE_COOLDOWN_MS) + frontReloadBonusMs(multiplayerRaceSize(room));
   return player.lastFiredAt[weapon] + interval;
 }
 
@@ -1551,9 +1717,9 @@ function combatSnapshot(room, viewer, now) {
   return { time: now, shots, lock: combatLock(room, viewer), targeted, hits: viewer.laserHits,
     ...(viewer.missileCombat && { rearTargets: rearCombatTargets(room, viewer) }),
     autoFire: {
-      laser: Math.max(0, weaponReadyAt(viewer, 'laser', now) - now, viewer.weaponsBlockedUntil - now),
-      missile: Math.max(0, weaponReadyAt(viewer, 'missile', now) - now, viewer.weaponsBlockedUntil - now),
-      'rear-missile': Math.max(0, weaponReadyAt(viewer, 'rear-missile', now) - now, viewer.weaponsBlockedUntil - now),
+      laser: Math.max(0, weaponReadyAt(room, viewer, 'laser', now) - now, viewer.weaponsBlockedUntil - now),
+      missile: Math.max(0, weaponReadyAt(room, viewer, 'missile', now) - now, viewer.weaponsBlockedUntil - now),
+      'rear-missile': Math.max(0, weaponReadyAt(room, viewer, 'rear-missile', now) - now, viewer.weaponsBlockedUntil - now),
       portal: Math.max(0, viewer.weaponsBlockedUntil - now),
     },
   };
@@ -1644,16 +1810,15 @@ function updateBotWeapons(room, player, now) {
   const lock = combatLock(room, player);
   const hasFrontTarget = lock && lock.distance <= 2100 + 950 * bot.aggression;
   bot.targetId = hasFrontTarget ? lock.id : null;
-  const launchMissile = hasFrontTarget && now >= weaponReadyAt(player, 'missile', now)
+  const launchMissile = hasFrontTarget && now >= weaponReadyAt(room, player, 'missile', now)
     && (overdrive || randomInt(6) < bot.aggression)
     && fireLockedMissile(room, player, 'missile', now, lock.id);
   if (hasFrontTarget && (!launchMissile || overdrive) && !player.laserBurst
-    && now >= weaponReadyAt(player, 'laser', now) && fireLaserVolley(room, player, now, lock.id)) {
+    && now >= weaponReadyAt(room, player, 'laser', now) && fireLaserVolley(room, player, now, lock.id)) {
     if (!overdrive) player.laserBurst = { remaining: LASER_BURST_SIZE - 1,
       nextAt: now + LASER_BURST_GAP_MS, targetId: lock.id };
-    player.laserReloadUntil = now + LASER_RELOAD_MS;
   }
-  if ((!launchMissile || overdrive) && now >= weaponReadyAt(player, 'rear-missile', now)) {
+  if ((!launchMissile || overdrive) && now >= weaponReadyAt(room, player, 'rear-missile', now)) {
     const rear = rearCombatTargets(room, player).find(target => target.distance < 1100 + 550 * bot.aggression);
     if (rear) fireLockedMissile(room, player, 'rear-missile', now, rear.id);
   }
@@ -1727,10 +1892,8 @@ function advancePowerupWeapons(room, now) {
     if (now >= player.overdriveUntil || now < player.weaponsBlockedUntil || !playableCombatPilot(room, player)) continue;
     const lock = combatLock(room, player);
     if (!lock) continue;
-    if (now >= weaponReadyAt(player, 'laser', now) && fireLaserVolley(room, player, now, lock.id)) {
-      player.laserReloadUntil = now + LASER_RELOAD_MS;
-    }
-    if (now >= weaponReadyAt(player, 'missile', now)) fireLockedMissile(room, player, 'missile', now, lock.id);
+    if (now >= weaponReadyAt(room, player, 'laser', now)) fireLaserVolley(room, player, now, lock.id);
+    if (now >= weaponReadyAt(room, player, 'missile', now)) fireLockedMissile(room, player, 'missile', now, lock.id);
   }
 }
 
@@ -1743,7 +1906,6 @@ function continueLaserBursts(room, now) {
       player.laserBurst = null;
       continue;
     }
-    player.laserReloadUntil = now + LASER_RELOAD_MS;
     burst.remaining -= 1;
     if (burst.remaining === 0) player.laserBurst = null;
     else burst.nextAt = now + LASER_BURST_GAP_MS;
@@ -2494,7 +2656,6 @@ function createMultiplayerService({
       player.lastFiredAt.laser = -Infinity;
       player.lastFiredAt.missile = -Infinity;
       player.lastFiredAt['rear-missile'] = -Infinity;
-      player.laserReloadUntil = 0;
     }
     match.phase = 'countdown';
     match.startsAt = now + QUICK_COUNTDOWN_MS;
@@ -2558,8 +2719,7 @@ function createMultiplayerService({
       if (room.quick?.phase === 'finished') throw new RequestError(409, 'This quick game has finished. Start a new quick game.');
       if (room.quick?.recoveryEndsAt != null) throw new RequestError(409, 'This quick game is waiting for pilot recovery.');
     }
-    const count = room.quick && room.quick.phase !== 'finished' ? room.quick.pilots.size : room.players.size;
-    if (count >= ROOM_CAPACITY) throw new RequestError(409, 'This room is full (six pilots).');
+    if (multiplayerRaceSize(room) >= ROOM_CAPACITY) throw new RequestError(409, 'This room is full (six pilots).');
     return room;
   }
 
@@ -2652,6 +2812,7 @@ function createMultiplayerService({
       for (const room of rooms.values()) {
         advanceQuick(room, now);
         if (room.quick && room.quick.phase !== 'racing') continue;
+        if (room.course) room.course.repairCount = repairRuneCount(multiplayerRaceSize(room));
         const activePlayers = [...room.players.values()].filter(player => !room.quick || room.quick.pilots.get(player.id)?.status === 'active');
         const simulatePhysics = activePlayers.some(player => !player.poseRelay && (!player.bot || room.quick));
         const ships = simulatePhysics && activePlayers.map(player => ({ id: player.id, state: { ...player.ship } }));
@@ -2734,7 +2895,7 @@ function createMultiplayerService({
       lastSequence: 0, poseSequence: 0, poseSample: null, poseBlocked: false, poseReceivedAt: now,
       lastFireSequence: { laser: 0, missile: 0, 'rear-missile': 0 },
       lastFiredAt: { laser: -Infinity, missile: -Infinity, 'rear-missile': -Infinity }, lastLaserHit: 0, laserHits: [],
-      laserBurst: null, laserReloadUntil: 0, weaponsBlockedUntil: 0,
+      laserBurst: null, weaponsBlockedUntil: 0,
       shieldSince: 0, shieldUntil: 0, overdriveUntil: 0,
       lastRespawnSequence: 0, lastStartRaceSequence: 0,
       portalTrail: [], usedPortals: new Set(), portalJump: null, portalJumpId: 0, portalCooldownUntil: 0, portalSnapUntil: 0,
@@ -2957,14 +3118,11 @@ function createMultiplayerService({
         let fired = false;
         if (body.sequence > player.lastFireSequence[weapon]) {
           player.lastFireSequence[weapon] = body.sequence;
-          if (playableCombatPilot(room, player) && now >= player.weaponsBlockedUntil && now >= weaponReadyAt(player, weapon, now)) {
+          if (playableCombatPilot(room, player) && now >= player.weaponsBlockedUntil && now >= weaponReadyAt(room, player, weapon, now)) {
             if (laser && !player.laserBurst) {
               fired = fireLaserVolley(room, player, now, body.targetId);
-              if (fired) {
-                if (now >= player.overdriveUntil) player.laserBurst = { remaining: LASER_BURST_SIZE - 1,
-                  nextAt: now + LASER_BURST_GAP_MS, targetId: body.targetId };
-                player.laserReloadUntil = now + LASER_RELOAD_MS;
-              }
+              if (fired && now >= player.overdriveUntil) player.laserBurst = { remaining: LASER_BURST_SIZE - 1,
+                nextAt: now + LASER_BURST_GAP_MS, targetId: body.targetId };
             } else if (!laser) fired = fireLockedMissile(room, player, weapon, now, body.targetId);
           }
         }
