@@ -630,7 +630,7 @@ input {
 .course-map {
   position: absolute;
   top: var(--hud-top);
-  bottom: calc(clamp(116px, 9vw, 156px) + 62px + env(safe-area-inset-bottom));
+  bottom: calc(var(--control-size) + 62px + env(safe-area-inset-bottom));
   left: max(10px, env(safe-area-inset-left));
   z-index: 3;
   width: clamp(64px, 6.5vw, 88px);
@@ -1320,6 +1320,9 @@ input {
 }
 
 .game-shell {
+  --control-base-size: clamp(116px, 9vw, 156px);
+  --control-size: calc(var(--control-base-size) * var(--control-scale, 1));
+  --control-edge: clamp(16px, 3.7vw, 76px);
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1796,7 +1799,6 @@ input {
 }
 
 .flight-control {
-  --control-size: clamp(116px, 9vw, 156px);
   position: absolute;
   bottom: 16px;
   z-index: 3;
@@ -1806,11 +1808,11 @@ input {
 }
 
 .flight-control-left {
-  left: clamp(16px, 3.7vw, 76px);
+  left: var(--control-edge);
 }
 
 .flight-control-right {
-  right: clamp(16px, 3.7vw, 76px);
+  right: var(--control-edge);
 }
 
 .gun-controls {
@@ -2143,13 +2145,9 @@ input {
 }
 
 @media (max-width: 700px) {
-  .flight-control {
-    --control-size: 112px;
-    bottom: 13px;
-  }
+  .game-shell { --control-base-size: 112px; --control-edge: 15px; }
+  .flight-control { bottom: 13px; }
 
-  .flight-control-left { left: 15px; }
-  .flight-control-right { right: 15px; }
   .control-caption { font-size: 6px; margin-bottom: 7px; }
   .control-footer { font-size: 6px; margin-top: 7px; }
   .cockpit-console .console-controls { right: 35%; left: 35%; justify-content: center; }
@@ -3266,7 +3264,7 @@ input {
     font-size: 16px;
   }
 
-  .control-circle {
+  .game-shell {
     --stick-touch-scale: 1.25;
   }
 
@@ -3287,6 +3285,38 @@ input {
     right: max(24px, var(--menu-safe-right));
     bottom: max(24px, var(--menu-safe-bottom));
     max-width: calc(100% - var(--menu-safe-left) - var(--menu-safe-right) - 24px);
+  }
+}
+
+/* On tablets the visible pad grows first. The touch area and analog travel
+   keep their extra 25% relative to the new diameter. */
+@media (any-pointer: coarse) and (min-width: 600px) and (min-height: 521px) {
+  .game-shell {
+    --control-scale: 1.25;
+    --stick-touch-travel: 0.5;
+    --stick-margin: calc(var(--control-size) * (var(--stick-touch-scale) - 1) / 2);
+    --stick-edge: max(var(--control-edge), calc(var(--stick-margin) + 1px + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))));
+    --gun-center: max(28%, calc(var(--stick-edge) + var(--control-size) + var(--stick-margin) + 44px));
+    --stick-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    --stick-clearance: calc(var(--stick-bottom) + var(--control-size) + 44px);
+  }
+
+  .flight-control { bottom: var(--stick-bottom); }
+  .flight-control-left { left: var(--stick-edge); }
+  .flight-control-right { right: var(--stick-edge); }
+  .gun-left { left: var(--gun-center); }
+  .gun-right { left: calc(100% - var(--gun-center)); }
+  .site-shell .course-map { bottom: var(--stick-clearance); }
+  .flight-readout { bottom: max(28%, var(--stick-clearance)); }
+}
+
+@media (any-pointer: coarse) and (min-width: 600px) and (max-width: 760px) and (min-height: 521px) {
+  .cockpit-console .console-display {
+    flex-direction: column;
+    gap: 3px;
+    padding-inline: 6px;
+    max-width: 76px;
+    text-align: center;
   }
 }
 
@@ -5150,6 +5180,8 @@ function steeringAxis(active, analog, positive, negative) {
   return clamp(analog + keyboard) * (fast ? ARROW_STEERING_SCALE : 1);
 }
 
+const THUMB_TRAVEL = 0.29;
+
 function bindStick(pad, move, release, onDoubleTap) {
   let press = null;
   let lastTap = null;
@@ -5163,19 +5195,20 @@ function bindStick(pad, move, release, onDoubleTap) {
     const doubleTap = lastTap && lastTap.type === event.pointerType
       && now - lastTap.time <= DOUBLE_TAP_GAP_MS && distance(event, lastTap) <= DOUBLE_TAP_DISTANCE_PX;
     lastTap = null;
-    const touchScale = event.pointerType === 'touch'
-      ? Number.parseFloat(window.getComputedStyle?.(pad).getPropertyValue('--stick-touch-scale')) || 1
-      : 1;
+    const style = event.pointerType === 'touch' ? window.getComputedStyle?.(pad) : null;
+    const touchScale = Number.parseFloat(style?.getPropertyValue('--stick-touch-scale')) || 1;
+    // Tablets use the entire touch radius, while the thumb stays inside the visible pad.
+    const travel = (Number.parseFloat(style?.getPropertyValue('--stick-touch-travel')) || THUMB_TRAVEL) * touchScale;
     press = { id: event.pointerId, type: event.pointerType, x: event.clientX, y: event.clientY, time: now,
-      tap: Boolean(onDoubleTap) && !doubleTap, touchScale };
+      tap: Boolean(onDoubleTap) && !doubleTap, travel };
     pad.setPointerCapture(event.pointerId);
-    move(event, touchScale);
+    move(event, travel);
     if (doubleTap) onDoubleTap();
   });
   pad.addEventListener("pointermove", event => {
     if (event.pointerId !== press?.id) return;
     if (press.tap && distance(event, press) > TAP_TRAVEL_PX) press.tap = false;
-    move(event, press.touchScale);
+    move(event, press.travel);
   });
   function end(event) {
     if (event.pointerId !== press?.id) return;
@@ -5255,7 +5288,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
       button.classList.toggle("is-active", active.has(button.dataset.flightAction));
     }
     const input = readInputs(active);
-    const movementTravel = movementPad.clientWidth * 0.29;
+    const movementTravel = movementPad.clientWidth * THUMB_TRAVEL;
     const movementHorizontal = clamp(movementX + axis(active, "right", "left"));
     const movementVertical = clamp(movementY - axis(active, "forward", "backward"));
     const movementMagnitude = Math.max(1, Math.hypot(movementHorizontal, movementVertical));
@@ -5265,7 +5298,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     const yaw = clamp(input.yaw);
     const pitch = clamp(input.pitch);
     const magnitude = Math.max(1, Math.hypot(yaw, pitch));
-    const travel = lookPad.clientWidth * 0.29;
+    const travel = lookPad.clientWidth * THUMB_TRAVEL;
     thumb.style.setProperty("--stick-x", `${yaw / magnitude * travel}px`);
     thumb.style.setProperty("--stick-y", `${-pitch / magnitude * travel}px`);
     lookPad.classList.toggle("is-active", lookStick.active || input.yaw !== 0 || input.pitch !== 0);
@@ -5291,9 +5324,9 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     renderInputs();
   }
 
-  function setMovement(event, touchScale) {
+  function setMovement(event, travelFraction) {
     const bounds = movementPad.getBoundingClientRect();
-    const travel = bounds.width * 0.29 * touchScale;
+    const travel = bounds.width * travelFraction;
     const dx = (event.clientX - bounds.left - bounds.width / 2) / travel;
     const dy = (event.clientY - bounds.top - bounds.height / 2) / travel;
     const distance = Math.hypot(dx, dy);
@@ -5353,9 +5386,9 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     button.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 
-  function setLook(event, touchScale) {
+  function setLook(event, travelFraction) {
     const bounds = lookPad.getBoundingClientRect();
-    const travel = bounds.width * 0.29 * touchScale;
+    const travel = bounds.width * travelFraction;
     const dx = (event.clientX - bounds.left - bounds.width / 2) / travel;
     const dy = (event.clientY - bounds.top - bounds.height / 2) / travel;
     const distance = Math.hypot(dx, dy);
