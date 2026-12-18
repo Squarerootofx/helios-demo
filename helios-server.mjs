@@ -22,10 +22,11 @@ const MULTIPLAYER_MIN_ALTITUDE = -1800;
 const PRIOR_DODGE_SPEED = 470;
 const DODGE_SPEED = PRIOR_DODGE_SPEED * 1.3;
 const MULTIPLAYER_REBOUND_FRACTION = 0.15;
+const CANYON_REBOUND_FRACTION = 0.15;
+const CANYON_FLOOR_HALF_WIDTH = 420;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
 const POWERUP_DURATION_MS = 15000;
-const SHIELD_DAMAGE_MULTIPLIER = 0.5;
 const MULTIPLAYER_RING_COUNT = 20;
 const MULTIPLAYER_RING_SCALE = 1.5;
 const MULTIPLAYER_RING_TUBE = 39;
@@ -240,7 +241,7 @@ function aiTerrainHeight(x, z) {
   const distance = canyonDistance(x, z);
   const grain = terrainNoise(x, z, 240) - 0.5;
   const bed = canyonBed(x, z) + 16 * grain + 27 * (terrainNoise(x, z, 700) - 0.5);
-  if (distance < 420) return bed;
+  if (distance < CANYON_FLOOR_HALF_WIDTH) return bed;
   // Leave the full diameter of a gate clear. Broken ledges above the scree
   // vary in width and height independently of the direction of travel.
   const folds = terrainNoise(x - 723, z + 338, 570) - 0.5;
@@ -718,13 +719,15 @@ function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = t
     state.verticalSpeed = (state.verticalSpeed ?? 0) * IMPACT_SPEED_FACTOR;
     state.slipstreamBoost *= IMPACT_SPEED_FACTOR;
   }
-  if (amount === 0) return;
-  state.hull = Math.max(0, state.hull - amount * (shielded ? SHIELD_DAMAGE_MULTIPLIER : 1));
+  // Shielded craft still meet solid surfaces, but the hull takes no hit.
+  if (shielded || amount === 0) return false;
+  state.hull = Math.max(0, state.hull - amount);
   state.damageFlash = 0.42;
   state.hullWarning = warning;
   state.impactX = impactX;
   state.impactY = impactY;
   if (state.hull === 0) state.crashState = 'falling';
+  return true;
 }
 
 function applyLaserHit(state, impactX, impactY, shielded) {
@@ -732,10 +735,12 @@ function applyLaserHit(state, impactX, impactY, shielded) {
 }
 
 function applyMissileHit(state, impactX, impactY, rear = false, shielded) {
-  if (state.crashState) return;
-  damage(state, rear ? REAR_MISSILE_DAMAGE : MISSILE_DAMAGE, 'MISSILE HIT', impactX, impactY, false, shielded);
+  if (state.crashState) return false;
+  const penetrated = damage(state, rear ? REAR_MISSILE_DAMAGE : MISSILE_DAMAGE, 'MISSILE HIT', impactX, impactY, false, shielded);
+  if (!penetrated) return false;
   state.heading = (state.heading - impactX * Math.PI / 60 + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch - impactY * Math.PI / 90, -MAX_PITCH, MAX_PITCH);
+  return true;
 }
 
 function moveHorizontally(state, forwardSpeed, dt, multiplayer = false) {
@@ -783,6 +788,54 @@ function clipMotionAtGround(state, previous, clearance) {
     return true;
   }
   return false;
+}
+
+function canyonWallContact(state) {
+  // Both paths share the flat floor at the crossing. Only the banks rebound.
+  if (canyonDistance(state.x, state.z) <= CANYON_FLOOR_HALF_WIDTH) return null;
+  const centre = aiCoursePoint(state.aiProgress);
+  const side = (state.x - centre.x) * centre.rightX + (state.z - centre.z) * centre.rightZ;
+  if (Math.abs(side) < CANYON_FLOOR_HALF_WIDTH) return null;
+  const cameraSide = Math.sign(side) * Math.cos(centre.heading - state.heading);
+  return { centre, side, impactX: cameraSide * Math.cos(state.bank), impactY: -cameraSide * Math.sin(state.bank) };
+}
+
+function reboundFromCanyon(state, { centre, side }) {
+  // Return to the current branch of the eight. Don't sweep the correction
+  // through a gate or pickup as if the pilot had flown that distance.
+  const push = side * CANYON_REBOUND_FRACTION;
+  const ahead = 1.5 * GATE_SPACING;
+  let heading = centre.heading - Math.atan2(side - push, ahead);
+  let pushX = -centre.rightX * push;
+  let pushZ = -centre.rightZ * push;
+  // At the X, a spur between branches can obstruct the normal exit path.
+  // In that case angle back through the shared opening, on the same lap.
+  const halfLap = AI_LAP_LENGTH / 2;
+  const crossing = Math.round(state.aiProgress / halfLap) * halfLap;
+  if (Math.abs(crossing - state.aiProgress) < 3500) {
+    const dx = Math.sin(heading), dz = Math.cos(heading);
+    for (let distance = 0; distance <= 720; distance += 60) {
+      const ground = aiTerrainHeight(state.x + pushX + dx * distance, state.z + pushZ + dz * distance);
+      if (ground + GROUND_CLEARANCE + 20 < state.altitude) continue;
+      const opening = aiCoursePoint(crossing);
+      pushX = (opening.x - state.x) * CANYON_REBOUND_FRACTION;
+      pushZ = (opening.z - state.z) * CANYON_REBOUND_FRACTION;
+      heading = Math.atan2(pushX, pushZ);
+      break;
+    }
+  }
+  state.x += pushX;
+  state.z += pushZ;
+  const rock = aiTerrainHeight(state.x, state.z);
+  state.altitude = Math.max(state.altitude, rock + GROUND_CLEARANCE + 45);
+  state.clearance = state.altitude - rock;
+  state.trackOffset = Math.hypot(state.x - centre.x, state.z - centre.z);
+  // Aim diagonally into the lane, leaving room to steer into the next bend.
+  state.heading = (heading + Math.PI * 2) % (Math.PI * 2);
+  state.pitch = clamp(Math.atan2(centre.y - state.altitude, ahead), 0, MAX_PITCH);
+  state.speed = Math.min(MAX_SPEED, Math.hypot(state.speed, state.lateralSpeed));
+  state.lateralSpeed = 0;
+  state.verticalSpeed = 0;
 }
 
 function clipMotionAtTube(state, previous, course) {
@@ -919,7 +972,7 @@ function updateFall(state, dt, multiplayer, course) {
     : state.altitude - flightGround(state)(state.x, state.z);
 }
 
-function updateRings(state, previous, multiplayer, course, shieldedWall) {
+function updateRings(state, previous, multiplayer, course) {
   const reach = MAX_RING_RADIUS * (multiplayer ? MULTIPLAYER_RING_SCALE : 1) + SHIP_RADIUS + 230;
   const spacing = multiplayer ? MULTIPLAYER_GATE_SPACING : GATE_SPACING;
   const window = multiplayer ? multiplayerRingWindow(state.z) : { from: -Infinity, to: Infinity };
@@ -985,7 +1038,7 @@ function updateRings(state, previous, multiplayer, course, shieldedWall) {
         const impactX = cameraSide * Math.cos(state.bank) + cameraUp * Math.sin(state.bank);
         const impactY = cameraUp * Math.cos(state.bank) - cameraSide * Math.sin(state.bank);
         const length = Math.hypot(impactX, impactY) || 1;
-        damage(state, shieldedWall ? 0 : RING_DAMAGE, 'RING IMPACT', sideOfRim * impactX / length, sideOfRim * impactY / length);
+        damage(state, RING_DAMAGE, 'RING IMPACT', sideOfRim * impactX / length, sideOfRim * impactY / length);
         hitRim = true;
       }
       if (state.crashState) break;
@@ -1072,10 +1125,15 @@ function findSlipstreamLeader(ship, pilots) {
   return leader;
 }
 
-function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true) {
+function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true, shieldMsAtStepEnd) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
-  if (state.shieldRemainingMs > 0) state.shieldRemainingMs = Math.max(0, state.shieldRemainingMs - dt * 1000);
+  // Online pilots and bots use the same absolute expiry as the hit events.
+  if (shieldMsAtStepEnd != null) state.shieldRemainingMs = Math.max(0, shieldMsAtStepEnd);
+  else if (state.shieldRemainingMs > 0) {
+    const remaining = state.shieldRemainingMs - dt * 1000;
+    state.shieldRemainingMs = remaining > 1e-6 ? remaining : 0;
+  }
   state.damageFlash = Math.max(0, state.damageFlash - dt);
   state.pointsAwarded = 0;
   state.repaired = 0;
@@ -1145,11 +1203,14 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
   state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z, null, course)
     : state.altitude - flightGround(state)(state.x, state.z);
+  const racingAI = Number.isFinite(state.aiProgress);
+  if (racingAI) state.aiProgress = aiCourseProgress(state);
+  const wall = hitGround && racingAI ? canyonWallContact(state) : null;
   if (hitGround) {
     state.verticalSpeed = Math.max(0, state.verticalSpeed);
     if (!state.groundContact) {
-      damage(state, GROUND_IMPACT_DAMAGE, 'GROUND IMPACT');
-    } else {
+      damage(state, GROUND_IMPACT_DAMAGE, wall ? 'WALL IMPACT' : 'GROUND IMPACT', wall?.impactX, wall?.impactY);
+    } else if (!wall) {
       // Sustained contact slows the ship to a stop without repeated impact damage.
       state.speed = Math.max(0, Math.min(state.speed, previousSpeed - BRAKING * dt));
       const sideLimit = Math.max(0, Math.abs(previousLateralSpeed) - BRAKING * dt);
@@ -1161,9 +1222,8 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.tubeContact = Boolean(tubeImpact) || (multiplayer && wasTouchingTube
     && state.clearance < TUBE_RELEASE_CLEARANCE);
   state.groundContact = !multiplayer && (hitGround || (state.groundContact && state.clearance < GROUND_CLEARANCE + 1));
-  if (Number.isFinite(state.aiProgress)) {
-    state.aiProgress = aiCourseProgress(state);
-    const point = aiCoursePoint(state.aiProgress);
+  if (racingAI) {
+    const point = wall?.centre ?? aiCoursePoint(state.aiProgress);
     state.trackOffset = Math.hypot(point.x - state.x, point.z - state.z);
     const lap = Math.floor(state.aiProgress / AI_LAP_LENGTH);
     if (lap > state.aiLap) {
@@ -1175,14 +1235,13 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
   const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
-  // A checkpoint rim can share the wall surface. Treat that overlap as one
-  // protected collision while keeping the usual speed loss and rebound.
-  const shieldedWall = state.tubeContact && state.shieldRemainingMs > 0;
-  const hitRim = dt > 0 && !state.crashState && updateRings(state, previous, multiplayer, course, shieldedWall);
+  // The rim and tube can overlap. Slow the ship only once for that contact.
+  const hitRim = dt > 0 && !state.crashState && updateRings(state, previous, multiplayer, course);
   if (tubeImpact && !wasTouchingTube && !hitRim) {
-    damage(state, shieldedWall ? 0 : TUBE_IMPACT_DAMAGE, 'TUBE IMPACT', tubeImpact.x, tubeImpact.y);
+    damage(state, TUBE_IMPACT_DAMAGE, 'TUBE IMPACT', tubeImpact.x, tubeImpact.y);
   }
   if (dt > 0 && !state.crashState) updateRunes(state, previous, multiplayer, course);
+  if (wall && !state.crashState) reboundFromCanyon(state, wall);
   if (tubeImpact) {
     pushBackFromTube(state, tubeImpact.inward, !state.crashState, course);
     state.clearance = tubeClearance(state.x, state.altitude, state.z, null, course);
@@ -2913,7 +2972,8 @@ function createMultiplayerService({
           const input = player.bot ? botFlightInput(room, player, now)
             : now - player.lastInput <= INPUT_TIMEOUT ? player.input : NEUTRAL_INPUT;
           const ownPrevious = ships.find(ship => ship.id === player.id);
-          updateFlight(player.ship, input, STEP, slipstreamLeader(ownPrevious, ships), true, room.course);
+          updateFlight(player.ship, input, STEP, slipstreamLeader(ownPrevious, ships), true, room.course, true,
+            player.shieldUntil - now);
           const pilot = room.quick?.pilots.get(player.id);
           recordQuickProgress(room, pilot, ownPrevious.state, player.ship, now);
           if (player.bot && pilot.status === 'eliminated') player.wreckedAt ??= now;
@@ -3301,7 +3361,7 @@ function createMultiplayerService({
               }
               // A reported exact step avoids missing curved motion between two polls.
               const previous = player.ship;
-              if (!previous.crashState && lethalHit) recordKill(lethalHit.life);
+              if (!previous.crashState && lethalHit && !lethalHit.event.shielded) recordKill(lethalHit.life);
               if (!room.quick && previous.crashState && !update.crashState) {
                 player.life = newCombatLife(player.life.stats);
                 player.laserHits = [];
