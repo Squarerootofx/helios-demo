@@ -3884,6 +3884,7 @@ const MAX_PITCH = 0.45;
 const STEERING_FADE_SPEED = 2000;
 const MAX_STEERING_LOSS = 0.45;
 const GROUND_IMPACT_DAMAGE = 15;
+const DAMAGE_REDUCTION_PER_PILOT = 12;
 const IMPACT_SPEED_FACTOR = 0.8;
 const REPAIR_AMOUNT = 5;
 const SLIPSTREAM_GAIN = 30;
@@ -4141,7 +4142,8 @@ function aiCourseProgress(ship) {
 function createAIFlightState(participantCount = 6) {
   const start = aiCoursePoint(0);
   return { ...createFlightState(), x: start.x, z: start.z, altitude: start.y, heading: start.heading, pitch: start.pitch,
-    clearance: start.y - aiTerrainHeight(start.x, start.z), aiProgress: 0, aiLap: 0, repairCount: repairRuneCount(participantCount) };
+    clearance: start.y - aiTerrainHeight(start.x, start.z), aiProgress: 0, aiLap: 0,
+    damageParticipants: participantCount, repairCount: repairRuneCount(participantCount) };
 }
 
 function cubicSpline(before, start, end, after) {
@@ -4539,7 +4541,7 @@ function createFlightState(multiplayer = false, course = null) {
     slipstreamBoost: 0,
     cameraFov: BASE_FOV,
     clearance, trackOffset: 0,
-    hull: MAX_HULL, damageFlash: 0, hullWarning: '', shieldRemainingMs: 0,
+    hull: MAX_HULL, damageParticipants: 0, damageFlash: 0, hullWarning: '', shieldRemainingMs: 0,
     impactX: 0, impactY: -1,
     groundContact: false, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
     clearedRings: new Set(), missedRings: new Set(), collectedRunes: new Set(),
@@ -4557,7 +4559,10 @@ function damage(state, amount, warning, impactX = 0, impactY = -1, slowsShip = t
   }
   // Shielded craft still meet solid surfaces, but the hull takes no hit.
   if (shielded || amount === 0) return false;
-  state.hull = Math.max(0, state.hull - amount);
+  // Count all connected pilots including the recipient and bots. Training has
+  // no grid. Keep hundredths of a hull point so repeated hits stay exact.
+  const percent = 100 - DAMAGE_REDUCTION_PER_PILOT * clamp(state.damageParticipants ?? 0, 0, 6);
+  state.hull = Math.max(0, Math.round(state.hull * 100 - amount * percent) / 100);
   state.damageFlash = 0.42;
   state.hullWarning = warning;
   state.impactX = impactX;
@@ -8523,6 +8528,7 @@ function updateAIPilot(pilot, delta, opponent = null, rivals = []) {
     input[axis] += (target[axis] - input[axis]) * (1 - Math.exp(-CONTROL_RESPONSE[axis] * difficulty.response * dt));
   }
   const lap = ship.aiLap;
+  if (profile && rivals.length) ship.damageParticipants = rivals.length + 1;
   updateFlight(ship, input, dt);
   const ringCount = profile ? AI_GATE_COUNT : AI_RING_COUNT;
   if (ship.aiLap !== lap) pilot.nextRing = 0;
@@ -8931,7 +8937,10 @@ function createAICombat(initialAggression = 3) {
     const previousKillPoints = playerRecord.stats.killPoints;
     player = { id: PLAYER_ID, ship: playerShip };
     pilots = [player, ...rivals];
-    for (const pilot of pilots) trackPilot(pilot);
+    for (const pilot of pilots) {
+      pilot.ship.damageParticipants = pilots.length;
+      trackPilot(pilot);
+    }
     playerHit = undefined;
     while (mineBlasts.length && time - mineBlasts[0].time >= MINE_BLAST_MS) mineBlasts.shift();
     if (mineOwners) for (const ownerId of mineOwners) detonateMine(ownerId);
@@ -9733,6 +9742,22 @@ const REQUEST_TIMEOUT_MS = 3500;
 const PUBLIC_STATUS_TIMEOUT_MS = 8000;
 const PUBLIC_ENTRY_TIMEOUT_MS = 12000;
 const MULTIPLAYER_API_ORIGIN = "https://helios-multiplayer-eu.onrender.com";
+const MULTIPLAYER_FALLBACK_ORIGIN = "https://helios-multiplayer.onrender.com";
+const DISCOVERY_TIMEOUT_MS = 2200;
+const MIGRATE_AFTER_MS = 4000;
+const RECOVERY_LIMIT_MS = 120000;
+
+function temporaryFailure(error) {
+  return error.name !== 'AbortError' && (!error.status || error.status < 400
+    || error.status === 408 || error.status === 429 || error.status >= 500);
+}
+
+function recoveryPose(ship) {
+  const { x, z, altitude, heading, pitch, bank, speed, lateralSpeed, verticalSpeed, crashState } = ship;
+  const turn = 2 * Math.PI;
+  return { x, z, altitude, heading: (heading % turn + turn) % turn, pitch, bank, speed,
+    lateralSpeed, verticalSpeed: verticalSpeed ?? 0, crashState: crashState ?? '' };
+}
 const NEUTRAL = { throttle: 0, strafe: 0, yaw: 0, pitch: 0 };
 const TRANSFORMS = ['x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'cameraFov'];
 const RELAY_TRANSFORMS = [...TRANSFORMS.slice(0, -1), 'speed', 'lateralSpeed', 'verticalSpeed'];
@@ -9815,15 +9840,21 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, onSnapshot, onCombat, onPortalJump, onDisconnect, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, enablePrivateRace = false, enableRacePowerups = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN } = {}) {
-  const origin = apiOrigin ? new URL(apiOrigin).origin : '';
+function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, onSnapshot, onCombat, onPortalJump, onDisconnect, onServerChange, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, enablePrivateRace = false, enableRacePowerups = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN,
+  fallbackOrigin = apiOrigin === MULTIPLAYER_API_ORIGIN ? MULTIPLAYER_FALLBACK_ORIGIN : '' } = {}) {
+  const primary = apiOrigin ? new URL(apiOrigin).origin : '';
+  const secondary = primary && fallbackOrigin ? new URL(fallbackOrigin).origin : '';
+  const dual = Boolean(secondary && secondary !== primary);
+  const other = host => host === primary ? secondary : primary;
+  let preferred = primary;
+  let verifiedAt = -Infinity;
   let session = null;
   let opening = false;
   let timer;
   let players = new Map();
   let matchKey = '';
 
-  async function call(action, body, { signal, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  async function call(action, body, { signal, timeoutMs = REQUEST_TIMEOUT_MS, origin = session?.origin ?? preferred } = {}) {
     if (signal?.aborted) throw signal.reason;
     const controller = new AbortController();
     const cancel = () => controller.abort(signal.reason);
@@ -9842,12 +9873,53 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         throw Object.assign(new Error('The multiplayer service is not ready.'), { status: response.status });
       }
       const data = await response.json();
-      if (!response.ok) throw Object.assign(new Error(data.error || 'Could not connect to the room.'), { status: response.status });
+      if (!response.ok) throw Object.assign(new Error(data?.error || 'Could not connect to the room.'), { status: response.status });
       return data;
     } finally {
       clearTimeout(timeout);
       signal?.removeEventListener('abort', cancel);
     }
+  }
+
+  // Only discovery reads can freely switch regions. Session writes stay with
+  // the issuer of the token, even while checking an invitation on another host.
+  async function probe(origin, action, signal, timeoutMs) {
+    const data = await call(action, undefined, { origin, signal, timeoutMs });
+    if (action === 'status' ? data?.available !== true : !data || !Object.hasOwn(data, 'invitation')) {
+      throw new Error('Multiplayer server is not ready.');
+    }
+    return data;
+  }
+
+  async function discover(action, { signal, timeout = DISCOVERY_TIMEOUT_MS, search = false } = {}) {
+    const first = session?.origin ?? preferred;
+    const deadline = performance.now() + timeout;
+    let empty, lastError;
+    for (const origin of [first, other(first)]) {
+      if (signal?.aborted) throw signal.reason;
+      const remaining = Math.max(1, deadline - performance.now());
+      let data;
+      try {
+        data = await probe(origin, action, signal, Math.min(DISCOVERY_TIMEOUT_MS, remaining));
+      } catch (error) {
+        if (signal?.aborted || !temporaryFailure(error)) throw error;
+        lastError = error;
+        continue;
+      }
+      if (!search || data.exists || data.invitation) return { origin, data };
+      empty ??= { origin, data };
+    }
+    if (empty) return empty;
+    throw lastError;
+  }
+
+  async function invitationStatus(action, { signal } = {}) {
+    if (!dual) return call(action, undefined, { signal });
+    const { origin, data } = await discover(action, { signal, timeout: 2 * DISCOVERY_TIMEOUT_MS });
+    if (!session && !opening && !signal?.aborted && performance.now() - verifiedAt > 15000) {
+      preferred = origin;
+    }
+    return data;
   }
 
   function waitForRetry(delay, signal) {
@@ -9862,7 +9934,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
 
   async function status({ signal, onProgress, maxWaitMs = 120000, retryDelayMs = 1500 } = {}) {
     // Local servers fail quickly; public hosts may need time to wake up.
-    if (!origin) return call('status', undefined, { signal });
+    if (!primary) return call('status', undefined, { signal });
     const started = performance.now();
     const deadline = started + Math.max(0, maxWaitMs);
     let attempt = 0;
@@ -9871,14 +9943,17 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       if (signal?.aborted) throw signal.reason;
       onProgress?.({ elapsed: performance.now() - started, maxWait: maxWaitMs, attempt: ++attempt });
       try {
-        return await call('status', undefined, {
-          signal,
-          timeoutMs: Math.max(1, Math.min(PUBLIC_STATUS_TIMEOUT_MS, deadline - performance.now())),
-        });
+        const timeout = Math.max(1, Math.min(PUBLIC_STATUS_TIMEOUT_MS, deadline - performance.now()));
+        if (!dual) return await call('status', undefined, { signal, timeoutMs: timeout });
+        const { origin, data } = await discover('status', { signal, timeout });
+        if (signal?.aborted) throw signal.reason;
+        preferred = origin;
+        verifiedAt = performance.now();
+        return data;
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
         // A waking host may serve an HTML loading page with a successful HTTP code.
-        if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) throw error;
+        if (!temporaryFailure(error)) throw error;
         lastError = error;
       }
       const remaining = deadline - performance.now();
@@ -9937,6 +10012,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     // Roster and phase transitions need a HUD refresh; subsecond countdown
     // ticks do not need to wake a still canvas on every server response.
     const match = snapshot.match;
+    session.latest = snapshot;
     session.isRace = Boolean(match && (!match.privateRace || match.phase === 'racing'));
     session.privateRaceReady = snapshot.privateRaceReady === true;
     const nextMatchKey = match ? JSON.stringify([
@@ -10053,6 +10129,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
 
   function reset() {
     clearTimeout(timer);
+    session?.migrating?.abort();
     session?.controller.abort();
     session = null;
     players = new Map();
@@ -10060,7 +10137,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
   }
 
   function scheduleSync(current) {
-    if (current !== session) return;
+    if (current !== session || current.committing) return;
     clearTimeout(timer);
     const limit = !document.hidden && current.transportVersion === 2 ? MAX_IN_FLIGHT : 1;
     if (current.pending >= limit) return;
@@ -10069,9 +10146,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
   }
 
   async function sync(current) {
-    if (current !== session) return;
+    if (current !== session || current.committing) return;
     const began = performance.now();
-    current.nextSync = began + (document.hidden ? 1000 : POLL_MS);
+    current.nextSync = began + (document.hidden || current.migrating ? 1000 : POLL_MS);
     current.pending += 1;
     const sequence = ++current.sequence;
     try {
@@ -10107,10 +10184,15 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       // sending fresh input. Legacy servers remain strictly sequential.
       scheduleSync(current);
       const snapshot = await response;
-      if (current !== session) return;
+      if (current !== session || current.committing) return;
       if (body.lethalHit && body.lethalHit === current.lethalHit) current.lethalHit = null;
       for (const id of body.missileAcks ?? []) current.pendingMissileAcks.delete(id);
       current.lastResponse = performance.now();
+      if (current.migrating && !current.committing) {
+        current.migrating.abort();
+        current.migrating = null;
+        onServerChange?.({ state: 'restored', origin: current.origin });
+      }
       if (current.transportVersion !== 2 || snapshot.revision > current.lastRevision) {
         current.lastSuccessfulPoll = Math.max(current.lastSuccessfulPoll, sequence);
         current.failedPolls = 0;
@@ -10120,7 +10202,16 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       }
     } catch (error) {
       if (current !== session) return;
-      if ([401, 403, 404, 410].includes(error.status) || performance.now() - current.lastResponse > 7000) {
+      const elapsed = performance.now() - current.lastResponse;
+      if (current.migrating) return;
+      if (dual && current.resumeKey && current.resumeId && current.tubeCourse && current.poseRelay
+        && current.latest?.match?.phase !== 'finished' && !opening && !readFinishFrom?.()
+        && ((temporaryFailure(error) && elapsed >= MIGRATE_AFTER_MS)
+          || (error.status === 404 && error.message?.startsWith('Your multiplayer session ended.')))) {
+        void migrate(current);
+        return;
+      }
+      if ([401, 403, 404, 410].includes(error.status) || elapsed > 7000) {
         reset();
         onDisconnect?.('Connection to the room was lost. Join again with its code.');
         return;
@@ -10135,12 +10226,102 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     }
   }
 
+  function recoveryRequest(current) {
+    const { latest, tubeCourse } = current;
+    const { match, racePowerups } = latest;
+    const local = readPose();
+    const quick = Boolean(match && !match.privateRace);
+    const bots = latest.players.filter(p => p.bot && p.ship).map(p => recoveryPose(p.ship));
+    return {
+      code: current.code, name: current.name, modelId: current.modelId,
+      poseRelay: true, smoothTube: true, tubeCourseVersion: tubeCourse.version,
+      ...(current.laserCombat && { laserCombat: true }),
+      ...(current.missileCombat && { missileCombat: true }),
+      ...(current.portalEnabled && { racePortals: true }),
+      ...(current.raceRecovery && { raceRecovery: true }),
+      ...(current.privateRace && !quick && { privateRace: true }),
+      ...(enableRacePowerups && current.missileCombat && { racePowerups: true, raceMines: true }),
+      botCount: current.botCount, botSkill: current.botSkill, botAggression: current.botAggression,
+      recovery: {
+        key: current.resumeKey, id: current.resumeId, seed: tubeCourse.seed,
+        phase: match?.phase ?? 'open', quick, elapsedMs: match?.elapsedMs ?? 0,
+        pose: recoveryPose(local), score: local.score ?? 0, collected: racePowerups?.collected ?? [], bots,
+      },
+    };
+  }
+
+  async function migrate(current) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    current.migrating = controller;
+    const destination = other(current.origin);
+    const deadline = performance.now() + RECOVERY_LIMIT_MS;
+    onServerChange?.({ state: 'switching', origin: destination });
+    try {
+      while (current === session && performance.now() < deadline) {
+        let entry;
+        const began = performance.now();
+        try {
+          const health = await probe(destination, 'status', signal, DISCOVERY_TIMEOUT_MS);
+          if (signal.aborted || current !== session) return;
+          if (!health.roomResume) throw new Error('Waiting for room recovery.');
+          // Stop sending updates to the old server before handing off. Only a
+          // resume with this pilot's stable ID can be retried after a lost reply.
+          current.committing = true;
+          clearTimeout(timer);
+          current.controller.abort();
+          entry = await call('resume', recoveryRequest(current), {
+            origin: destination, signal, timeoutMs: PUBLIC_ENTRY_TIMEOUT_MS,
+          });
+        } catch (error) {
+          if (signal.aborted || current !== session) return;
+          if (!temporaryFailure(error)) throw error;
+          await waitForRetry(1200, signal);
+          continue;
+        }
+        if (signal.aborted || current !== session || entry.code !== current.code
+          || entry.tubeCourse?.seed !== current.tubeCourse.seed || entry.resumeId !== current.resumeId) {
+          void call('leave', { token: entry.token }, { origin: destination }).catch(() => {});
+          if (signal.aborted || current !== session) return;
+          throw new Error('Recovery did not match this room.');
+        }
+        reset();
+        try {
+          installEntry(entry, destination, began);
+        } catch {
+          onDisconnect?.('Could not restore the room. Please reconnect.');
+          return;
+        }
+        onServerChange?.({ state: 'switched', origin: destination });
+        return;
+      }
+    } catch {
+      if (signal.aborted || current !== session) return;
+    }
+    if (session === current) {
+      reset();
+      onDisconnect?.('Could not restore the room. Please reconnect.');
+    }
+  }
+
+  async function entryOrigin(action, body, signal) {
+    if (!dual) return primary;
+    if (body.code || action === 'quick-start') {
+      const lookup = action === 'join' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
+      const found = await discover(lookup, { signal, search: true, timeout: 2 * DISCOVERY_TIMEOUT_MS });
+      return found.origin;
+    }
+    if (performance.now() - verifiedAt > 1500) await status({ signal });
+    return preferred;
+  }
+
   async function enter(action, body, { switchRoom = false, signal } = {}) {
-    if (opening || (session && !switchRoom)) throw new Error('Leave your current room first.');
+    if (opening || session?.migrating || (session && !switchRoom)) throw new Error('Leave your current room first.');
     const previous = session;
     if (previous && previous.code === body.code) throw Object.assign(new Error('You are already in this room.'), { status: 409 });
     opening = true;
     try {
+      let origin = dual ? await entryOrigin(action, body, signal) : primary;
       const began = performance.now();
       let entry;
       const candidates = [];
@@ -10179,16 +10360,37 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         }
       }
       const selectedModelId = readModelId?.();
-      // Only retry an explicit capability rejection. A timed-out POST may already have created a room.
-      const entryOptions = { signal, timeoutMs: origin ? PUBLIC_ENTRY_TIMEOUT_MS : REQUEST_TIMEOUT_MS };
+      // Retry capability negotiation only on an explicit rejection.
+      const entryOptions = { origin, signal, timeoutMs: origin ? PUBLIC_ENTRY_TIMEOUT_MS : REQUEST_TIMEOUT_MS };
+      let switched = false;
+      async function requestEntry(payload) {
+        try {
+          return await call(action, payload, entryOptions);
+        } catch (error) {
+          if (!dual || switched || !temporaryFailure(error) || signal?.aborted) throw error;
+          // The connection may have failed after the readiness check. Never
+          // replay a write on the same server or bypass a room rejection.
+          const alternate = other(origin);
+          switched = true;
+          verifiedAt = -Infinity;
+          await probe(alternate, 'status', signal, DISCOVERY_TIMEOUT_MS);
+          if (body.code) {
+            const lookup = action === 'join' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
+            const room = await probe(alternate, lookup, signal, DISCOVERY_TIMEOUT_MS);
+            if (!room.exists && room.invitation?.code !== body.code) throw error;
+          }
+          origin = entryOptions.origin = alternate;
+          return call(action, payload, entryOptions);
+        }
+      }
       for (const candidate of candidates) {
         try {
           try {
-            entry = await call(action, selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate, entryOptions);
+            entry = await requestEntry(selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate);
           } catch (error) {
             // Servers released before ship selection still accept the same capabilities.
             if (!selectedModelId || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
-            entry = await call(action, candidate, entryOptions);
+            entry = await requestEntry(candidate);
           }
           break;
         } catch (error) {
@@ -10198,65 +10400,72 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           if (candidate === body || error.status !== 400 || !unsupportedCapability) throw error;
         }
       }
-      const { token, playerId, ...snapshot } = entry;
-      const tubeCourse = snapshot.tubeCourse ?? null;
-      if (tubeCourse && (!enableSmoothTube || !Number.isInteger(tubeCourse.version) || tubeCourse.version < 1
-        || tubeCourse.version > tubeCourseVersion || !Number.isInteger(tubeCourse.seed)
-        || tubeCourse.seed < 0 || tubeCourse.seed > 0xffffffff)) {
-        void call('leave', { token }).catch(() => {});
-        throw Object.assign(new Error('Update Helios to use this room’s tube.'), { status: 409 });
-      }
-      const poseRelay = Boolean(readPose && snapshot.poseRelay === true);
-      const ownPilot = snapshot.players.find(player => player.id === playerId);
       if (signal?.aborted || session !== previous) {
-        void call('leave', { token }).catch(() => {});
+        void call('leave', { token: entry.token }, { origin }).catch(() => {});
         throw signal?.reason ?? new DOMException('Cancelled room entry.', 'AbortError');
       }
-      if (previous) leave();
-      const now = performance.now();
-      session = {
-        token, playerId, code: snapshot.code, modelId: ownPilot?.modelId, tubeCourse, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
-        pending: 0, sequence: 0, lastSuccessfulPoll: 0, failedPolls: 0, controller: new AbortController(),
-        transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
-        lastRevision: snapshot.revision || 0,
-        poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
-        directionalDodge: snapshot.directionalDodge === true,
-        finishSegment: snapshot.finishSegment === true,
-        raceScore: poseRelay && snapshot.raceScore === true,
-        raceRecovery: poseRelay && enableRaceRecovery && snapshot.raceRecovery === true,
-        privateRace: poseRelay && enablePrivateRace && snapshot.privateRace === true,
-        botCount: snapshot.botCount || 0,
-        privateRaceReady: false, isRace: false, raceSequence: 0, startingRace: false,
-        recoverySequence: 0, recovering: false,
-        laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
-        missileCombat: poseRelay && enableMissiles && snapshot.missileCombat === true,
-        missileFlight: poseRelay && enableMissiles && snapshot.missileFlight === true,
-        ballisticMissiles: new Map(), pendingMissileAcks: new Set(),
-        combat: null, combatTime: -Infinity, combatOffset: NaN, bestCombatRtt: Infinity, combatDisplayTime: -Infinity,
-        laserAck: 0, lethalHit: null, pendingHits: new Map(), shotSequence: 0, firing: new Set(),
-        portalEnabled: poseRelay && Boolean(onPortalJump) && (snapshot.privateRace === true || Array.isArray(snapshot.racePortals?.gates)),
-        portalKey: '', portalGates: [], portalAck: 0,
-        spawn: poseRelay ? ownPilot.ship : undefined,
-        rtt: 0, gap: 50, lastSampleTime: null, ownDelay: 0, remoteDelay: 75,
-      };
-      const current = session;
-      try {
-        accept(snapshot, began);
-        scheduleSync(current);
-      } catch (error) {
-        if (session === current) leave();
-        throw error;
-      }
+      installEntry(entry, origin, began);
     } finally {
       opening = false;
     }
   }
 
+  function installEntry(entry, origin, began) {
+    const { token, playerId, resumeKey, resumeId, ...snapshot } = entry;
+    const tubeCourse = snapshot.tubeCourse ?? null;
+    if (tubeCourse && (!enableSmoothTube || !Number.isInteger(tubeCourse.version) || tubeCourse.version < 1
+      || tubeCourse.version > tubeCourseVersion || !Number.isInteger(tubeCourse.seed)
+      || tubeCourse.seed < 0 || tubeCourse.seed > 0xffffffff)) {
+      void call('leave', { token }, { origin }).catch(() => {});
+      throw Object.assign(new Error('Update Helios to use this room’s tube.'), { status: 409 });
+    }
+    const poseRelay = Boolean(readPose && snapshot.poseRelay === true);
+    const ownPilot = snapshot.players.find(player => player.id === playerId);
+    if (session) leave();
+    preferred = origin;
+    verifiedAt = performance.now();
+    const now = performance.now();
+    session = {
+      origin, name: ownPilot?.name, resumeKey, resumeId, botSkill: snapshot.botSkill, botAggression: snapshot.botAggression,
+      token, playerId, code: snapshot.code, modelId: ownPilot?.modelId, tubeCourse, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
+      pending: 0, sequence: 0, lastSuccessfulPoll: 0, failedPolls: 0, controller: new AbortController(),
+      transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
+      lastRevision: snapshot.revision || 0,
+      poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
+      directionalDodge: snapshot.directionalDodge === true,
+      finishSegment: snapshot.finishSegment === true,
+      raceScore: poseRelay && snapshot.raceScore === true,
+      raceRecovery: poseRelay && enableRaceRecovery && snapshot.raceRecovery === true,
+      privateRace: poseRelay && enablePrivateRace && snapshot.privateRace === true,
+      botCount: snapshot.botCount || 0,
+      privateRaceReady: false, isRace: false, raceSequence: 0, startingRace: false,
+      recoverySequence: 0, recovering: false,
+      laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
+      missileCombat: poseRelay && enableMissiles && snapshot.missileCombat === true,
+      missileFlight: poseRelay && enableMissiles && snapshot.missileFlight === true,
+      ballisticMissiles: new Map(), pendingMissileAcks: new Set(),
+      combat: null, combatTime: -Infinity, combatOffset: NaN, bestCombatRtt: Infinity, combatDisplayTime: -Infinity,
+      laserAck: 0, lethalHit: null, pendingHits: new Map(), shotSequence: 0, firing: new Set(),
+      portalEnabled: poseRelay && Boolean(onPortalJump) && (snapshot.privateRace === true || Array.isArray(snapshot.racePortals?.gates)),
+      portalKey: '', portalGates: [], portalAck: 0,
+      spawn: poseRelay ? ownPilot.ship : undefined,
+      rtt: 0, gap: 50, lastSampleTime: null, ownDelay: 0, remoteDelay: 75,
+    };
+    const current = session;
+    try {
+      accept(snapshot, began);
+      scheduleSync(current);
+    } catch (error) {
+      if (session === current) leave();
+      throw error;
+    }
+  }
+
   function leave() {
     if (!session) return;
-    const { token } = session;
+    const { token, origin } = session;
     reset();
-    void call('leave', { token }).catch(() => {});
+    void call('leave', { token }, { origin }).catch(() => {});
   }
 
   async function startRace() {
@@ -10422,13 +10631,15 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     get combat() { return session?.combat; },
     get combatTime() { return combatDisplayTime(); },
     get portalGates() { return session?.portalGates; },
-    get apiOrigin() { return origin; },
+    get apiOrigin() { return session?.origin ?? preferred; },
+    get switching() { return Boolean(session?.migrating); },
+    get hasFallback() { return dual; },
     get playerId() { return session?.playerId || null; },
     get modelId() { return session?.modelId; },
     get code() { return session?.code; },
     status,
-    quickStatus: ({ signal } = {}) => call('quick', undefined, { signal }),
-    roomStatus: (code, { signal } = {}) => call(`room-status?code=${encodeURIComponent(code)}`, undefined, { signal }),
+    quickStatus: options => invitationStatus('quick', options),
+    roomStatus: (code, options) => invitationStatus(`room-status?code=${encodeURIComponent(code)}`, options),
     quickStart: (name, expectedCode = null, bots, { signal } = {}) => enter('quick-start', {
       name, ...(expectedCode === null ? bots : { code: expectedCode }),
     }, { signal }),
@@ -10441,7 +10652,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
   };
 }
 
-return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
+return {MULTIPLAYER_API_ORIGIN, MULTIPLAYER_FALLBACK_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 })();
 
 (() => {
@@ -10868,8 +11079,9 @@ const room = createMultiplayer({
     ].join(':');
     const previousCrashState = flight.crashState;
     const hits = room.takeLaserHits();
-    for (const { id, kind, damage, impactX, impactY, rear, shielded } of hits) {
+    for (const { id, kind, damage, impactX, impactY, rear, shielded, participants } of hits) {
       if (flight.crashState) break;
+      flight.damageParticipants = participants ?? roomPilotCount;
       flightAudio.hit(kind);
       if (kind === 'mine') {
         if (applyMineHit(flight, damage, impactX, impactY, shielded)) showCockpitSparks(impactX, impactY);
@@ -10912,11 +11124,27 @@ const room = createMultiplayer({
     }
     exitRoom(message);
   },
+  onServerChange({ state }) {
+    if (state === 'switching') {
+      cancelWeaponGestures();
+      flightAudio.stopEngine();
+      showToast('Reconnecting to multiplayer…');
+      window.clearTimeout(toastTimer);
+    } else {
+      startingPrivateRace = false;
+      recoveryInFlight = null;
+      resetClock();
+      showToast(state === 'switched' ? 'Connected to the other server' : 'Connection restored');
+    }
+    updateCombatReadout();
+    updatePrivateRaceButton();
+    redraw();
+  },
 });
 
 function gunsReady() {
   const pilotStatus = roomPilot()?.status;
-  return (room.laserCombat || aiCombat) && trainingFinish.hidden && !roomDialog.open && !flight.crashState && !finishView
+  return !room.switching && (room.laserCombat || aiCombat) && trainingFinish.hidden && !roomDialog.open && !flight.crashState && !finishView
     && (!roomMatch || (roomMatch.phase === 'racing' && pilotStatus === 'active'));
 }
 
@@ -11436,7 +11664,7 @@ function updateReadouts() {
   const throttleTransform = `scaleX(${(flight.speed / MAX_SPEED).toFixed(4)})`;
   if (throttleFill.style.transform !== throttleTransform) throttleFill.style.transform = throttleTransform;
   if (hullMeter.value !== flight.hull) hullMeter.value = flight.hull;
-  updateText(hullValue, Math.ceil(flight.hull));
+  updateText(hullValue, Math.ceil(flight.hull * 10 - 1e-8) / 10);
   updateScore();
   updateText(streakValue, flight.streak);
   if (aiCombat) updateText(aiRingCount, flight.clearedRings.size + '/' + AI_GATE_COUNT);
@@ -11752,6 +11980,7 @@ function simulate(input, relay = false) {
   }
   const leader = findSlipstreamLeader(flight, relay ? remotePilots : aiRivals);
   const beforePlayer = aiRunes && { x: flight.x, altitude: flight.altitude, z: flight.z, crashState: flight.crashState };
+  flight.damageParticipants = relay ? roomPilotCount : aiCombat ? aiRivals.length + 1 : 0;
   updateFlight(flight, input, FLIGHT_STEP, leader, relay, roomCourse, !room.active || room.directionalDodge,
     relay ? shieldEndsAt - performance.now() : undefined);
   if (relay && roomMatch?.phase === 'racing' && Number.isFinite(roomPilot()?.progress)
@@ -11885,6 +12114,10 @@ function drawFrame(time, moving) {
 function frame(time) {
   animationFrame = null;
   if (document.hidden) return;
+  if (room.switching) {
+    previousTime = undefined;
+    return;
+  }
   if (trainingDeadline !== null && performance.now() >= trainingDeadline) finishTraining();
   if (!trainingFinish.hidden) {
     drawFrame(time, false);
@@ -12216,7 +12449,7 @@ function updatePrivateRaceButton() {
   roomStartRace.hidden = !available;
   roomRaceStatus.hidden = !available;
   if (!available) return;
-  roomStartRace.disabled = startingPrivateRace || !room.privateRaceReady;
+  roomStartRace.disabled = room.switching || startingPrivateRace || !room.privateRaceReady;
   const status = startingPrivateRace ? 'Starting…'
     : roomMatch?.phase === 'waiting' ? 'Waiting for friends to join.'
       : roomMatch?.phase === 'countdown' ? 'Countdown in progress.'
@@ -12322,7 +12555,8 @@ async function lookupRoomServer() {
     if (controller.signal.aborted || roomCheckController !== controller || !roomDialog.open) return;
     const seconds = Math.floor((performance.now() - started) / 1000);
     if (seconds >= 2) {
-      setRoomMessage('Starting multiplayer server… ' + seconds + 's. You’ll enter automatically.', 'busy');
+      const message = room.hasFallback ? 'Connecting to multiplayer servers… ' : 'Starting multiplayer server… ';
+      setRoomMessage(message + seconds + 's. You’ll enter automatically.', 'busy');
     }
     progressTimer = window.setTimeout(updateProgress, 1000);
   }
@@ -12553,7 +12787,7 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
   setRoomControls();
   try {
     // An offline action can recover after the user starts the local server.
-    if (performance.now() >= roomServerReadyUntil && !(await lookupRoomServer()).available) {
+    if ((room.hasFallback || performance.now() >= roomServerReadyUntil) && !(await lookupRoomServer()).available) {
       if (roomRequestIsCurrent(version)) setRoomMessage('Online rooms are unavailable. Try again in a moment.', 'offline');
       return;
     }
