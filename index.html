@@ -2527,22 +2527,31 @@ input {
 }
 
 @media (max-height: 450px) and (min-width: 501px) {
-  .training-result-card:has(#kill-summary:not([hidden])):has(.result-standings[hidden]) {
-    width: min(530px, 100%);
-  }
-
-  .training-result-card:has(#kill-summary:not([hidden])) .result-stats:not(.result-combat) {
-    grid-template-columns: 1fr 1fr;
-  }
-
   .result-actions:has(#ai-finish-exit:not([hidden])) button {
     margin-top: 9px;
   }
 }
 
+.training-finish:has(.result-standings:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr);
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
 .training-result-card:has(.result-standings:not([hidden])) {
   width: min(740px, 100%);
   min-width: 0;
+  padding-block: 16px;
+}
+
+.training-result-card:has(.result-standings:not([hidden])) .training-result-score {
+  margin: 10px 0 4px;
+}
+
+@media (min-width: 560px) {
+  .training-result-card:has(.result-standings:not([hidden])) .result-stats:not(.result-combat) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .result-standings {
@@ -2562,6 +2571,7 @@ input {
 
 .result-standings-scroll {
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   border: 1px solid #8fcbb240;
   border-radius: 8px;
   background: #10242c;
@@ -2615,8 +2625,32 @@ input {
   background: #204549;
 }
 
+.result-standings-table:has(#result-rings-column:not([hidden])) tbody th::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--pilot-color);
+  content: "";
+}
+
 .result-standings-table tr:is([data-status="eliminated"], [data-status="disconnected"]) > :nth-child(2) {
   color: #ffc3b9;
+}
+
+@media (max-width: 760px) {
+  /* Keep the pilot visible when swiping across the combat columns. */
+  .result-standings-table th:nth-child(2) {
+    position: sticky;
+    left: 0;
+    min-width: 84px;
+    background: #142933;
+    box-shadow: 1px 0 #8fcbb240;
+  }
+
+  .result-standings-table thead th:nth-child(2) { background: #1b3d44; }
+  .result-standings-table tr[data-own] th { background: #204549; }
 }
 
 @media (max-width: 540px) {
@@ -3703,6 +3737,7 @@ input {
                     <tr>
                       <th scope="col">Place</th>
                       <th scope="col">Pilot</th>
+                      <th scope="col" id="result-rings-column" hidden>Rings</th>
                       <th scope="col">Time</th>
                       <th scope="col">Score</th>
                       <th scope="col" aria-label="Ships downed">Downed</th>
@@ -8152,14 +8187,17 @@ function weaponState() {
   return { lastLaser: -Infinity, lastMissile: -Infinity, lastRear: -Infinity, burst: null };
 }
 
+function raceRecord() {
+  return {
+    ship: null, life: null,
+    stats: { kills: 0, killPoints: 0, shotsFired: 0, hitsDealt: 0, hitsReceived: 0 },
+  };
+}
+
 function createAICombat(initialAggression = 3) {
   let time = 0;
-  let kills = 0;
-  let killsThisLife = 0;
-  let killPoints = 0;
-  let shotsFired = 0;
-  let hitsDealt = 0;
-  let hitsReceived = 0;
+  const playerRecord = raceRecord();
+  const records = new Map([[PLAYER_ID, playerRecord]]);
   let nextId = 0;
   let nextScan = 0;
   let shots = [];
@@ -8173,6 +8211,26 @@ function createAICombat(initialAggression = 3) {
   const playerWeapons = weaponState();
   const botWeapons = new Map();
   const botTargets = new Map();
+
+  function trackPilot(pilot) {
+    let record = records.get(pilot.id);
+    if (!record) {
+      record = raceRecord();
+      records.set(pilot.id, record);
+    }
+    // Bots repair the existing ship in place, while the player receives a new one.
+    if (!active(pilot)) record.life = null;
+    else if (!record.life || record.ship !== pilot.ship) record.life = { kills: 0 };
+    record.ship = pilot.ship;
+  }
+
+  function recordShot(shot) {
+    const shooter = records.get(shot.shooterId);
+    shooter.stats.shotsFired++;
+    // Keep late hits in the streak of the life that launched this shot.
+    shot.life = shooter.life;
+    shots.push(shot);
+  }
 
   function laserReady(shooter, state) {
     const boost = shooter?.ship.overdriveRemainingMs > 0;
@@ -8205,8 +8263,7 @@ function createAICombat(initialAggression = 3) {
       return { ...point, ...launchVelocity(point, facing, target?.ship, LASER_SPEED), endTime };
     });
     state.lastLaser = time;
-    if (shooter.id === PLAYER_ID) shotsFired++;
-    shots.push({ id: ++nextId, shooterId: shooter.id, startTime: time, endTime, bolts, checkedAt: time, hits: new Set() });
+    recordShot({ id: ++nextId, shooterId: shooter.id, startTime: time, endTime, bolts, checkedAt: time, hits: new Set() });
   }
 
   function fireFrom(shooter, state, weapon, targetId) {
@@ -8231,8 +8288,7 @@ function createAICombat(initialAggression = 3) {
     const point = muzzle(shooter.ship, rear ? 0 : -1, rear);
     const facing = nose(shooter.ship);
     const velocity = launchVelocity(point, facing, target.ship, MISSILE_SPEED);
-    if (shooter.id === PLAYER_ID) shotsFired++;
-    shots.push({ id: ++nextId, kind: 'missile', shooterId: shooter.id, targetId, rear, startTime: time,
+    recordShot({ id: ++nextId, kind: 'missile', shooterId: shooter.id, targetId, rear, startTime: time,
       endTime: time + MISSILE_FLIGHT_MS, positions: [{ ...point, ...velocity, time }] });
     if (rear) state.lastRear = time;
     else state.lastMissile = time;
@@ -8250,18 +8306,20 @@ function createAICombat(initialAggression = 3) {
     const angles = impactDirection(target.ship, direction);
     if (shot.kind === 'missile') applyMissileHit(target.ship, angles.impactX, angles.impactY, shot.rear);
     else applyLaserHit(target.ship, angles.impactX, angles.impactY);
+    const shooter = records.get(shot.shooterId);
+    const victim = records.get(target.id);
+    shooter.stats.hitsDealt++;
+    victim.stats.hitsReceived++;
     if (target.id === PLAYER_ID) {
-      hitsReceived++;
       playerHit = { ...angles, kind: shot.kind ?? 'laser', rear: Boolean(shot.rear) };
-    } else if (shot.shooterId === PLAYER_ID) {
-      hitsDealt++;
-      if (target.ship.hull > 0) return;
-      kills++;
-      killsThisLife++;
-      const points = 100 * killsThisLife;
-      killPoints += points;
-      player.ship.score += points;
     }
+    if (target.ship.hull > 0) return;
+    victim.life = null;
+    shooter.stats.kills++;
+    shot.life.kills++;
+    const points = 100 * shot.life.kills;
+    shooter.stats.killPoints += points;
+    shooter.ship.score += points;
   }
 
   function advanceLaser(shot) {
@@ -8325,11 +8383,10 @@ function createAICombat(initialAggression = 3) {
 
   function update(delta, playerShip, rivals) {
     time += clamp(delta, 0, 0.05) * 1000;
-    // Recovery replaces the ship while the race and its totals continue.
-    if (player?.ship !== playerShip) killsThisLife = 0;
-    const previousKillPoints = killPoints;
+    const previousKillPoints = playerRecord.stats.killPoints;
     player = { id: PLAYER_ID, ship: playerShip };
     pilots = [player, ...rivals];
+    for (const pilot of pilots) trackPilot(pilot);
     playerHit = undefined;
     shots = shots.filter(shot => time <= shot.endTime + (shot.kind === 'missile' ? MISSILE_EFFECT_MS : 70));
     for (const shot of shots) {
@@ -8384,13 +8441,16 @@ function createAICombat(initialAggression = 3) {
         else state.burst.nextAt = time + LASER_BURST_GAP;
       }
     }
-    return { playerHit, killAward: killPoints - previousKillPoints };
+    return { playerHit, killAward: playerRecord.stats.killPoints - previousKillPoints };
   }
 
   return {
     update, fire, setAggression,
+    statsFor(id = PLAYER_ID) {
+      return { ...records.get(id)?.stats };
+    },
     get combat() {
-      return { time, shots, lock, rearTargets, targeted, kills, killPoints, shotsFired, hitsDealt, hitsReceived,
+      return { time, shots, lock, rearTargets, targeted, ...playerRecord.stats,
         autoFire: { laser: playerWeapons.burst ? Math.max(1, playerWeapons.burst.nextAt - time) : Math.max(0, laserReady(player, playerWeapons) - time),
           missile: Math.max(0, missileReady(player, playerWeapons, false) - time),
           'rear-missile': Math.max(0, missileReady(player, playerWeapons, true) - time), portal: 0 } };
@@ -9896,6 +9956,7 @@ const resultShots = document.querySelector('#result-shots');
 const resultHitsLanded = document.querySelector('#result-hits-landed');
 const resultHitsReceived = document.querySelector('#result-hits-received');
 const resultStandings = document.querySelector('#result-standings');
+const resultRingsColumn = document.querySelector('#result-rings-column');
 const resultStandingsBody = document.querySelector('#result-standings-body');
 const resultStandingsScroll = document.querySelector('.result-standings-scroll');
 const resultRaceSummary = document.querySelector('#result-race-summary');
@@ -10145,12 +10206,16 @@ function showFlightResults(result, elapsedMs, pilotResult = null) {
   resultTime.textContent = formatResultTime(elapsedMs);
   resultRingsCleared.textContent = String(result.clearedRings.size);
   resultRingsMissed.textContent = String(result.missedRings?.size ?? 0);
-  resultStandings.hidden = !race;
+  resultStandings.hidden = !race && !ai;
+  resultRingsColumn.hidden = !ai;
+  if (ai) showAIStandings(elapsedMs);
   trainingRestart.textContent = race ? 'Back to flight' : ai ? 'Race again' : 'Train again';
   raceExit.hidden = !ai;
   topbar.inert = true;
   menuToggle.disabled = true;
   trainingFinish.hidden = false;
+  trainingFinish.scrollTop = 0;
+  resultStandingsScroll.scrollLeft = 0;
   roomInvite.hidden = true;
   defaultRoomInvite.hidden = true;
   trainingRestart.focus({ preventScroll: true });
@@ -10683,19 +10748,41 @@ function showRaceStandings(match, own) {
   updateText(trainingRestart, complete ? 'Back to flight' : 'Leave room');
   // A delayed lethal hit may be confirmed while other pilots are finishing.
   updateResultStats(own.score ?? flight.score + (own.killPoints ?? 0), own);
-  const rows = [...match.pilots].sort((first, second) => first.place - second.place).map(pilot => ({
+  const pilots = [...match.pilots].sort((first, second) => first.place - second.place);
+  renderResultRows(pilots, own);
+}
+
+function showAIStandings(elapsedMs) {
+  const pilots = aiStandings().map(({ id, name, color, status, ship, isOwn, finishMs }, index) => ({
+    id, name, color, status, isOwn, place: index + 1,
+    rings: ship.clearedRings.size, score: ship.score,
+    finishMs: isOwn ? elapsedMs : finishMs,
+    ...aiCombat.statsFor(isOwn ? undefined : id),
+  }));
+  const own = pilots.find(pilot => pilot.isOwn);
+  resultPlacement.hidden = false;
+  updateText(resultPlacement, 'Place #' + own.place);
+  updateText(resultRaceSummary, 'Standings at your finish · Time to clear ' + AI_GATE_COUNT + ' rings');
+  renderResultRows(pilots, own);
+}
+
+function renderResultRows(pilots, own) {
+  const rows = pilots.map(pilot => ({
     own: pilot.id === own.id,
     status: pilot.status,
-    cells: [pilot.place, pilot.name, formatResultTime(pilot.elapsedMs ?? pilot.finishMs),
+    color: pilot.color,
+    cells: [pilot.place, pilot.name, ...(pilot.rings == null ? [] : [pilot.rings]),
+      formatResultTime(pilot.elapsedMs ?? pilot.finishMs),
       pilot.score ?? (pilot.id === own.id ? flight.score + (own.killPoints ?? 0) : '—'),
       pilot.kills ?? '—', pilot.shotsFired ?? '—', pilot.hitsDealt ?? '—', pilot.hitsReceived ?? '—'],
   }));
   const signature = JSON.stringify(rows);
   if (signature === resultsSignature) return;
   resultsSignature = signature;
-  resultStandingsBody.replaceChildren(...rows.map(({ own: localPilot, status, cells }) => {
+  resultStandingsBody.replaceChildren(...rows.map(({ own: localPilot, status, color, cells }) => {
     const row = document.createElement('tr');
     row.dataset.status = status;
+    if (color) row.style.setProperty('--pilot-color', color);
     if (localPilot) row.dataset.own = 'true';
     const state = status === 'eliminated' ? 'Out' : status === 'disconnected' ? 'Left' : '';
     for (const [index, value] of cells.entries()) {
@@ -10926,17 +11013,22 @@ function showCockpitSparks(impactX, impactY) {
   cockpitSparkTimer = window.setTimeout(() => cockpitSparks.replaceChildren(), MISSILE_IMPACT_MS);
 }
 
-function updateAIRoster() {
-  aiPanel.hidden = !aiCombat;
-  if (!aiCombat) return;
+function aiStandings() {
   const own = { progress: flight.aiProgress };
   const standings = aiRivals.map(pilot => ({
+    id: pilot.id, ship: pilot.ship, finishMs: pilot.finishMs,
     name: pilot.name, color: aiColors.get(pilot.id), progress: pilot.ship.aiProgress, status: pilot.ship.crashState ? 'eliminated' : 'active',
     detail: pilot.ship.crashState ? 'Out' : pilotGap({ progress: pilot.ship.aiProgress }, own),
   }));
-  standings.push({ name: 'You', color: aiColors.get('player'), progress: own.progress, isOwn: true, status: flight.crashState ? 'eliminated' : 'active',
+  standings.push({ id: 'player', ship: flight, name: 'You', color: aiColors.get('player'), progress: own.progress, isOwn: true, status: flight.crashState ? 'eliminated' : 'active',
     detail: flight.crashState ? 'Out' : '' });
-  standings.sort((a, b) => Number(a.status === 'eliminated') - Number(b.status === 'eliminated') || b.progress - a.progress);
+  return standings.sort((a, b) => Number(a.status === 'eliminated') - Number(b.status === 'eliminated') || b.progress - a.progress);
+}
+
+function updateAIRoster() {
+  aiPanel.hidden = !aiCombat;
+  if (!aiCombat) return;
+  const standings = aiStandings();
   const playerRank = standings.findIndex(pilot => pilot.isOwn) + 1;
   standings[playerRank - 1].name = `#${playerRank} You`;
   const signature = JSON.stringify(standings.map(({ name, detail, status }) => [name, detail, status]));
@@ -11085,6 +11177,9 @@ function simulate(input, relay = false) {
       const { ship } = pilot;
       const before = { x: ship.x, altitude: ship.altitude, z: ship.z, crashState: ship.crashState };
       updateAIPilot(pilot, FLIGHT_STEP, flight, aiRivals);
+      if (ship.clearedRings.size === AI_GATE_COUNT && pilot.finishMs == null) {
+        pilot.finishMs = aiCombat.combat.time + FLIGHT_STEP * 1000;
+      }
       aiRunes.collect(pilot.id, before, ship);
     }
     const { playerHit, killAward } = aiCombat.update(FLIGHT_STEP, flight, aiRivals);
@@ -12024,9 +12119,12 @@ gameSurface.addEventListener('selectstart', event => {
 document.addEventListener('keydown', event => {
   if (!trainingFinish.hidden && event.key === 'Tab') {
     event.preventDefault();
-    const focusStandings = !resultStandings.hidden && document.activeElement === trainingRestart;
-    const focusExit = aiCombat && document.activeElement === trainingRestart;
-    (focusExit ? raceExit : focusStandings ? resultStandingsScroll : trainingRestart).focus({ preventScroll: true });
+    const targets = [trainingRestart];
+    if (!raceExit.hidden) targets.push(raceExit);
+    if (!resultStandings.hidden) targets.push(resultStandingsScroll);
+    const index = targets.indexOf(document.activeElement);
+    const next = (index + (event.shiftKey ? -1 : 1) + targets.length) % targets.length;
+    targets[next].focus();
     return;
   }
   if (event.key === 'Escape') {
