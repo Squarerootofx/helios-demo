@@ -2308,6 +2308,16 @@ input {
   letter-spacing: 0.19em;
 }
 
+.game-shell:has(#ai-panel[hidden]) .ring-progress,
+.game-shell:has(#ai-panel:not([hidden])) .score-label {
+  display: none;
+}
+
+#ai-ring-count {
+  color: #80ffe4;
+  font-variant-numeric: tabular-nums;
+}
+
 .score-number {
   font-size: clamp(23px, 2.3vw, 34px);
   font-weight: 500;
@@ -2396,7 +2406,18 @@ input {
   line-height: 1.2;
 }
 
+.result-totals, .result-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.training-result-score[hidden],
+.result-stats > div[hidden] {
+  display: none;
+}
+
 .training-result-score {
+  flex: 1;
   display: grid;
   gap: 8px;
   margin: 18px 0;
@@ -2410,12 +2431,39 @@ input {
   letter-spacing: 0.15em;
 }
 
-#training-final-score {
+.training-result-score strong {
   color: #c9ffe1;
   font-size: clamp(27px, 6vw, 36px);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+}
+
+#result-kills {
+  color: #ffc98e;
+}
+
+#ai-finish-exit {
+  background: transparent;
+}
+
+@media (max-height: 450px) {
+  .training-finish:has(#kill-summary:not([hidden])) {
+    padding: 6px;
+  }
+
+  .training-result-card:has(#kill-summary:not([hidden])) {
+    padding: 12px 16px;
+  }
+
+  .training-result-card:has(#kill-summary:not([hidden])) h2 {
+    font-size: 26px;
+  }
+
+  .result-totals:has(#kill-summary:not([hidden])) .training-result-score {
+    margin: 8px 0 0;
+    gap: 4px;
+  }
 }
 
 .result-placement {
@@ -2458,8 +2506,43 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
+.result-combat {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.result-combat > div {
+  display: grid;
+  gap: 4px;
+  padding-inline: 3px;
+  justify-content: center;
+}
+
+.result-combat dt {
+  text-align: center;
+  font-size: 11px;
+}
+
+.result-combat dd {
+  font-size: 16px;
+}
+
+@media (max-height: 450px) and (min-width: 501px) {
+  .training-result-card:has(#kill-summary:not([hidden])):has(.result-standings[hidden]) {
+    width: min(530px, 100%);
+  }
+
+  .training-result-card:has(#kill-summary:not([hidden])) .result-stats:not(.result-combat) {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .result-actions:has(#ai-finish-exit:not([hidden])) button {
+    margin-top: 9px;
+  }
+}
+
 .training-result-card:has(.result-standings:not([hidden])) {
-  width: min(640px, 100%);
+  width: min(740px, 100%);
+  min-width: 0;
 }
 
 .result-standings {
@@ -2491,7 +2574,7 @@ input {
 
 .result-standings-table {
   width: 100%;
-  min-width: 264px;
+  min-width: 434px;
   border-collapse: collapse;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -2511,7 +2594,7 @@ input {
 }
 
 .result-standings-table :is(th, td):nth-child(2) {
-  width: 34%;
+  width: 24%;
   overflow-wrap: anywhere;
   text-align: left;
 }
@@ -3514,7 +3597,7 @@ input {
           <strong id="multiplayer-countdown-text">Waiting for another pilot</strong>
         </div>
         <section class="score-hud" aria-label="Flight score">
-          <span class="score-caption">YOUR SCORE</span>
+          <span class="score-caption"><span class="score-label">YOUR SCORE</span><span class="ring-progress">RINGS <span id="ai-ring-count"></span></span></span>
           <strong class="score-number" id="score-value">000000</strong>
           <span class="streak-readout">STREAK <strong id="streak-value">0</strong></span>
         </section>
@@ -3597,13 +3680,18 @@ input {
             <p class="training-result-caption" id="result-mode">TRAINING COMPLETE</p>
             <h2 id="training-finish-title">Finish</h2>
             <p class="result-placement" id="result-placement" hidden></p>
-            <div class="training-result-score"><span id="training-score-label">FINAL SCORE</span><strong id="training-final-score">000000</strong></div>
+            <div class="result-totals">
+              <div class="training-result-score"><span id="training-score-label">FINAL SCORE</span><strong id="training-final-score">000000</strong></div>
+              <div class="training-result-score" id="kill-summary" hidden><span>SHIPS DOWNED</span><strong id="result-kills">0</strong></div>
+            </div>
             <dl class="result-stats" aria-label="Flight statistics">
+              <div id="kill-points-row" hidden><dt>Points from ships downed</dt><dd id="result-kill-points">0</dd></div>
               <div><dt>Elapsed time</dt><dd id="result-time">—</dd></div>
               <div><dt>Rings cleared</dt><dd id="result-rings-cleared">—</dd></div>
               <div><dt>Rings missed</dt><dd id="result-rings-missed">—</dd></div>
             </dl>
             <dl class="result-stats result-combat" id="result-combat" aria-label="Combat statistics" hidden>
+              <div><dt>Shots fired</dt><dd id="result-shots">—</dd></div>
               <div><dt>Hits landed</dt><dd id="result-hits-landed">—</dd></div>
               <div><dt>Hits received</dt><dd id="result-hits-received">—</dd></div>
             </dl>
@@ -3617,15 +3705,20 @@ input {
                       <th scope="col">Pilot</th>
                       <th scope="col">Time</th>
                       <th scope="col">Score</th>
-                      <th scope="col">Hits dealt</th>
-                      <th scope="col">Hits received</th>
+                      <th scope="col" aria-label="Ships downed">Downed</th>
+                      <th scope="col" aria-label="Shots fired">Shots</th>
+                      <th scope="col" aria-label="Hits landed">Hits</th>
+                      <th scope="col" aria-label="Hits received">Taken</th>
                     </tr>
                   </thead>
                   <tbody id="result-standings-body"></tbody>
                 </table>
               </div>
             </section>
-            <button class="training-restart" id="training-restart" type="button">Train again</button>
+            <div class="result-actions">
+              <button class="training-restart" id="training-restart" type="button">Train again</button>
+              <button class="training-restart" id="ai-finish-exit" type="button" hidden>Back to flight</button>
+            </div>
           </div>
         </section>
         <section class="crash-alert" aria-labelledby="crash-title">
@@ -3851,32 +3944,73 @@ function buildAILine() {
     const t = (distance - a.length) / (b.length - a.length);
     return { x: scale * (a.x + (b.x - a.x) * t), z: scale * (a.z + (b.z - a.z) * t) - 500 };
   });
-  const at = i => line[wrapDistance(i, AI_SAMPLES)];
-  // Keep the lower loop clear of the ridges, with a higher pass over the
-  // starting straight on the second visit to the central crossing.
-  const heights = line.map(({ x, z }, i) => {
-    const heading = Math.atan2(at(i + 1).x - at(i - 1).x, at(i + 1).z - at(i - 1).z);
-    const sideX = Math.cos(heading), sideZ = -Math.sin(heading);
-    const halfway = (i * AI_STEP - AI_LAP_LENGTH / 2) / 3600;
-    let y = 770 + 1180 * Math.exp(-halfway * halfway);
-    for (let offset = -400; offset <= 400; offset += 200) {
-      y = Math.max(y, terrainHeight(x + sideX * offset, z + sideZ * offset) + 595);
-    }
-    return y;
-  });
-  // Limit climb and descent in both directions, including across the seam.
-  for (const direction of [1, -1]) {
-    for (let step = 0; step < 2 * AI_SAMPLES; step++) {
-      const i = wrapDistance(step * direction, AI_SAMPLES);
-      heights[i] = Math.max(heights[i], heights[wrapDistance(i - direction, AI_SAMPLES)] - 0.14 * AI_STEP);
-    }
-  }
+  // The rock bed is shared by both branches. Only the flight line climbs
+  // over the start on the second visit to the crossing.
   for (let i = 0; i < AI_SAMPLES; i++) {
-    let sum = 0;
-    for (let j = -18; j <= 18; j++) sum += heights[wrapDistance(i + j, AI_SAMPLES)] * (19 - Math.abs(j));
-    line[i].y = sum / (19 * 19);
+    const halfway = (i * AI_STEP - AI_LAP_LENGTH / 2) / 4600;
+    line[i].y = canyonBed(line[i].x, line[i].z) + 555 + 665 * Math.exp(-halfway * halfway);
   }
   return line;
+}
+
+function canyonBed(x, z) {
+  return 140 + Math.sin(x / 2600 + z / 3700) * 38 + Math.cos(z / 1850 - x / 3100) * 24;
+}
+
+// Index short chords of the same arc-length table as the gates. Only nearby
+// segments can cut the plateau. At the X the deeper of the two cuts wins.
+const CANYON_CELL = 800;
+const CANYON_REACH = 1800;
+let canyonCells;
+
+function buildCanyonCells() {
+  aiLine ??= buildAILine();
+  const cells = new Map();
+  for (let i = 0; i < AI_SAMPLES; i += 8) {
+    const a = aiLine[i], b = aiLine[(i + 8) % AI_SAMPLES];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const segment = { x: a.x, z: a.z, dx, dz, inverse: 1 / (dx * dx + dz * dz) };
+    const minX = Math.floor((Math.min(a.x, b.x) - CANYON_REACH) / CANYON_CELL);
+    const maxX = Math.floor((Math.max(a.x, b.x) + CANYON_REACH) / CANYON_CELL);
+    const minZ = Math.floor((Math.min(a.z, b.z) - CANYON_REACH) / CANYON_CELL);
+    const maxZ = Math.floor((Math.max(a.z, b.z) + CANYON_REACH) / CANYON_CELL);
+    for (let row = minZ; row <= maxZ; row++) {
+      for (let column = minX; column <= maxX; column++) {
+        const key = row * 256 + column;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(segment);
+      }
+    }
+  }
+  return cells;
+}
+
+function canyonDistance(x, z) {
+  canyonCells ??= buildCanyonCells();
+  const segments = canyonCells.get(Math.floor(z / CANYON_CELL) * 256 + Math.floor(x / CANYON_CELL));
+  if (!segments) return CANYON_REACH;
+  let best = CANYON_REACH ** 2;
+  for (const s of segments) {
+    const dx = x - s.x, dz = z - s.z;
+    const t = clamp((dx * s.dx + dz * s.dz) * s.inverse, 0, 1);
+    best = Math.min(best, (dx - t * s.dx) ** 2 + (dz - t * s.dz) ** 2);
+  }
+  return Math.sqrt(best);
+}
+
+function aiTerrainHeight(x, z) {
+  const distance = canyonDistance(x, z);
+  const grain = terrainNoise(x, z, 240) - 0.5;
+  const bed = canyonBed(x, z) + 16 * grain + 27 * (terrainNoise(x, z, 700) - 0.5);
+  if (distance < 420) return bed;
+  // Leave the full diameter of a gate clear. Broken ledges above the scree
+  // vary in width and height independently of the direction of travel.
+  const folds = terrainNoise(x - 723, z + 338, 570) - 0.5;
+  const bank = distance + 195 * folds + 94 * grain;
+  const plateau = 1100 + 560 * terrainNoise(x, z, 1750) + 240 * folds + 105 * grain;
+  const cut = 0.12 * smoothStep(565, 855, bank) + 0.45 * smoothStep(755, 1055, bank)
+    + 0.34 * smoothStep(1070, 1320, bank) + 0.09 * smoothStep(1280, 1630, bank);
+  return bed + cut * plateau;
 }
 
 function aiCoursePoint(distance) {
@@ -3932,7 +4066,7 @@ function aiCourseProgress(ship) {
 function createAIFlightState(participantCount = 6) {
   const start = aiCoursePoint(0);
   return { ...createFlightState(), x: start.x, z: start.z, altitude: start.y, heading: start.heading, pitch: start.pitch,
-    clearance: start.y - terrainHeight(start.x, start.z), aiProgress: 0, aiLap: 0, repairCount: repairRuneCount(participantCount) };
+    clearance: start.y - aiTerrainHeight(start.x, start.z), aiProgress: 0, aiLap: 0, repairCount: repairRuneCount(participantCount) };
 }
 
 function cubicSpline(before, start, end, after) {
@@ -4383,13 +4517,18 @@ function moveHorizontally(state, forwardSpeed, dt, multiplayer = false) {
   return fraction;
 }
 
+function flightGround(state) {
+  return Number.isFinite(state.aiProgress) ? aiTerrainHeight : terrainHeight;
+}
+
 function clipMotionAtGround(state, previous, clearance) {
+  const ground = flightGround(state);
   const dx = state.x - previous.x;
   const dy = state.altitude - previous.y;
   const dz = state.z - previous.z;
   const samples = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / 8));
   function clearsGround(t) {
-    return previous.y + dy * t >= terrainHeight(previous.x + dx * t, previous.z + dz * t) + clearance;
+    return previous.y + dy * t >= ground(previous.x + dx * t, previous.z + dz * t) + clearance;
   }
   for (let sample = 1; sample <= samples; sample += 1) {
     let hit = sample / samples;
@@ -4539,7 +4678,7 @@ function updateFall(state, dt, multiplayer, course) {
     state.impactY = multiplayer ? impact.y : -1;
   }
   state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z, null, course)
-    : state.altitude - terrainHeight(state.x, state.z);
+    : state.altitude - flightGround(state)(state.x, state.z);
 }
 
 function updateRings(state, previous, multiplayer, course, shieldedWall) {
@@ -4767,7 +4906,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const targetFov = BASE_FOV + state.speed / MAX_SPEED * 18 + accelerationKick - brakingKick;
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
   state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z, null, course)
-    : state.altitude - terrainHeight(state.x, state.z);
+    : state.altitude - flightGround(state)(state.x, state.z);
   if (hitGround) {
     state.verticalSpeed = Math.max(0, state.verticalSpeed);
     if (!state.groundContact) {
@@ -4791,8 +4930,6 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     const lap = Math.floor(state.aiProgress / AI_LAP_LENGTH);
     if (lap > state.aiLap) {
       state.aiLap = lap;
-      state.clearedRings.clear();
-      state.missedRings.clear();
       state.collectedRunes.clear();
     }
   } else {
@@ -4815,7 +4952,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, SHIELD_DAMAGE_MULTIPLIER, trackX, terrainHeight, TUBE_COURSE_VERSION, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, SHIELD_DAMAGE_MULTIPLIER, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -5641,7 +5778,7 @@ return {standardCraftModel, normalizeCraftModelId, craftModelFor};
 })();
 
 const gameRenderer = (() => {
-const { AI_GATE_COUNT, AI_LAP_LENGTH, aiCoursePoint, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
+const { AI_GATE_COUNT, AI_LAP_LENGTH, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_SPEED, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, terrainHeight, trackX } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
 const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
@@ -5828,7 +5965,73 @@ function pilotLabel(name, gap) {
   return gap ? `${shortName} · ${gap}` : shortName;
 }
 
-function makeTerrainChunk(chunkX, chunkZ, step) {
+// Use identical jitter on both sides of chunk boundaries. Split the uneven
+// stone into flat facets and bake the lighting and sediment bands only once.
+function rockVertex(x, z, step) {
+  const seed = Math.imul(x, 374761393) ^ Math.imul(z, 668265263);
+  const bits = Math.imul(seed ^ (seed >>> 13), 1274126177);
+  x += ((bits & 255) / 255 - 0.5) * step * 0.39;
+  z += (((bits >>> 8) & 255) / 255 - 0.5) * step * 0.39;
+  const y = aiTerrainHeight(x, z);
+  const layer = y + 52 * Math.sin(x / 940 + z / 1420) + 24 * Math.cos(z / 480);
+  return { x, y, z, layer, grain: (bits >>> 16) / 65535 - 0.5 };
+}
+
+const STRATA = [330, 510, 710, 780, 1060, 1240, 1470, 1610, 1800];
+function rockFace(a, b, c) {
+  const x = (a.x + b.x + c.x) / 3;
+  const y = (a.y + b.y + c.y) / 3;
+  const z = (a.z + b.z + c.z) / 3;
+  const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+  const vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+  const nx = vy * uz - vz * uy, ny = vz * ux - vx * uz, nz = vx * uy - vy * ux;
+  const light = (nx * -0.72 + ny * 0.62 + nz * 0.29) / Math.hypot(nx, ny, nz);
+  const grain = (a.grain + b.grain + c.grain) * 19 + b.grain * 14;
+  const stone = clamp((y - 194) / 235, 0, 1);
+  const cap = clamp((y - 1050) / 550, 0, 1);
+  const band = Math.sin((a.layer + b.layer + c.layer) / 85) * 9;
+  const sun = Math.max(0, light) * (44 + 53 * stone) + grain + band * 0.55;
+  const tint = [94 + 24 * stone + 26 * cap + sun, 68 - 14 * stone + 30 * cap + sun * 0.77,
+    71 - 16 * stone + 11 * cap + sun * 0.46];
+  const corners = [a, b, c];
+  const radius = Math.sqrt(Math.max(...corners.map(p => (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2)));
+  return { x, y, z, corners, tint, radius, nx, ny, nz };
+}
+
+function rockBands({ corners, tint }) {
+  const [a, b, c] = corners;
+  const bands = [];
+  // Follow a common gently warped elevation across adjacent faces, so the
+  // strata wrap around bends and do not slide with the camera.
+  const low = Math.min(a.layer, b.layer, c.layer), high = Math.max(a.layer, b.layer, c.layer);
+  if (high > 330 && low < 1800) {
+    for (let i = 0; i < STRATA.length; i++) {
+      const h = STRATA[i];
+      if (h >= high) break;
+      if (h + 64 <= low) continue;
+      const stripe = [];
+      let from = c;
+      const atop = h + (i % 3 === 0 ? 22 : 54);
+      const slice = level => {
+        const t = (level - from.layer) / (to.layer - from.layer);
+        stripe.push({ x: mix(from.x, to.x, t), y: mix(from.y, to.y, t), z: mix(from.z, to.z, t) });
+      };
+      let to;
+      for (to of corners) {
+        if (from.layer < h && to.layer >= h) slice(h);
+        if (from.layer > atop && to.layer <= atop) slice(atop);
+        if (from.layer <= atop && to.layer > atop) slice(atop);
+        if (from.layer >= h && to.layer < h) slice(h);
+        if (to.layer >= h && to.layer <= atop) stripe.push(to);
+        from = to;
+      }
+      if (stripe.length >= 3) bands.push({ corners: stripe, tint: tint.map(v => Math.min(255, v * (i % 3 === 0 ? 1.22 : 0.8))) });
+    }
+  }
+  return bands;
+}
+
+function makeTerrainChunk(chunkX, chunkZ, step, canyon) {
   const originX = chunkX * CHUNK_SIZE;
   const originZ = chunkZ * CHUNK_SIZE;
   const cellsPerChunk = CHUNK_SIZE / step;
@@ -5836,7 +6039,7 @@ function makeTerrainChunk(chunkX, chunkZ, step) {
     Array.from({ length: cellsPerChunk + 1 }, (_, column) => {
       const x = originX + column * step;
       const z = originZ + row * step;
-      return { x, y: terrainHeight(x, z), z };
+      return canyon ? rockVertex(x, z, step) : { x, y: terrainHeight(x, z), z };
     }),
   );
   const cells = [];
@@ -5848,14 +6051,19 @@ function makeTerrainChunk(chunkX, chunkZ, step) {
       const b = vertices[row][column + 1];
       const c = vertices[row + 1][column + 1];
       const d = vertices[row + 1][column];
+      low = Math.min(low, a.y, b.y, c.y, d.y);
+      high = Math.max(high, a.y, b.y, c.y, d.y);
+      if (canyon) {
+        if (Math.abs(a.y - c.y) < Math.abs(b.y - d.y)) cells.push(rockFace(a, b, c), rockFace(c, d, a));
+        else cells.push(rockFace(a, b, d), rockFace(b, c, d));
+        continue;
+      }
       const elevation = (a.y + b.y + c.y + d.y) / 4;
       const slopeX = (a.y + d.y - b.y - c.y) / (2 * step);
       const slopeZ = (a.y + b.y - c.y - d.y) / (2 * step);
       const sunlight = (slopeX * -0.56 + 0.65 + slopeZ * -0.51) / Math.hypot(slopeX, 1, slopeZ);
       const highland = clamp((elevation - 100) / 720, 0, 1);
       const light = (sunlight - 0.65) * 54 + Math.sin(elevation / 42 + (a.x + c.x) / 1900) * 4;
-      low = Math.min(low, a.y, b.y, c.y, d.y);
-      high = Math.max(high, a.y, b.y, c.y, d.y);
       cells.push({
         x: (a.x + c.x) / 2, y: elevation, z: (a.z + c.z) / 2,
         radius: Math.hypot(step / Math.SQRT2, Math.max(
@@ -5869,7 +6077,7 @@ function makeTerrainChunk(chunkX, chunkZ, step) {
   }
   return {
     x: originX + CHUNK_SIZE / 2, z: originZ + CHUNK_SIZE / 2, low, high, cells,
-    radius: Math.hypot(CHUNK_SIZE / Math.SQRT2, (high - low) / 2),
+    radius: Math.hypot((CHUNK_SIZE + (canyon ? step * 0.4 : 0)) / Math.SQRT2, (high - low) / 2),
   };
 }
 
@@ -5994,8 +6202,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (!width || !height) return;
     const lightMirror = rearView && trackDetailReduced;
     const racingAI = !multiplayer && Number.isFinite(ship.aiProgress);
+    const groundHeight = racingAI ? aiTerrainHeight : terrainHeight;
     if (renderAI !== racingAI) {
       renderAI = racingAI;
+      terrainChunks.clear();
+      eyeVersion += 1;
       roadGeometry.clear();
       roadVertices.clear();
       backgroundBitmap = null;
@@ -6261,7 +6472,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
             const view = cameraPoint(midX, ship.altitude, midZ);
             const allowance = CHUNK_SIZE * 1.5;
             if (view.depth < -allowance || Math.abs(view.side) > (view.depth + allowance) * sideLimit + allowance) continue;
-            chunk = makeTerrainChunk(column, row, quality.step);
+            chunk = makeTerrainChunk(column, row, quality.step, racingAI);
             terrainChunks.set(key, chunk);
           }
           const view = chunk.camera = cameraPoint(chunk.x, (chunk.low + chunk.high) / 2, chunk.z, chunk.camera);
@@ -6270,6 +6481,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
           if (farDepth < NEAR_PLANE || Math.abs(view.side) - radius > farDepth * sideLimit
             || Math.abs(view.up) - radius > farDepth * upLimit) continue;
           for (const cell of chunk.cells) {
+            if (racingAI && cell.nx * (ship.x - cell.x) + cell.ny * (ship.altitude - cell.y) + cell.nz * (ship.z - cell.z) <= 0) continue;
             const view = cell.camera = cameraPoint(cell.x, cell.y, cell.z, cell.camera);
             const farDepth = view.depth + cell.radius;
             if (farDepth < NEAR_PLANE || Math.abs(view.side) - cell.radius > farDepth * sideLimit
@@ -6436,7 +6648,18 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         const points = projectTerrain(cell.corners);
         if (points.length < 3) continue;
         context.globalAlpha = 1 - haze * haze;
-        polygon(points, color(cell.tint, distance / terrainRange * 0.84));
+        const fog = distance / terrainRange * 0.84;
+        const bandRange = trackDetailReduced || qualityLevel === 0 ? 2100 : 3600;
+        if (polygon(points, color(cell.tint, fog)) && racingAI && !rearView && distance < bandRange) {
+          // Build bands lazily, only for visible near-field rock. A reduced
+          // mirror never builds or draws the detailed terrain.
+          cell.bands ??= rockBands(cell);
+          context.globalAlpha *= clamp((bandRange - distance) / 900, 0, 1);
+          for (const band of cell.bands) {
+            const stripe = projectTerrain(band.corners);
+            if (stripe.length >= 3) polygon(stripe, color(band.tint, fog));
+          }
+        }
       }
       context.globalAlpha = 1;
     }
@@ -6447,11 +6670,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const key = `${z},${lateral},${lift}`;
       let point = roadVertices.get(key);
       if (!point) {
-        const axis = racingAI ? aiCoursePoint(z) : null;
-        const derivative = axis ? 0 : (trackX(z + 1) - trackX(z - 1)) / 2;
-        const normalX = axis?.rightX ?? 1 / Math.sqrt(1 + derivative * derivative);
-        const x = (axis?.x ?? trackX(z)) + lateral * normalX;
-        const adjustedZ = axis ? axis.z + lateral * axis.rightZ : z - lateral * derivative * normalX;
+        const derivative = (trackX(z + 1) - trackX(z - 1)) / 2;
+        const normalX = 1 / Math.sqrt(1 + derivative * derivative);
+        const x = trackX(z) + lateral * normalX;
+        const adjustedZ = z - lateral * derivative * normalX;
         point = { x, y: terrainHeight(x, adjustedZ) + lift, z: adjustedZ, station: z };
         roadVertices.set(key, point);
       }
@@ -6510,7 +6732,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
           const x = mix(ship.x, point.x, t);
           const z = mix(ship.z, point.z, t);
           const y = mix(ship.altitude, point.y, t);
-          if (multiplayer ? multiplayerTubeClearance(x, y, z, activeCourse) < -8 : terrainHeight(x, z) > y + 8) {
+          if (multiplayer ? multiplayerTubeClearance(x, y, z, activeCourse) < -8 : groundHeight(x, z) > y + 8) {
             clear = false;
             break;
           }
@@ -6588,7 +6810,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const samples = Math.max(1, Math.ceil(distance / 120));
       for (let sample = 1; sample <= samples; sample += 1) {
         const t = sample / samples;
-        if (terrainHeight(mix(ship.x, x, t), mix(ship.z, z, t)) > mix(ship.altitude, y, t)) return false;
+        if (groundHeight(mix(ship.x, x, t), mix(ship.z, z, t)) > mix(ship.altitude, y, t)) return false;
       }
       return true;
     }
@@ -6600,11 +6822,22 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         ship.z + forward * cosYaw - side * sinYaw);
     }
 
-    if (drawScenery && !multiplayer) {
+    function canyonClipsRing(gate) {
+      // Avoid per-edge ray tests for unobstructed rings on the straights.
+      // Sample the lower rim and sides where they first disappear into rock.
+      for (const side of [-1, -0.7, 0, 0.7, 1]) {
+        const offset = gate.radius * side;
+        if (!visibleScenePoint(gate.x + offset * gate.rightX, gate.y - gate.radius * Math.sqrt(1 - side * side),
+          gate.z + offset * gate.rightZ)) return true;
+      }
+      return false;
+    }
+
+    if (drawScenery && !multiplayer && !racingAI) {
       const roadSegments = [];
       const roadStep = quality.roadStep;
-      const station = racingAI ? ship.aiProgress : ship.z;
-      const span = racingAI ? Math.min(roadRange, 12000) : roadRange;
+      const station = ship.z;
+      const span = roadRange;
       const first = Math.floor((station - span) / roadStep) * roadStep;
       const last = station + span;
       for (let z = first; z < last; z += roadStep) {
@@ -6619,8 +6852,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
       for (const segment of roadSegments) {
         const fog = clamp(Math.pow(segment.depth / (span + 1000), 0.8), 0, 0.96);
-        const distance = racingAI ? Math.max(segment.depth, Math.abs(segment.z - station)) : segment.depth;
-        context.globalAlpha = clamp((span - distance) / Math.min(2500, span * 0.25), 0, 1);
+        context.globalAlpha = clamp((span - segment.depth) / Math.min(2500, span * 0.25), 0, 1);
         polygon(projectRoadPatch(segment.body), color([43, 51, 59], fog));
         for (const edge of segment.edges) polygon(projectRoadPatch(edge), color([115, 222, 204], fog));
         // A dash every other section gives a clear visual cue for forward speed.
@@ -7028,6 +7260,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       const scale = focal / screen.depth;
       const isCourseRing = !isRune && !isPortal;
+      const clipRing = !lightMirror && !isRune && (multiplayer || (racingAI && canyonClipsRing(gate)));
       const isFinish = showFinishGate && isCourseRing && index === MULTIPLAYER_FINISH_INDEX;
       const passed = isCourseRing && ship.clearedRings.has(index);
       const struck = isCourseRing && ship.touchingRings.has(index);
@@ -7168,7 +7401,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
               bSide = mix(bSide, aSide, t); bUp = mix(bUp, aUp, t); bDepth = NEAR_PLANE;
               uncut = false;
             }
-            if (multiplayer && !lightMirror && !isRune) {
+            if (clipRing) {
               drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth);
               if (bDepth !== depth) priorTubeVisibility = undefined;
             } else {
@@ -7512,7 +7745,7 @@ return {createRenderer};
 
 const gamePilot = (() => {
 const {
-  AI_GATE_COUNT, AI_LAP_LENGTH, GATE_SPACING, aiCoursePoint, clamp, createAIFlightState, createFlightState, ringAt,
+  AI_GATE_COUNT, AI_LAP_LENGTH, GATE_SPACING, aiCoursePoint, aiTerrainHeight, clamp, createAIFlightState, createFlightState, ringAt,
   terrainHeight, updateFlight,
 } = gameFlight;
 const { normalizeCraftModelId } = craftModels;
@@ -7573,7 +7806,8 @@ function spawnShip(ahead, right, height, racing = false) {
     ship.z += Math.cos(ship.heading) * ahead - Math.sin(ship.heading) * right;
     ship.altitude += height;
   }
-  ship.clearance = ship.altitude - terrainHeight(ship.x, ship.z);
+  const groundHeight = racing ? aiTerrainHeight : terrainHeight;
+  ship.clearance = ship.altitude - groundHeight(ship.x, ship.z);
   return ship;
 }
 
@@ -7692,7 +7926,7 @@ function readRacePilot(pilot, opponent, rivals, difficulty) {
   const dz = aim.z + aim.rightZ * lane - ship.z;
   const headingError = angleOffset(ship.heading, Math.atan2(dx, dz));
   const height = (profile.height * 0.34 + Math.sin(elapsed * 0.67 + phase) * 56) * difficulty.wander * space;
-  const aimY = Math.max(aim.y + height, terrainHeight(aim.x, aim.z) + 235);
+  const aimY = Math.max(aim.y + height, aiTerrainHeight(ship.x + dx, ship.z + dz) + 235);
   const desiredPitch = clamp(Math.atan2(aimY - ship.altitude, Math.hypot(dx, dz)), ship.clearance < 135 ? 0.24 : -0.43, 0.43);
 
   const pacing = opponent && !opponent.crashState && Number.isFinite(opponent.aiProgress) && opponent.speed > 200;
@@ -7749,7 +7983,7 @@ return {AI_RING_COUNT, createAIPilot, normalizeAISkill, setAIRivalSkill, createA
 })();
 
 const aiCombatModule = (() => {
-const { applyLaserHit, applyMissileHit, clamp, frontReloadBonusMs, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, terrainHeight } = gameFlight;
+const { aiTerrainHeight, applyLaserHit, applyMissileHit, clamp, frontReloadBonusMs, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL } = gameFlight;
 const PLAYER_ID = 'local-player';
 const ATTACK_RANGE = 7000;
 const ATTACK_CONE = Math.cos(Math.PI / 4);
@@ -7790,12 +8024,12 @@ function nose({ heading, pitch }) {
 function terrainContact(from, dx, dy, dz, samples) {
   for (let index = 1; index <= samples; index += 1) {
     const fraction = index / samples;
-    if (from.altitude + dy * fraction > terrainHeight(from.x + dx * fraction, from.z + dz * fraction)) continue;
+    if (from.altitude + dy * fraction > aiTerrainHeight(from.x + dx * fraction, from.z + dz * fraction)) continue;
     let low = (index - 1) / samples;
     let high = fraction;
     for (let step = 0; step < 4; step += 1) {
       const middle = (low + high) * 0.5;
-      if (from.altitude + dy * middle > terrainHeight(from.x + dx * middle, from.z + dz * middle)) low = middle;
+      if (from.altitude + dy * middle > aiTerrainHeight(from.x + dx * middle, from.z + dz * middle)) low = middle;
       else high = middle;
     }
     return high;
@@ -7920,6 +8154,12 @@ function weaponState() {
 
 function createAICombat(initialAggression = 3) {
   let time = 0;
+  let kills = 0;
+  let killsThisLife = 0;
+  let killPoints = 0;
+  let shotsFired = 0;
+  let hitsDealt = 0;
+  let hitsReceived = 0;
   let nextId = 0;
   let nextScan = 0;
   let shots = [];
@@ -7965,6 +8205,7 @@ function createAICombat(initialAggression = 3) {
       return { ...point, ...launchVelocity(point, facing, target?.ship, LASER_SPEED), endTime };
     });
     state.lastLaser = time;
+    if (shooter.id === PLAYER_ID) shotsFired++;
     shots.push({ id: ++nextId, shooterId: shooter.id, startTime: time, endTime, bolts, checkedAt: time, hits: new Set() });
   }
 
@@ -7990,6 +8231,7 @@ function createAICombat(initialAggression = 3) {
     const point = muzzle(shooter.ship, rear ? 0 : -1, rear);
     const facing = nose(shooter.ship);
     const velocity = launchVelocity(point, facing, target.ship, MISSILE_SPEED);
+    if (shooter.id === PLAYER_ID) shotsFired++;
     shots.push({ id: ++nextId, kind: 'missile', shooterId: shooter.id, targetId, rear, startTime: time,
       endTime: time + MISSILE_FLIGHT_MS, positions: [{ ...point, ...velocity, time }] });
     if (rear) state.lastRear = time;
@@ -8004,10 +8246,22 @@ function createAICombat(initialAggression = 3) {
   }
 
   function impact(shot, target, direction) {
+    if (!active(target)) return;
     const angles = impactDirection(target.ship, direction);
     if (shot.kind === 'missile') applyMissileHit(target.ship, angles.impactX, angles.impactY, shot.rear);
     else applyLaserHit(target.ship, angles.impactX, angles.impactY);
-    if (target.id === PLAYER_ID) playerHit = { ...angles, kind: shot.kind ?? 'laser', rear: Boolean(shot.rear) };
+    if (target.id === PLAYER_ID) {
+      hitsReceived++;
+      playerHit = { ...angles, kind: shot.kind ?? 'laser', rear: Boolean(shot.rear) };
+    } else if (shot.shooterId === PLAYER_ID) {
+      hitsDealt++;
+      if (target.ship.hull > 0) return;
+      kills++;
+      killsThisLife++;
+      const points = 100 * killsThisLife;
+      killPoints += points;
+      player.ship.score += points;
+    }
   }
 
   function advanceLaser(shot) {
@@ -8071,6 +8325,9 @@ function createAICombat(initialAggression = 3) {
 
   function update(delta, playerShip, rivals) {
     time += clamp(delta, 0, 0.05) * 1000;
+    // Recovery replaces the ship while the race and its totals continue.
+    if (player?.ship !== playerShip) killsThisLife = 0;
+    const previousKillPoints = killPoints;
     player = { id: PLAYER_ID, ship: playerShip };
     pilots = [player, ...rivals];
     playerHit = undefined;
@@ -8127,13 +8384,13 @@ function createAICombat(initialAggression = 3) {
         else state.burst.nextAt = time + LASER_BURST_GAP;
       }
     }
-    return { playerHit };
+    return { playerHit, killAward: killPoints - previousKillPoints };
   }
 
   return {
     update, fire, setAggression,
     get combat() {
-      return { time, shots, lock, rearTargets, targeted,
+      return { time, shots, lock, rearTargets, targeted, kills, killPoints, shotsFired, hitsDealt, hitsReceived,
         autoFire: { laser: playerWeapons.burst ? Math.max(1, playerWeapons.burst.nextAt - time) : Math.max(0, laserReady(player, playerWeapons) - time),
           missile: Math.max(0, missileReady(player, playerWeapons, false) - time),
           'rear-missile': Math.max(0, missileReady(player, playerWeapons, true) - time), portal: 0 } };
@@ -8470,11 +8727,12 @@ function createCourseMap(canvas, requestRedraw) {
     rivals.forEach((pilot, i) => addMarker(pilot.ship, pilot.id, (pilot.slot ?? i) + 1));
     addMarker(ownShip, 'player', 0);
     const completed = ownShip.aiLap ?? Math.floor(ownShip.aiProgress / AI_LAP_LENGTH);
-    paintMarkers(markers, Math.max(1, completed + 1));
+    // After the first pass, point out any blue rings left to finish.
+    paintMarkers(markers, Math.max(1, completed + 1), completed ? ownShip.clearedRings : undefined);
   }
 
-  function paintMarkers(markers, lap = 0) {
-    const key = JSON.stringify([lap, markers]);
+  function paintMarkers(markers, lap = 0, cleared) {
+    const key = JSON.stringify([lap, markers, cleared?.size]);
     if (key === markerKey) return;
     markerKey = key;
     separateMarkers(markers, width, currentCourse === AI_MAP);
@@ -8487,6 +8745,14 @@ function createCourseMap(canvas, requestRedraw) {
       context.font = '700 9px ui-monospace, monospace';
       context.fillStyle = '#cefff3';
       context.fillText('LAP ' + String(lap).padStart(2, '0'), width / 2, 9);
+    }
+    if (cleared) {
+      context.fillStyle = '#62ffe2';
+      for (let index = 0; index < AI_GATE_COUNT; index++) {
+        if (cleared.has(index)) continue;
+        const { x, y } = layout.route[2 * index + 1];
+        context.fillRect(x - 1.6, y - 1.6, 3.2, 3.2);
+      }
     }
     for (const { x, y, color, own, out } of markers) {
       context.beginPath();
@@ -9140,7 +9406,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       session.portalGates = portalState.gates;
       const { jump } = portalState;
       if (jump && jump.id > session.portalAck) {
-        if (jump.kind === 'respawn' || jump.kind === 'race-start') session.pendingHits.clear();
+        if (jump.kind === 'respawn' || jump.kind === 'race-start') {
+          session.pendingHits.clear();
+          session.lethalHit = null;
+        }
         if (jump.kind === 'race-start') {
           session.ballisticMissiles.clear();
           session.pendingMissileAcks.clear();
@@ -9207,6 +9476,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       }
       if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
       if (current.laserCombat && current.laserAck > 0) body.laserAck = current.laserAck;
+      if (current.lethalHit && body.pose?.crashState) body.lethalHit = current.lethalHit;
       if (current.portalEnabled && current.portalAck > 0) body.portalAck = current.portalAck;
       if (current.pendingMissileAcks.size) body.missileAcks = [...current.pendingMissileAcks].slice(0, 32);
       const response = call('sync', body, { signal: current.controller.signal });
@@ -9215,6 +9485,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       scheduleSync(current);
       const snapshot = await response;
       if (current !== session) return;
+      if (body.lethalHit && body.lethalHit === current.lethalHit) current.lethalHit = null;
       for (const id of body.missileAcks ?? []) current.pendingMissileAcks.delete(id);
       current.lastResponse = performance.now();
       if (current.transportVersion !== 2 || snapshot.revision > current.lastRevision) {
@@ -9334,7 +9605,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         missileFlight: poseRelay && enableMissiles && snapshot.missileFlight === true,
         ballisticMissiles: new Map(), pendingMissileAcks: new Set(),
         combat: null, combatTime: -Infinity, combatOffset: NaN, bestCombatRtt: Infinity, combatDisplayTime: -Infinity,
-        laserAck: 0, pendingHits: new Map(), shotSequence: 0, firing: new Set(),
+        laserAck: 0, lethalHit: null, pendingHits: new Map(), shotSequence: 0, firing: new Set(),
         portalEnabled: poseRelay && Boolean(onPortalJump) && (snapshot.privateRace === true || Array.isArray(snapshot.racePortals?.gates)),
         portalKey: '', portalGates: [], portalAck: 0,
         spawn: poseRelay ? ownPilot.ship : undefined,
@@ -9423,6 +9694,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     session.laserAck = hits.at(-1).id;
     session.pendingHits.clear();
     return hits;
+  }
+
+  // Report only the hit that actually exhausted this local hull. The server
+  // knows its shooter and validates the ID against the hits being acknowledged.
+  function reportLethalHit(id) {
+    if (session?.combat?.killPoints !== undefined && id > 0 && id <= session.laserAck) session.lethalHit ??= id;
   }
 
   function combatDisplayTime() {
@@ -9527,7 +9804,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     join: (code, name, options) => enter('join', {
       code, name, ...(options?.raceInviteId ? { raceInviteId: options.raceInviteId } : options?.bots),
     }, options),
-    leave, sample, fire, startRace, respawn, takeLaserHits,
+    leave, sample, fire, startRace, respawn, takeLaserHits, reportLethalHit,
   };
 }
 
@@ -9536,7 +9813,7 @@ return {MULTIPLAYER_API_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 
 (() => {
 const { createFlightControls, isRightControl } = gameControls;
-const { AI_LAP_LENGTH, applyLaserHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, updateFlight, MAX_SPEED, TUBE_COURSE_VERSION } = gameFlight;
+const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, terrainHeight, updateFlight, MAX_SPEED, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { createAIRivals, normalizeAISkill, setAIRivalSkill, updateAIPilot } = gamePilot;
 const { createAICombat } = aiCombatModule;
@@ -9588,6 +9865,7 @@ const crashTitle = document.querySelector('#crash-title');
 const crashMessage = document.querySelector('#crash-message');
 const recoverFlight = document.querySelector('#recover-flight');
 const aiPanel = document.querySelector('#ai-panel');
+const aiRingCount = document.querySelector('#ai-ring-count');
 const aiRosterList = document.querySelector('#ai-roster-list');
 const slipstreamIndicator = document.querySelector('#slipstream-indicator');
 const slipstreamGain = document.querySelector('#slipstream-gain');
@@ -9602,6 +9880,11 @@ const trainingTime = document.querySelector('#training-time');
 const trainingFinish = document.querySelector('#training-finish');
 const trainingFinalScore = document.querySelector('#training-final-score');
 const trainingRestart = document.querySelector('#training-restart');
+const raceExit = document.querySelector('#ai-finish-exit');
+const resultKills = document.querySelector('#result-kills');
+const resultKillPoints = document.querySelector('#result-kill-points');
+const killPointsRow = document.querySelector('#kill-points-row');
+const killSummary = document.querySelector('#kill-summary');
 const resultTitle = document.querySelector('#training-finish-title');
 const resultMode = document.querySelector('#result-mode');
 const resultPlacement = document.querySelector('#result-placement');
@@ -9609,6 +9892,7 @@ const resultTime = document.querySelector('#result-time');
 const resultRingsCleared = document.querySelector('#result-rings-cleared');
 const resultRingsMissed = document.querySelector('#result-rings-missed');
 const resultCombat = document.querySelector('#result-combat');
+const resultShots = document.querySelector('#result-shots');
 const resultHitsLanded = document.querySelector('#result-hits-landed');
 const resultHitsReceived = document.querySelector('#result-hits-received');
 const resultStandings = document.querySelector('#result-standings');
@@ -9812,15 +10096,21 @@ function finishTraining() {
   trainingDeadline = null;
   trainingRemaining = 0;
   trainingFinished = true;
+  trainingTime.textContent = '00:00';
+  finishSolo(TRAINING_DURATION);
+}
+
+function finishSolo(elapsedMs) {
   // Freeze the final view and score until a new run begins.
   controls.reset();
+  resetWeaponControls();
   closeMenus();
   setMenuHidden(false);
   resetClock();
   window.clearTimeout(toastTimer);
   toast.hidden = true;
-  trainingTime.textContent = '00:00';
-  showFlightResults(flight, TRAINING_DURATION);
+  showFlightResults(flight, elapsedMs);
+  updateReadouts();
 }
 
 function formatResultTime(elapsedMs) {
@@ -9831,22 +10121,33 @@ function formatResultTime(elapsedMs) {
   return `${minutes}:${seconds}.${String(milliseconds % 1000).padStart(3, '0')}`;
 }
 
+function updateResultStats(score, stats) {
+  updateText(trainingFinalScore, score);
+  killSummary.hidden = stats?.kills == null;
+  killPointsRow.hidden = stats?.killPoints == null;
+  updateText(resultKills, stats?.kills ?? '—');
+  updateText(resultKillPoints, stats?.killPoints ?? '—');
+  resultCombat.hidden = !stats;
+  updateText(resultShots, stats?.shotsFired ?? '—');
+  updateText(resultHitsLanded, stats?.hitsDealt ?? '—');
+  updateText(resultHitsReceived, stats?.hitsReceived ?? '—');
+}
+
 function showFlightResults(result, elapsedMs, pilotResult = null) {
   const race = Boolean(pilotResult);
   const eliminated = pilotResult?.status === 'eliminated';
-  resultMode.textContent = race ? 'MULTIPLAYER RESULTS' : 'TRAINING COMPLETE';
+  const ai = !race && Boolean(aiCombat);
+  resultMode.textContent = race ? 'MULTIPLAYER RESULTS' : ai ? 'RACE AI COMPLETE' : 'TRAINING COMPLETE';
   resultTitle.textContent = eliminated ? 'Race over' : 'Finish';
   resultPlacement.hidden = !pilotResult?.place;
   resultPlacement.textContent = pilotResult?.place ? `Place #${pilotResult.place}` : '';
-  trainingFinalScore.textContent = String(result.score);
+  updateResultStats(pilotResult?.score ?? result.score, pilotResult ?? aiCombat?.combat);
   resultTime.textContent = formatResultTime(elapsedMs);
   resultRingsCleared.textContent = String(result.clearedRings.size);
   resultRingsMissed.textContent = String(result.missedRings?.size ?? 0);
-  resultCombat.hidden = !race;
-  resultHitsLanded.textContent = String(pilotResult?.hitsDealt ?? '—');
-  resultHitsReceived.textContent = String(pilotResult?.hitsReceived ?? '—');
   resultStandings.hidden = !race;
-  trainingRestart.textContent = race ? 'Back to flight' : 'Train again';
+  trainingRestart.textContent = race ? 'Back to flight' : ai ? 'Race again' : 'Train again';
+  raceExit.hidden = !ai;
   topbar.inert = true;
   menuToggle.disabled = true;
   trainingFinish.hidden = false;
@@ -9925,12 +10226,15 @@ const room = createMultiplayer({
     ].join(':');
     const previousCrashState = flight.crashState;
     const hits = room.takeLaserHits();
-    for (const { kind, impactX, impactY, rear, shielded = false } of hits) {
+    for (const { id, kind, impactX, impactY, rear, shielded = false } of hits) {
+      if (flight.crashState) break;
       if (kind === 'missile') {
-        if (!flight.crashState) showCockpitSparks(impactX, impactY);
+        showCockpitSparks(impactX, impactY);
         applyMissileHit(flight, impactX, impactY, rear, shielded);
       } else applyLaserHit(flight, impactX, impactY, shielded);
+      if (flight.crashState) room.reportLethalHit(id);
     }
+    if (combat?.killPoints != null && roomSpawn) updateScore();
     if (hits.length) updateDamageDisplay(previousCrashState);
     if (lockId !== lastLockId) updateCombatReadout();
     updateRearMissileReadout();
@@ -9968,7 +10272,7 @@ const room = createMultiplayer({
 
 function gunsReady() {
   const pilotStatus = roomPilot()?.status;
-  return (room.laserCombat || aiCombat) && !roomDialog.open && !flight.crashState && !finishView
+  return (room.laserCombat || aiCombat) && trainingFinish.hidden && !roomDialog.open && !flight.crashState && !finishView
     && (!roomMatch || (roomMatch.phase === 'racing' && pilotStatus === 'active'));
 }
 
@@ -10234,7 +10538,7 @@ function receiveRacePowerups(pickups, measuredAt = performance.now()) {
 }
 
 function updatePowerupReadout(now = performance.now()) {
-  const show = (room.active || aiCombat) && !flight.crashState && !finishView;
+  const show = (room.active || aiCombat) && trainingFinish.hidden && !flight.crashState && !finishView;
   const shield = show ? Math.ceil((aiCombat ? flight.shieldRemainingMs : shieldEndsAt - now) / 1000) : 0;
   const overdrive = show ? Math.ceil((aiCombat ? (flight.overdriveRemainingMs ?? 0) : overdriveEndsAt - now) / 1000) : 0;
   shieldPowerup.hidden = shield <= 0;
@@ -10377,11 +10681,14 @@ function showRaceStandings(match, own) {
     : `Waiting for ${active} ${active === 1 ? 'pilot' : 'pilots'} to finish…`;
   updateText(resultRaceSummary, summary);
   updateText(trainingRestart, complete ? 'Back to flight' : 'Leave room');
+  // A delayed lethal hit may be confirmed while other pilots are finishing.
+  updateResultStats(own.score ?? flight.score + (own.killPoints ?? 0), own);
   const rows = [...match.pilots].sort((first, second) => first.place - second.place).map(pilot => ({
     own: pilot.id === own.id,
     status: pilot.status,
     cells: [pilot.place, pilot.name, formatResultTime(pilot.elapsedMs ?? pilot.finishMs),
-      pilot.score ?? (pilot.id === own.id ? flight.score : '—'), pilot.hitsDealt ?? '—', pilot.hitsReceived ?? '—'],
+      pilot.score ?? (pilot.id === own.id ? flight.score + (own.killPoints ?? 0) : '—'),
+      pilot.kills ?? '—', pilot.shotsFired ?? '—', pilot.hitsDealt ?? '—', pilot.hitsReceived ?? '—'],
   }));
   const signature = JSON.stringify(rows);
   if (signature === resultsSignature) return;
@@ -10427,6 +10734,13 @@ function updateRoomAutoExit() {
   roomExitTimer = window.setTimeout(() => exitRoom(undefined, { keepResults: true }), ROOM_RESULT_MS);
 }
 
+function updateScore() {
+  // Relayed clients publish ring points only. The server owns the combat
+  // bonus and sends the combined score in the final standings.
+  const bonus = room.poseRelay ? room.combat?.killPoints ?? 0 : 0;
+  updateText(scoreValue, String(flight.score + bonus).padStart(6, '0'));
+}
+
 function updateReadouts() {
   courseMapPanel.hidden = (!room.active && !aiCombat) || Boolean(finishView);
   updateText(clearanceLabel, room.active ? 'WALL CLEARANCE' : 'ALTITUDE');
@@ -10447,8 +10761,9 @@ function updateReadouts() {
   if (throttleFill.style.transform !== throttleTransform) throttleFill.style.transform = throttleTransform;
   if (hullMeter.value !== flight.hull) hullMeter.value = flight.hull;
   updateText(hullValue, Math.ceil(flight.hull));
-  updateText(scoreValue, String(flight.score).padStart(6, '0'));
+  updateScore();
   updateText(streakValue, flight.streak);
+  if (aiCombat) updateText(aiRingCount, flight.clearedRings.size + '/' + AI_GATE_COUNT);
   const boost = Math.round(flight.slipstreamBoost);
   slipstreamIndicator.hidden = boost === 0;
   if (boost > 0) updateText(slipstreamGain, `+${boost} m/s`);
@@ -10744,6 +11059,7 @@ function advanceFinishView(delta) {
 
 function simulate(input, relay = false) {
   const previousCrashState = flight.crashState;
+  let killPoints = 0;
   if (relay && roomMatch?.phase === 'waiting') return;
   if (relay && roomMatch?.phase === 'countdown') return;
   if (relay && roomMatch?.privateRace && roomMatch.phase === 'finished') return;
@@ -10759,6 +11075,10 @@ function simulate(input, relay = false) {
   if (relay && roomMatch?.phase === 'racing' && Number.isFinite(roomPilot()?.progress)
     && crossesMultiplayerFinish(cameraBeforeStep, flight, roomCourse)) startFinishView(cameraBeforeStep);
   if (aiCombat) {
+    if (flight.clearedRings.size === AI_GATE_COUNT) {
+      finishSolo(aiCombat.combat.time + FLIGHT_STEP * 1000);
+      return;
+    }
     aiRunes.advance(FLIGHT_STEP);
     aiRunes.collect('player', beforePlayer, flight);
     for (const pilot of aiRivals) {
@@ -10767,12 +11087,14 @@ function simulate(input, relay = false) {
       updateAIPilot(pilot, FLIGHT_STEP, flight, aiRivals);
       aiRunes.collect(pilot.id, before, ship);
     }
-    const { playerHit } = aiCombat.update(FLIGHT_STEP, flight, aiRivals);
+    const { playerHit, killAward } = aiCombat.update(FLIGHT_STEP, flight, aiRivals);
+    killPoints = killAward;
     if (playerHit?.kind === 'missile') showCockpitSparks(playerHit.impactX, playerHit.impactY);
     shell.classList.toggle('is-targeted', Boolean(aiCombat.combat.targeted) && !flight.crashState);
   }
   updateDamageDisplay(previousCrashState);
-  if (flight.repaired) showToast('Repair rune · +' + Number(flight.repaired.toFixed(1)) + '% hull');
+  if (killPoints) showToast('Ship down · +' + killPoints + ' points');
+  else if (flight.repaired) showToast('Repair rune · +' + Number(flight.repaired.toFixed(1)) + '% hull');
   else if (flight.pointsAwarded) showToast('Ring cleared · +' + flight.pointsAwarded + ' points');
 }
 
@@ -10895,6 +11217,11 @@ function frame(time) {
         for (const field of CAMERA_FIELDS) cameraBeforeStep[field] = flight[field];
       }
       simulate(input, relay);
+      if (!trainingFinish.hidden) {
+        sceneDirty = true;
+        drawFrame(time, false);
+        return;
+      }
       if (relay) {
         // Snap to the post-impact pose, then resume interpolation on the next step.
         const rebounded = roomCourse?.version >= 3 && flight.tubeContact && !wasTouchingTube;
@@ -11062,7 +11389,12 @@ function stopAIRace() {
 
 document.querySelector('#new-game').addEventListener('click', startTraining);
 recoverFlight.addEventListener('click', () => void recoverWreckedFlight());
+raceExit.addEventListener('click', () => startSoloFlight());
 trainingRestart.addEventListener('click', () => {
+  if (aiCombat) {
+    launchAI();
+    return;
+  }
   if (trainingFinished) {
     startTraining();
     return;
@@ -11092,6 +11424,10 @@ document.querySelector('#ai-dismiss').addEventListener('click', () => {
   delete flight.aiProgress;
   delete flight.aiLap;
   delete flight.repairCount;
+  // Leave the canyon without placing the ship inside a Training hillside.
+  const ground = terrainHeight(flight.x, flight.z);
+  flight.altitude = Math.max(flight.altitude, ground + flight.clearance);
+  flight.clearance = flight.altitude - ground;
   flight.clearedRings.clear();
   flight.missedRings.clear();
   flight.collectedRunes.clear();
@@ -11689,7 +12025,8 @@ document.addEventListener('keydown', event => {
   if (!trainingFinish.hidden && event.key === 'Tab') {
     event.preventDefault();
     const focusStandings = !resultStandings.hidden && document.activeElement === trainingRestart;
-    (focusStandings ? resultStandingsScroll : trainingRestart).focus({ preventScroll: true });
+    const focusExit = aiCombat && document.activeElement === trainingRestart;
+    (focusExit ? raceExit : focusStandings ? resultStandingsScroll : trainingRestart).focus({ preventScroll: true });
     return;
   }
   if (event.key === 'Escape') {
