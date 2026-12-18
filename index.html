@@ -10236,7 +10236,7 @@ function receiveRacePowerups(pickups, measuredAt = performance.now()) {
 function updatePowerupReadout(now = performance.now()) {
   const show = (room.active || aiCombat) && !flight.crashState && !finishView;
   const shield = show ? Math.ceil((aiCombat ? flight.shieldRemainingMs : shieldEndsAt - now) / 1000) : 0;
-  const overdrive = show ? Math.ceil((aiCombat ? flight.overdriveRemainingMs : overdriveEndsAt - now) / 1000) : 0;
+  const overdrive = show ? Math.ceil((aiCombat ? (flight.overdriveRemainingMs ?? 0) : overdriveEndsAt - now) / 1000) : 0;
   shieldPowerup.hidden = shield <= 0;
   overdrivePowerup.hidden = overdrive <= 0;
   if (shield > 0) updateText(shieldPowerupTime, shield);
