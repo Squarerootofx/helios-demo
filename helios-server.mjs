@@ -11,6 +11,7 @@ const REAR_VIEW_VERTICAL_FOCAL = 0.85;
 const GATE_SPACING = 1100;
 const AI_GATE_COUNT = 88;
 const AI_LAP_LENGTH = AI_GATE_COUNT * GATE_SPACING;
+const BOT_NAMES = ['Nova', 'Vega', 'Orion', 'Lyra', 'Atlas'];
 const repairRuneCount = participantCount => 5 + 5 * participantCount;
 const frontReloadBonusMs = participantCount => 100 * participantCount;
 const MULTIPLAYER_GATE_SPACING = GATE_SPACING * 3;
@@ -1413,13 +1414,13 @@ function sendJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-function readJson(request) {
+function readJson(request, limit) {
   if (request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
     request.resume();
     return Promise.reject(new RequestError(400, 'Send an application/json request.'));
   }
   const announcedLength = Number(request.headers['content-length'] || 0);
-  if (!Number.isFinite(announcedLength) || announcedLength < 0 || announcedLength > MAX_BODY_BYTES) {
+  if (!Number.isFinite(announcedLength) || announcedLength < 0 || announcedLength > limit) {
     request.resume();
     return Promise.reject(new RequestError(400, 'Request body is too large.'));
   }
@@ -1444,7 +1445,7 @@ function readJson(request) {
     };
     const onData = chunk => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) fail(new RequestError(400, 'Request body is too large.'));
+      if (size > limit) fail(new RequestError(400, 'Request body is too large.'));
       else chunks.push(chunk);
     };
     const onEnd = () => {
@@ -1530,11 +1531,62 @@ function isRoomIdentifier(value) {
   return typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 }
 
-// A handoff is a new session. Accept the same bounded positions and ring
-// scores as a relay update, never credentials, weapon awards or other pilots.
+function validatePickups(collected) {
+  const pickupCount = multiplayerPowerups().length;
+  if (!Array.isArray(collected) || collected.length > pickupCount || new Set(collected).size !== collected.length
+      || collected.some(id => !Number.isInteger(id) || id < 0 || id >= pickupCount)) {
+    throw new RequestError(400, 'Invalid collected pickups.');
+  }
+}
+
+// As with relay poses, validate the whole handoff before changing any room.
+// Only the returning pilot and the initial bot roster can carry totals.
+function recoveryProgress(progress, recovery, capabilities) {
+  const invalid = () => { throw new RequestError(400, 'Invalid race progress.'); };
+  if (!progress || typeof progress !== 'object' || Array.isArray(progress)) invalid();
+  checkKeys(progress, ['revision', 'pilot', 'bots', 'cooldowns']);
+  const { revision, pilot, bots, cooldowns } = progress;
+  if (!Number.isSafeInteger(revision) || revision < 1 || !Array.isArray(bots)
+      || bots.length !== recovery.bots.length || !Array.isArray(cooldowns)) invalid();
+  const pickups = multiplayerPowerups();
+  const effectsAllowed = capabilities.racePowerups && recovery.phase === 'racing';
+  if (cooldowns.length > (effectsAllowed ? pickups.length : 0)) invalid();
+  const seen = new Set();
+  for (const pair of cooldowns) {
+    if (!Array.isArray(pair) || pair.length !== 2) invalid();
+    const [id, ms] = pair;
+    if (!Number.isInteger(id) || !pickups[id] || seen.has(id) || !Number.isFinite(ms) || ms < 0 || ms > POWERUP_RESPAWN_MS) invalid();
+    seen.add(id);
+  }
+  function validateLife(value, bot) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
+    const fields = ['kills', 'killPoints', 'shotsFired', 'hitsDealt', 'hitsReceived', 'killsThisLife', 'shieldMs', 'overdriveMs'];
+    if (bot) {
+      fields.push('collected', 'score');
+      validatePickups(value.collected);
+      if (!validRingScore(value.score)) invalid();
+    }
+    checkKeys(value, fields);
+    const { kills, killPoints, shotsFired, hitsDealt, hitsReceived, killsThisLife, shieldMs, overdriveMs } = value;
+    const collected = bot ? value.collected : recovery.collected;
+    if (![kills, shotsFired, hitsDealt, hitsReceived, killsThisLife].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 100000)
+      || killsThisLife > kills || kills > hitsDealt || !Number.isSafeInteger(killPoints) || killPoints % 100
+      || killPoints < 100 * kills + 50 * killsThisLife * (killsThisLife - 1) || killPoints > 50 * kills * (kills + 1)) invalid();
+    for (const [kind, ms] of [['shield', shieldMs], ['overdrive', overdriveMs]]) {
+      if (!Number.isFinite(ms) || ms < 0 || ms > POWERUP_DURATION_MS
+        || (ms > 0 && (!effectsAllowed || !collected.some(id => pickups[id].kind === kind)))) invalid();
+    }
+    return { stats: { kills, killPoints, shotsFired, hitsDealt, hitsReceived }, killsThisLife, shieldMs, overdriveMs,
+      ...(bot && { score: value.score, collected }) };
+  }
+  return { revision, pilot: validateLife(pilot, false), bots: bots.map(bot => validateLife(bot, true)), cooldowns };
+}
+
 function recoveryState(value, capabilities) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid room recovery.');
-  checkKeys(value, ['key', 'id', 'seed', 'phase', 'quick', 'elapsedMs', 'pose', 'score', 'collected', 'bots']);
+  const fields = ['key', 'id', 'seed', 'phase', 'quick', 'elapsedMs', 'pose', 'score', 'collected', 'bots'];
+  if (Object.hasOwn(value, 'progress')) fields.push('progress');
+  checkKeys(value, fields);
   const { key, id, seed, phase, quick, elapsedMs, pose, score, collected, bots } = value;
   if (!capabilities.poseRelay || !capabilities.tubeCourseVersion
       || !isRoomIdentifier(key) || !isRoomIdentifier(id) || id === key
@@ -1545,12 +1597,9 @@ function recoveryState(value, capabilities) {
       || !validRingScore(score) || !Array.isArray(bots) || bots.length > capabilities.botCount) {
     throw new RequestError(400, 'Invalid room recovery.');
   }
-  const pickupCount = multiplayerPowerups().length;
-  if (!Array.isArray(collected) || collected.length > pickupCount || new Set(collected).size !== collected.length
-      || collected.some(id => !Number.isInteger(id) || id < 0 || id >= pickupCount)) {
-    throw new RequestError(400, 'Invalid collected pickups.');
-  }
-  return { key, id, seed, phase, quick, elapsedMs, pose: playerPose(pose), score, collected, bots: bots.map(playerPose) };
+  validatePickups(collected);
+  const progress = value.progress === undefined ? null : recoveryProgress(value.progress, value, capabilities);
+  return { key, id, seed, phase, quick, elapsedMs, pose: playerPose(pose), score, collected, bots: bots.map(playerPose), progress };
 }
 
 function finishPosition(value, destination, course, motionBlocked) {
@@ -1682,10 +1731,11 @@ function raceStandings(room) {
   const ordered = [...pilots].sort((first, second) => groups[first.status] - groups[second.status]
     || (first.finishPlace ?? 0) - (second.finishPlace ?? 0)
     || second.progress - first.progress || first.slot - second.slot);
-  return pilots.map(({ id, name, slot, status, progress, finishMs, elapsedMs, score, life, bot }) => ({
+  return pilots.map(({ id, name, slot, status, progress, finishMs, elapsedMs, score, life, bot, powerups }) => ({
     id, name, slot, status, progress, finishMs, score: score + life.stats.killPoints, ...life.stats,
     place: ordered.findIndex(pilot => pilot.id === id) + 1,
-    ...(bot && { bot: true }),
+    ...(bot && { bot: true, ...(life.killsThisLife && { killsThisLife: life.killsThisLife }),
+      ...(powerups.size && { collected: [...powerups] }) }),
     ...(elapsedMs !== undefined && { elapsedMs }),
     ...(match.phase === 'racing' && pilotCanRecover(room, match.pilots.get(id)) && { recoverable: true }),
   }));
@@ -1722,6 +1772,8 @@ function snapshot(room, revision, players, viewer, now) {
     ...(racePilot && viewer.racePowerups && { racePowerups: {
       ...(viewer.raceMines && { mines: true }),
       collected: [...racePilot.powerups],
+      ...(room.quick.powerupReadyAt.size && { cooldowns: [...room.quick.powerupReadyAt]
+        .filter(([, until]) => until > now).map(([id, until]) => [id, Math.min(POWERUP_RESPAWN_MS, until - now)]) }),
       unavailable: [...room.quick.powerupReadyAt].filter(([id, readyAt]) => readyAt > now && !racePilot.powerups.has(id))
         .map(([id]) => id),
       shieldMs: racePilot.status === 'active' ? Math.max(0, viewer.shieldUntil - now) : 0,
@@ -1933,8 +1985,9 @@ function combatSnapshot(room, viewer, now) {
     .some(pilot => pilot !== viewer && (pilot.bot
       ? pilot.bot.targetId === viewer.id && playableCombatPilot(room, pilot)
       : combatLock(room, pilot)?.id === viewer.id));
+  const life = combatLife(room, viewer);
   return { time: now, shots, lock: combatLock(room, viewer), targeted, hits: viewer.laserHits.map(hit => hit.event),
-    ...combatLife(room, viewer).stats,
+    ...life.stats, killsThisLife: life.killsThisLife,
     ...(viewer.raceMines && mineBlasts && { mineBlasts }),
     ...(viewer.missileCombat && { rearTargets: rearCombatTargets(room, viewer) }),
     autoFire: {
@@ -2982,6 +3035,10 @@ function createMultiplayerService({
     if (viewer.poseRelay) {
       const players = [...room.players.values()].map(player => {
         const summary = { id: player.id, name: player.name, slot: player.slot, ...(player.bot && { bot: true }) };
+        if (player.bot && room.quick?.phase === 'racing' && !player.ship.crashState) {
+          if (player.shieldUntil > now) summary.shieldMs = player.shieldUntil - now;
+          if (player.overdriveUntil > now) summary.overdriveMs = player.overdriveUntil - now;
+        }
         if (entering || player !== viewer) summary.modelId = player.modelId;
         if (player !== viewer) {
           summary.ship = publicPose(player.ship);
@@ -3194,7 +3251,7 @@ function createMultiplayerService({
           lane: 120 * Math.cos(angle), height: 95 * Math.sin(angle),
           aggression: room.botAggression, skill: room.botSkill,
         };
-        newPlayer(room, `Bot ${index + 1}`, now, {
+        newPlayer(room, BOT_NAMES[index], now, {
           bot, modelId: availableModels[index], poseRelay: false, laserCombat: true, missileCombat: true,
           privateRace: true, racePortals: capabilities.racePortals, racePowerups: capabilities.racePowerups,
           raceMines: capabilities.raceMines,
@@ -3204,13 +3261,26 @@ function createMultiplayerService({
     return human;
   }
 
-  function restorePilot(room, player, pose, now, score = 0, collected = []) {
+  function restorePilot(room, player, pose, now, score = 0, collected = [], progress) {
     if (player.bot) recordSkippedMultiplayerRings(player.ship, pose.z);
     Object.assign(player.ship, pose, { score,
       clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z, room.course) });
+    if (progress) {
+      // Absolute totals include the previous region's kills. Never add them
+      // to the old standings when returning to an existing room.
+      const life = combatLife(room, player);
+      Object.assign(life.stats, progress.stats);
+      life.killsThisLife = progress.killsThisLife;
+    }
     if (room.quick?.phase !== 'racing') return;
     const pilot = room.quick.pilots.get(player.id);
     for (const id of collected) pilot.powerups.add(id);
+    if (progress && player.racePowerups) {
+      player.shieldSince = now;
+      player.shieldUntil = now + progress.shieldMs;
+      player.overdriveUntil = now + progress.overdriveMs;
+      player.ship.shieldRemainingMs = progress.shieldMs;
+    }
     recordQuickProgress(room, pilot, player.ship, player.ship, now);
     if (room.quick.portalRace.enabled) addPortalTrail(player, player.ship, now);
     if (player.bot) {
@@ -3243,7 +3313,7 @@ function createMultiplayerService({
     const code = roomCode(body.code);
     const name = playerName(body.name);
     const recovery = recoveryState(body.recovery, capabilities);
-    const { phase, quick, elapsedMs, pose, score, collected, bots } = recovery;
+    const { phase, quick, elapsedMs, pose, score, collected, bots, progress } = recovery;
     const existing = rooms.get(code);
     let returning, previousPilot;
     if (existing) {
@@ -3253,6 +3323,12 @@ function createMultiplayerService({
       }
       // Never identify a returning pilot by name or by the public player ID.
       returning = [...existing.players.values()].find(pilot => pilot.resumeId === recovery.id);
+      // The first successful response can be lost. Keep running effects and
+      // bot attacks on the destination clock when replaying that request.
+      if (returning && progress && returning.resumeRevision === progress.revision && returning.lastSequence === 0) {
+        returning.lastSeen = now;
+        return { room: existing, player: returning };
+      }
       if (!returning && existing.quick?.phase === 'racing') {
         // A timed-out player has lost their token, but keeps a standings row.
         // Reclaim that row instead of consuming a second slot in the race.
@@ -3274,15 +3350,22 @@ function createMultiplayerService({
       room.quick.phase = 'racing';
       room.quick.startedAt = now - elapsedMs;
     }
+    const restoreBots = !existing || (progress && phase === 'racing' && room.quick?.phase === 'racing'
+      && ![...room.players.values()].some(p => !p.bot && now - p.lastSeen < 3500));
     if (returning) resumeExistingPilot(room, returning, now);
     const player = returning ?? enterRoom(room, name, now, { ...capabilities, resumeId: recovery.id, previousPilot });
+    player.resumeRevision = progress?.revision;
     if (!quick && !room.quick && (phase === 'waiting' || phase === 'countdown')) startPrivateRace(room, player, now);
     if (room.quick?.phase !== 'countdown') {
-      restorePilot(room, player, pose, now, score, collected);
-      if (!existing) {
+      restorePilot(room, player, pose, now, score, collected, progress?.pilot);
+      if (restoreBots) {
+        if (progress && room.quick?.phase === 'racing') {
+          room.quick.powerupReadyAt = new Map(progress.cooldowns.map(([id, ms]) => [id, now + ms]));
+        }
         for (const other of room.players.values()) {
           if (!other.bot) continue;
-          restorePilot(room, other, bots[other.bot.index] ?? publicPose(other.ship), now);
+          const saved = progress?.bots[other.bot.index];
+          restorePilot(room, other, bots[other.bot.index] ?? publicPose(other.ship), now, saved?.score, saved?.collected, saved);
         }
       }
     }
@@ -3349,7 +3432,8 @@ function createMultiplayerService({
         available: true, flightBounds: true, quickMultiplayer: true, flightTube: true,
         poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
-        smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true, roomResume: true,
+        smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true,
+        roomResume: true, resumeStats: true,
       });
       return true;
     }
@@ -3396,7 +3480,7 @@ function createMultiplayerService({
     pendingRequests += 1;
     try {
       checkOrigin(request, publicOrigin, allowedOrigin);
-      const body = await readJson(request);
+      const body = await readJson(request, action === 'resume' ? 8192 : MAX_BODY_BYTES);
       const now = performance.now();
       expire(now);
       if (action === 'create') {
@@ -3625,6 +3709,7 @@ function createMultiplayerService({
       }
     } catch (error) {
       request.resume();
+      if (!(error instanceof RequestError)) console.error('Unexpected multiplayer error in %s', action, error.stack);
       sendJson(response, error instanceof RequestError ? error.status : 500, {
         error: error instanceof RequestError ? error.message : 'Multiplayer server error.',
       });

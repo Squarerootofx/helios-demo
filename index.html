@@ -674,7 +674,7 @@ input {
 
 .race-roster-list li {
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) max-content;
+  grid-template-columns: 8px minmax(0, 1fr);
   padding-left: 2px;
   column-gap: 6px;
   overflow: hidden;
@@ -683,24 +683,10 @@ input {
   line-height: 1.4;
 }
 
-.race-roster-list li span,
-.race-roster-list li small {
+.race-roster-list li span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.race-roster-list li small {
-  font-size: 9px;
-  font-variant-numeric: tabular-nums;
-}
-
-.race-hud [data-gap="ahead"] {
-  color: #ffd588;
-}
-
-.race-hud [data-gap="behind"] {
-  color: #91e6d3;
 }
 
 .race-roster-list li[data-own="true"] {
@@ -3842,6 +3828,7 @@ const REAR_VIEW_VERTICAL_FOCAL = 0.85;
 const GATE_SPACING = 1100;
 const AI_GATE_COUNT = 88;
 const AI_LAP_LENGTH = AI_GATE_COUNT * GATE_SPACING;
+const BOT_NAMES = ['Nova', 'Vega', 'Orion', 'Lyra', 'Atlas'];
 const repairRuneCount = participantCount => 5 + 5 * participantCount;
 const frontReloadBonusMs = participantCount => 100 * participantCount;
 const MULTIPLAYER_GATE_SPACING = GATE_SPACING * 3;
@@ -5132,7 +5119,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, MINE_BLAST_MS, MINE_BLAST_RADIUS, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, mineBlast, mineImpact, applyMineHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, BOT_NAMES, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, MINE_BLAST_MS, MINE_BLAST_RADIUS, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, mineBlast, mineImpact, applyMineHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -6400,15 +6387,13 @@ function clipStrokeSegment(x1, y1, x2, y2, left, top, right, bottom, result) {
   return false;
 }
 
-function pilotLabel(name, gap) {
+function pilotLabel(name) {
   const cleaned = typeof name === 'string'
     ? name.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
       .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
       .replace(/\s+/g, ' ').trim()
     : '';
-  const shortName = Array.from(cleaned).slice(0, gap ? 18 : 24).join('').trim();
-  if (!shortName) return gap || '';
-  return gap ? `${shortName} · ${gap}` : shortName;
+  return Array.from(cleaned).slice(0, 24).join('').trim();
 }
 
 // Use identical jitter on both sides of chunk boundaries. Split the uneven
@@ -6677,7 +6662,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   }
 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
-    finishGate = false, ownCraft = null, opponentGaps, laserShots = [], lockedTargetId = null, serverTime,
+    finishGate = false, ownCraft = null, laserShots = [], lockedTargetId = null, serverTime,
     racePortals = NO_RACE_OBJECTS, racePowerups = NO_RACE_OBJECTS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
     rearTargets, trackDetailReduced = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS,
   } = {}) {
@@ -7735,7 +7720,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
       if (!pilot?.ship || pilot.ship === localShip) continue;
       const locked = !rearView && pilot.id === lockedTargetId;
-      const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name, opponentGaps?.get(pilot.id)), multiplayer, locked, pilot.modelId ?? pilot.ship.modelId);
+      const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name), multiplayer, locked, pilot.modelId ?? pilot.ship.modelId);
       if (added && locked) lockedCraft = pilot.ship;
       if (!rearView || (!multiplayer && !localCombat) || !added) continue;
       const candidate = rearTargets?.find(target => target.id === pilot.id);
@@ -8301,7 +8286,7 @@ return {createRenderer};
 
 const gamePilot = (() => {
 const {
-  AI_GATE_COUNT, AI_LAP_LENGTH, GATE_SPACING, aiCoursePoint, aiTerrainHeight, clamp, createAIFlightState, createFlightState, ringAt,
+  AI_GATE_COUNT, AI_LAP_LENGTH, BOT_NAMES, GATE_SPACING, aiCoursePoint, aiTerrainHeight, clamp, createAIFlightState, createFlightState, ringAt,
   terrainHeight, updateFlight,
 } = gameFlight;
 const { normalizeCraftModelId } = craftModels;
@@ -8330,11 +8315,11 @@ const FLIGHT_SKILLS = [
 ];
 const SHIP_MODELS = ['01', '02', '03', '04', '05', '06'];
 const RIVALS = [
-  { name: 'Viper', ahead: 190, right: -235, height: 20, pace: 1030, limit: 1910, period: 8.5, phase: 0.4 },
-  { name: 'Nova', ahead: 285, right: -110, height: 95, pace: 950, limit: 1810, period: 10.2, phase: 2.8 },
-  { name: 'Rook', ahead: 132, right: 0, height: 28, pace: 1100, limit: 2080, period: 11.7, phase: 4.7 },
-  { name: 'Echo', ahead: 285, right: 110, height: -36, pace: 980, limit: 1930, period: 9.3, phase: 5.7 },
-  { name: 'Comet', ahead: 190, right: 235, height: 61, pace: 1050, limit: 2020, period: 12.2, phase: 1.6 },
+  { ahead: 190, right: -235, height: 20, pace: 1030, limit: 1910, period: 8.5, phase: 0.4 },
+  { ahead: 285, right: -110, height: 95, pace: 950, limit: 1810, period: 10.2, phase: 2.8 },
+  { ahead: 132, right: 0, height: 28, pace: 1100, limit: 2080, period: 11.7, phase: 4.7 },
+  { ahead: 285, right: 110, height: -36, pace: 980, limit: 1930, period: 9.3, phase: 5.7 },
+  { ahead: 190, right: 235, height: 61, pace: 1050, limit: 2020, period: 12.2, phase: 1.6 },
 ];
 
 function coursePoint(z) {
@@ -8393,7 +8378,7 @@ function createAIRivals(playerModelId, value = DEFAULT_AI_SKILL) {
     const pilot = spawnPilot(profile.ahead, profile.right, profile.height, true);
     const modelId = availableModels[slot];
     pilot.ship.modelId = modelId;
-    return { ...pilot, id: `ai-${slot + 1}`, name: profile.name, slot, modelId, profile, skill, wreckedFor: 0 };
+    return { ...pilot, id: `ai-${slot + 1}`, name: BOT_NAMES[slot], slot, modelId, profile, skill, wreckedFor: 0 };
   });
 }
 
@@ -9870,11 +9855,18 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         signal: controller.signal,
       });
       if (!response.headers.get('content-type')?.includes('application/json')) {
-        throw Object.assign(new Error('The multiplayer service is not ready.'), { status: response.status });
+        // A waking host or its gateway can also serve an HTML 403/404 page.
+        // Only JSON errors from the room server are definitive rejections.
+        throw new Error('The multiplayer service is not ready.');
       }
       const data = await response.json();
       if (!response.ok) throw Object.assign(new Error(data?.error || 'Could not connect to the room.'), { status: response.status });
       return data;
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason ?? error;
+      // Some browsers lose the reason when aborting fetch or reading its body.
+      if (controller.signal.aborted) throw new DOMException('The server request timed out.', 'TimeoutError');
+      throw error;
     } finally {
       clearTimeout(timeout);
       signal?.removeEventListener('abort', cancel);
@@ -10124,6 +10116,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     // extend their protection by the network delay or the combat replay buffer.
     const measuredAt = Number.isFinite(snapshot.combat?.time) && Number.isFinite(session.combatOffset)
       ? Math.min(receivedAt, snapshot.combat.time + session.combatOffset) : sampleTime;
+    session.measuredAt = measuredAt;
     onSnapshot?.(snapshot, changed, needsFrame || changed, measuredAt);
   }
 
@@ -10204,11 +10197,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       if (current !== session) return;
       const elapsed = performance.now() - current.lastResponse;
       if (current.migrating) return;
+      const sessionGone = error.status === 404 && error.message?.startsWith('Your multiplayer session ended.');
       if (dual && current.resumeKey && current.resumeId && current.tubeCourse && current.poseRelay
         && current.latest?.match?.phase !== 'finished' && !opening && !readFinishFrom?.()
-        && ((temporaryFailure(error) && elapsed >= MIGRATE_AFTER_MS)
-          || (error.status === 404 && error.message?.startsWith('Your multiplayer session ended.')))) {
-        void migrate(current);
+        && ((temporaryFailure(error) && elapsed >= MIGRATE_AFTER_MS) || sessionGone)) {
+        void migrate(current, sessionGone);
         return;
       }
       if ([401, 403, 404, 410].includes(error.status) || elapsed > 7000) {
@@ -10226,12 +10219,33 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     }
   }
 
-  function recoveryRequest(current) {
+  function recoveryProgress(current, bots, frozenAt) {
+    const { latest, combat } = current;
+    const elapsed = Math.max(0, frozenAt - current.measuredAt);
+    const remaining = ms => Math.max(0, (ms ?? 0) - elapsed);
+    const totals = (stats, effects) => ({
+      kills: stats?.kills ?? 0, killPoints: stats?.killPoints ?? 0, killsThisLife: stats?.killsThisLife ?? 0,
+      shotsFired: stats?.shotsFired ?? 0, hitsDealt: stats?.hitsDealt ?? 0, hitsReceived: stats?.hitsReceived ?? 0,
+      shieldMs: remaining(effects?.shieldMs), overdriveMs: remaining(effects?.overdriveMs),
+    });
+    return {
+      revision: latest.revision,
+      pilot: totals(combat ?? latest.combat, latest.racePowerups),
+      bots: bots.map(bot => {
+        const stats = latest.match?.pilots.find(p => p.id === bot.id);
+        return { ...totals(stats, bot), collected: stats?.collected ?? [],
+          score: (stats?.score ?? 0) - (stats?.killPoints ?? 0) };
+      }),
+      cooldowns: (latest.racePowerups?.cooldowns ?? []).map(([id, ms]) => [id, remaining(ms)]).filter(([, ms]) => ms > 0),
+    };
+  }
+
+  function recoveryRequest(current, frozenAt, resumeStats) {
     const { latest, tubeCourse } = current;
     const { match, racePowerups } = latest;
     const local = readPose();
     const quick = Boolean(match && !match.privateRace);
-    const bots = latest.players.filter(p => p.bot && p.ship).map(p => recoveryPose(p.ship));
+    const bots = latest.players.filter(p => p.bot && p.ship);
     return {
       code: current.code, name: current.name, modelId: current.modelId,
       poseRelay: true, smoothTube: true, tubeCourseVersion: tubeCourse.version,
@@ -10245,22 +10259,27 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       recovery: {
         key: current.resumeKey, id: current.resumeId, seed: tubeCourse.seed,
         phase: match?.phase ?? 'open', quick, elapsedMs: match?.elapsedMs ?? 0,
-        pose: recoveryPose(local), score: local.score ?? 0, collected: racePowerups?.collected ?? [], bots,
+        pose: recoveryPose(local), score: local.score ?? 0, collected: racePowerups?.collected ?? [],
+        bots: bots.map(p => recoveryPose(p.ship)),
+        ...(resumeStats && { progress: recoveryProgress(current, bots, frozenAt) }),
       },
     };
   }
 
-  async function migrate(current) {
+  async function migrate(current, sessionGone) {
     const controller = new AbortController();
     const { signal } = controller;
     current.migrating = controller;
-    const destination = other(current.origin);
-    const deadline = performance.now() + RECOVERY_LIMIT_MS;
+    let destination = other(current.origin);
+    // Ship physics pause here. Count the flight since the last confirmed
+    // snapshot, then freeze remaining rune time while the new host wakes.
+    const frozenAt = performance.now();
+    const deadline = frozenAt + RECOVERY_LIMIT_MS;
     onServerChange?.({ state: 'switching', origin: destination });
     try {
       while (current === session && performance.now() < deadline) {
         let entry;
-        const began = performance.now();
+        let began;
         try {
           const health = await probe(destination, 'status', signal, DISCOVERY_TIMEOUT_MS);
           if (signal.aborted || current !== session) return;
@@ -10270,12 +10289,16 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           current.committing = true;
           clearTimeout(timer);
           current.controller.abort();
-          entry = await call('resume', recoveryRequest(current), {
+          began = performance.now();
+          entry = await call('resume', recoveryRequest(current, frozenAt, health.resumeStats), {
             origin: destination, signal, timeoutMs: PUBLIC_ENTRY_TIMEOUT_MS,
           });
         } catch (error) {
           if (signal.aborted || current !== session) return;
           if (!temporaryFailure(error)) throw error;
+          // A restarted server has lost its sessions but can rebuild a room
+          // locally if the other region is sleeping. Never race two writes.
+          if (sessionGone && !current.committing) destination = other(destination);
           await waitForRetry(1200, signal);
           continue;
         }
@@ -10292,7 +10315,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           onDisconnect?.('Could not restore the room. Please reconnect.');
           return;
         }
-        onServerChange?.({ state: 'switched', origin: destination });
+        onServerChange?.({ state: destination === current.origin ? 'restored' : 'switched', origin: destination });
         return;
       }
     } catch {
@@ -10373,7 +10396,17 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           const alternate = other(origin);
           switched = true;
           verifiedAt = -Infinity;
-          await probe(alternate, 'status', signal, DISCOVERY_TIMEOUT_MS);
+          // The second host may still be waking when the first POST fails.
+          const deadline = performance.now() + PUBLIC_ENTRY_TIMEOUT_MS;
+          for (;;) {
+            try {
+              await probe(alternate, 'status', signal, DISCOVERY_TIMEOUT_MS);
+              break;
+            } catch (probeError) {
+              if (signal?.aborted || !temporaryFailure(probeError) || performance.now() >= deadline) throw probeError;
+              await waitForRetry(1500, signal);
+            }
+          }
           if (body.code) {
             const lookup = action === 'join' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
             const room = await probe(alternate, lookup, signal, DISCOVERY_TIMEOUT_MS);
@@ -10457,6 +10490,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       scheduleSync(current);
     } catch (error) {
       if (session === current) leave();
+      error.roomSetup = true;
       throw error;
     }
   }
@@ -10865,7 +10899,6 @@ let startingPrivateRace = false;
 let dismissedPrivateRaceId;
 let roomExitTimer;
 let resultsSignature = '';
-let opponentGaps = new Map();
 let countdownDeadline = 0;
 let countdownTimer;
 let goUntil = 0;
@@ -11459,19 +11492,6 @@ function roomPilot() {
   return roomMatch?.pilots.find(pilot => pilot.id === room.playerId);
 }
 
-function pilotGap(pilot, own) {
-  const finished = Number.isFinite(pilot.finishMs) && Number.isFinite(own?.finishMs);
-  const delta = finished ? (own.finishMs - pilot.finishMs) / 1000 : pilot.progress - own?.progress;
-  if (!Number.isFinite(delta)) return '';
-  const value = finished ? Math.abs(delta).toFixed(2) : String(Math.round(Math.abs(delta)));
-  if (Number(value) === 0) return finished ? 'Tie' : 'Level';
-  return `${delta > 0 ? '+' : '−'}${value} ${finished ? 's' : 'm'} ${delta > 0 ? 'ahead' : 'behind'}`;
-}
-
-function shortGap(gap) {
-  return gap.replace(/ (?:ahead|behind)$/, '');
-}
-
 function roomRepairCount() {
   return repairRuneCount(roomMatch && roomMatch.phase !== 'finished' ? roomMatch.pilots.length : roomPilotCount);
 }
@@ -11500,17 +11520,12 @@ function showRoomMatch(match, players = []) {
   const showRoster = members.length > 0;
   if (roomRoster.hidden === showRoster) roomRoster.hidden = !showRoster;
   updateText(roomRosterHeading, racing ? 'RACE STANDINGS' : 'ROOM');
-  const own = roomPilot();
   const pilots = racing ? [...members].sort((first, second) => (first.place ?? Infinity) - (second.place ?? Infinity)) : members;
-  opponentGaps = new Map();
   const standings = pilots.map(pilot => {
     const isOwn = pilot.id === room.playerId;
-    const status = pilot.status === 'eliminated' ? 'Out' : pilot.status === 'disconnected' ? 'Left' : '';
     const rank = isOwn && racing && pilot.place ? `#${pilot.place} ` : '';
     const name = isOwn ? `${rank}${pilot.name} · You` : pilot.name;
-    const detail = status || (isOwn ? (pilot.status === 'finished' ? 'Finished' : '') : racing ? pilotGap(pilot, own) : '');
-    if (!isOwn && detail && !status) opponentGaps.set(pilot.id, shortGap(detail));
-    return { name, detail, isOwn, status: pilot.status ?? 'active', color: roomPilotColors.get(pilot.id) };
+    return { name, isOwn, status: pilot.status ?? 'active', color: roomPilotColors.get(pilot.id) };
   });
   const signature = standings.length ? JSON.stringify(standings) : '';
   if (signature === rosterSignature) return;
@@ -11536,22 +11551,10 @@ function renderPilotRoster(list, standings) {
       if (pilot.isOwn) row.dataset.own = 'true';
       else delete row.dataset.own;
     }
-    const [name, existing] = row.children;
+    const [name] = row.children;
     if (name.title !== pilot.name) {
       name.textContent = pilot.name;
       name.title = pilot.name;
-    }
-    if (!pilot.detail) {
-      if (existing) row.replaceChildren(name);
-    } else if (existing?.title !== pilot.detail) {
-      const detail = existing ?? document.createElement('small');
-      detail.textContent = shortGap(pilot.detail);
-      detail.title = pilot.detail;
-      detail.setAttribute('aria-label', pilot.detail);
-      const gap = pilot.detail.startsWith('+') ? 'ahead' : pilot.detail.startsWith('−') ? 'behind' : '';
-      if (gap) detail.dataset.gap = gap;
-      else delete detail.dataset.gap;
-      if (!existing) row.append(detail);
     }
   });
 }
@@ -11711,7 +11714,7 @@ function updateCombatReadout() {
   const pilot = lock && (aiCombat ? aiRivals : remotePilots).find(pilot => pilot.id === lock.id);
   targetLock.hidden = !solo && !ready;
   targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
-  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock ? `LOCKED · ${pilot?.name || 'PILOT'}` : 'NO TARGET');
+  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock ? pilot?.name || 'LOCKED' : 'NO TARGET');
   if (!ready) shell.classList.toggle('is-targeted', false);
 }
 
@@ -11831,14 +11834,12 @@ function showCockpitSparks(impactX, impactY) {
 }
 
 function aiStandings() {
-  const own = { progress: flight.aiProgress };
   const standings = aiRivals.map(pilot => ({
     id: pilot.id, ship: pilot.ship, finishMs: pilot.finishMs,
     name: pilot.name, color: aiColors.get(pilot.id), progress: pilot.ship.aiProgress, status: pilot.ship.crashState ? 'eliminated' : 'active',
-    detail: pilot.ship.crashState ? 'Out' : pilotGap({ progress: pilot.ship.aiProgress }, own),
   }));
-  standings.push({ id: 'player', ship: flight, name: 'You', color: aiColors.get('player'), progress: own.progress, isOwn: true, status: flight.crashState ? 'eliminated' : 'active',
-    detail: flight.crashState ? 'Out' : '' });
+  standings.push({ id: 'player', ship: flight, name: 'You', color: aiColors.get('player'), progress: flight.aiProgress,
+    isOwn: true, status: flight.crashState ? 'eliminated' : 'active' });
   return standings.sort((a, b) => Number(a.status === 'eliminated') - Number(b.status === 'eliminated') || b.progress - a.progress);
 }
 
@@ -11848,7 +11849,7 @@ function updateAIRoster() {
   const standings = aiStandings();
   const playerRank = standings.findIndex(pilot => pilot.isOwn) + 1;
   standings[playerRank - 1].name = `#${playerRank} You`;
-  const signature = JSON.stringify(standings.map(({ name, detail, status }) => [name, detail, status]));
+  const signature = JSON.stringify(standings.map(({ name, status }) => [name, status]));
   if (aiRosterSignature === signature) return;
   aiRosterSignature = signature;
   renderPilotRoster(aiRosterList, standings);
@@ -12084,7 +12085,6 @@ function drawFrame(time, moving) {
     trackDetailReduced: graphics.trackDetailReduced,
     finishGate: Number.isFinite(roomPilot()?.progress),
     ownCraft: finishView && finishView.elapsed < FINISH_FLYBY_SECONDS ? finishView.craft : null,
-    opponentGaps,
     laserShots,
     mineBlasts: combat?.mineBlasts,
     serverTime,
@@ -12444,7 +12444,7 @@ function updateRoomMenuButton() {
 }
 
 function updatePrivateRaceButton() {
-  const available = room.active && room.privateRace && (room.botCount > 0 || room.code === defaultRoomCode);
+  const available = room.active && room.privateRace;
   if (!available && roomStartRace.hidden) return;
   roomStartRace.hidden = !available;
   roomRaceStatus.hidden = !available;
@@ -12841,6 +12841,11 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     invitationController?.abort();
     window.clearTimeout(invitationTimer);
     roomDialog.close();
+    if (room.privateRace && !roomMatch) {
+      menuStoppedFor = MENU_REVEAL_DELAY;
+      setMenuHidden(false);
+      toggleMenu(roomMenu, roomToggle);
+    }
     showDefaultRoomInvitation();
     scheduleDefaultRoomCheck();
     canvas.focus({ preventScroll: true });
@@ -12850,8 +12855,11 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     if (!roomRequestIsCurrent(version)) return;
     const serverRejected = error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
     if (!serverRejected) roomServerReadyUntil = 0;
-    setRoomMessage(serverRejected ? error.message : 'The server didn’t answer. Check your connection and try again.',
+    const message = connected || error.roomSetup ? 'Connected, but the game could not open the room. Reload the page and try again.'
+      : serverRejected ? error.message : 'The server didn’t answer. Check your connection and try again.';
+    setRoomMessage(message,
       serverRejected ? 'error' : 'offline');
+    roomStatus.scrollIntoView?.({ block: 'nearest' });
     if (quickAction && error.status >= 400 && error.status < 500) scheduleInvitationCheck(0);
   } finally {
     if (roomEntryController === entryController) roomEntryController = null;
