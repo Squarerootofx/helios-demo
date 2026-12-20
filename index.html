@@ -3798,7 +3798,7 @@ input {
           </div>
           <div class="powerup-timer powerup-nitro" id="nitro-powerup" role="timer" aria-label="Nitro time remaining" hidden>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 1 11 11-11 11L1 12 12 1Z"/><path d="m8 11 4-4 4 4m-8 5 4-4 4 4"/></svg>
-            <span>NITRO <strong id="nitro-powerup-time">10</strong>s</span>
+              <span>NITRO <strong id="nitro-powerup-time">15</strong>s</span>
           </div>
         </section>
         <section class="race-hud" id="multiplayer-roster" aria-label="Match pilots" hidden>
@@ -3991,6 +3991,8 @@ input {
 const gameFlight = (() => {
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
+const NITRO_MAX_SPEED = 3000;
+const flightSpeedLimit = state => state.nitroRemainingMs > 0 ? NITRO_MAX_SPEED : MAX_SPEED;
 const BASE_FOV = 74;
 const ARROW_STEERING_SCALE = 1.3;
 const REAR_VIEW_RANGE = 4200;
@@ -4016,7 +4018,7 @@ const CANYON_FLOOR_HALF_WIDTH = 420;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
 const POWERUP_DURATION_MS = 15000;
-const NITRO_DURATION_MS = 10000;
+const NITRO_DURATION_MS = 15000;
 const MINE_BLAST_MS = 900;
 const MINE_BLAST_RADIUS = 900;
 const MULTIPLAYER_RING_COUNT = 20;
@@ -4890,7 +4892,7 @@ function reboundFromCanyon(state, { centre, side }) {
   // Aim diagonally into the lane, leaving room to steer into the next bend.
   state.heading = (heading + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(Math.atan2(centre.y - state.altitude, ahead), 0, MAX_PITCH);
-  state.speed = Math.min(MAX_SPEED, Math.hypot(state.speed, state.lateralSpeed));
+  state.speed = Math.min(flightSpeedLimit(state), Math.hypot(state.speed, state.lateralSpeed));
   state.lateralSpeed = 0;
   state.verticalSpeed = 0;
 }
@@ -4996,7 +4998,7 @@ function steerFromTube(state, inward, impact = false) {
   }
   state.heading = (Math.atan2(directionX, directionZ) + Math.PI * 2) % (Math.PI * 2);
   state.pitch = Math.asin(vertical);
-  state.speed = Math.min(MAX_SPEED, Math.hypot(state.speed, state.lateralSpeed));
+  state.speed = Math.min(flightSpeedLimit(state), Math.hypot(state.speed, state.lateralSpeed));
   state.lateralSpeed = 0;
   state.verticalSpeed = 0;
 }
@@ -5201,9 +5203,16 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     const remaining = state.shieldRemainingMs - dt * 1000;
     state.shieldRemainingMs = remaining > 1e-6 ? remaining : 0;
   }
-  const nitro = nitroMsAtStepEnd != null ? nitroMsAtStepEnd > 0 : state.nitroRemainingMs > 0;
   const remainingNitro = nitroMsAtStepEnd ?? (state.nitroRemainingMs - dt * 1000);
   state.nitroRemainingMs = remainingNitro > 1e-6 ? remainingNitro : 0;
+  const nitro = state.nitroRemainingMs > 0;
+  const speedLimit = flightSpeedLimit(state);
+  // Expiry removes any excess speed, including draft, without a braking
+  // camera kick. Apply it even while coasting or falling after a crash.
+  if (state.speed > speedLimit) {
+    state.slipstreamBoost = Math.max(0, state.slipstreamBoost - (state.speed - speedLimit));
+    state.speed = speedLimit;
+  }
   state.damageFlash = Math.max(0, state.damageFlash - dt);
   state.pointsAwarded = 0;
   state.repaired = 0;
@@ -5224,11 +5233,11 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const availableAcceleration = HIGH_SPEED_ACCELERATION
     + (LAUNCH_ACCELERATION - HIGH_SPEED_ACCELERATION) / (1 + rolloff * rolloff * rolloff);
   const accelerationRate = input.throttle < 0 ? BRAKING : availableAcceleration * (nitro ? 2 : 1);
-  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, 0, MAX_SPEED);
+  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, 0, speedLimit);
   const targetBoost = input.throttle < 0 || state.groundContact ? 0
     : SLIPSTREAM_GAIN * wakeStrength(state, leader) * smoothStep(55, 180, drivenSpeed);
   const boost = previousBoost + (targetBoost - previousBoost) * (1 - Math.exp(-3 * dt));
-  state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, MAX_SPEED - drivenSpeed);
+  state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
   const steering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
   state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
@@ -5319,7 +5328,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, BOT_NAMES, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, NITRO_DURATION_MS, MINE_BLAST_MS, MINE_BLAST_RADIUS, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, runeCaptureRadius, runeContact, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, mineBlast, mineImpact, applyMineHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, NITRO_MAX_SPEED, flightSpeedLimit, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, BOT_NAMES, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, NITRO_DURATION_MS, MINE_BLAST_MS, MINE_BLAST_RADIUS, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, runeCaptureRadius, runeContact, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, mineBlast, mineImpact, applyMineHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -6679,7 +6688,7 @@ return {standardCraftModel, normalizeCraftModelId, craftModelFor};
 })();
 
 const gameRenderer = (() => {
-const { AI_GATE_COUNT, AI_LAP_LENGTH, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight, trackX } = gameFlight;
+const { AI_GATE_COUNT, AI_LAP_LENGTH, aiCoursePoint, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight, trackX } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
 const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
@@ -8277,6 +8286,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     gates.sort((a, b) => b.screen.depth - a.screen.depth);
 
+    let routeVisible = false;
     for (const object of gates) {
       if (object.craft) {
         drawCraft(object.craft, object.model, object.centre, object.screen, object.label, object.human, object.locked);
@@ -8451,6 +8461,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.shadowColor = tint;
       context.shadowBlur = glow;
       if (segments) {
+        if (racingAI && !rearView && isCourseRing && centre.depth > NEAR_PLANE) {
+          // Only count the local stretch of the lap. At the crossing a
+          // distant ring can belong to the other branch of the canyon.
+          const gap = (index + 0.5) * GATE_SPACING - station % AI_LAP_LENGTH;
+          const distance = Math.min(Math.abs(gap), AI_LAP_LENGTH - Math.abs(gap));
+          const point = rolledPoint(centre.side, centre.up, centre.depth);
+          if (distance <= 3.5 * GATE_SPACING && point.x > 0 && point.x < width
+            && point.y > 0 && point.y < height) routeVisible = true;
+        }
         if (uncut && segments === sides) context.closePath();
         if (isPortal) {
           context.strokeStyle = PORTAL_HALO;
@@ -8783,6 +8802,40 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       context.stroke();
       context.restore();
+    }
+
+    if (racingAI && !rearView && !routeVisible && !ship.crashState && ship.clearedRings.size < AI_GATE_COUNT) {
+      const track = aiCoursePoint(station);
+      if (ship.altitude > track.y + 550) {
+        // Aim at the way back onto this branch, a short way ahead of the
+        // closest point. Avoid dividing by depth when the route is behind.
+        const target = aiCoursePoint(station + clamp(ship.speed * 0.5, 400, GATE_SPACING));
+        const { side, up } = cameraPoint(target.x, target.y, target.z);
+        const dx = side * cosRoll + up * sinRoll;
+        const dy = side * sinRoll - up * cosRoll;
+        const length = Math.hypot(dx, dy);
+        const ux = length > 1 ? dx / length : 0;
+        const uy = length > 1 ? dy / length : 1;
+        const size = clamp(Math.min(width, height) * 0.047, 20, 36);
+        const radius = Math.min(width * 0.31, height * 0.26);
+        const x = width / 2 + ux * radius;
+        const y = middleY + uy * radius;
+        context.save();
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+        context.lineJoin = 'round';
+        context.lineWidth = 2.5;
+        context.strokeStyle = '#251702';
+        context.fillStyle = '#ffdb78';
+        context.beginPath();
+        context.moveTo(x + ux * size * 0.6, y + uy * size * 0.6);
+        context.lineTo(x - (ux + uy) * size * 0.46, y - (uy - ux) * size * 0.46);
+        context.lineTo(x - ux * size * 0.15, y - uy * size * 0.15);
+        context.lineTo(x - (ux - uy) * size * 0.46, y - (uy + ux) * size * 0.46);
+        context.closePath();
+        context.stroke();
+        context.fill();
+        context.restore();
+      }
     }
 
     if (frameNumber % 120 === 0) {
@@ -10580,17 +10633,29 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     let changed = players.size !== peerCount || matchKey !== nextMatchKey;
     matchKey = nextMatchKey;
     let needsFrame = changed;
-    for (const { id, name, modelId, ship, sample } of snapshot.players) {
+    for (const { id, name, modelId, ship, sample, bot } of snapshot.players) {
       if (session.poseRelay && id === session.playerId) continue;
       ship.verticalSpeed ??= 0;
       let player = players.get(id);
       const sourceTimed = session.poseRelay && Number.isSafeInteger(sample?.sequence) && Number.isFinite(sample.time);
-      const poseTime = sourceTimed ? sample.time : sampleTime;
+      const portalJumpId = sample?.portalJumpId ?? 0;
+      // Grid and respawn markers come from the server, not the pilot's clock.
+      // Older servers identify them only as blocked, stationary jumps.
+      const gridReset = sourceTimed && !bot && (sample.gridReset === true
+        || (portalJumpId > 0 && sample.discontinuity === true && ship.motionBlocked === true
+          && ship.speed === 0 && !ship.lateralSpeed && !ship.verticalSpeed));
+      const poseTime = sourceTimed && !gridReset ? sample.time : sampleTime;
       const previousFrame = player?.history.at(-1);
       // A newer room revision can repeat the same pilot update. Only the
       // publisher's sequence and time can add another point to its trajectory.
       if (session.poseTimeline && player && !sourceTimed) continue;
-      if (sourceTimed && player?.sourceTimed && (sample.sequence <= player.sequence || poseTime <= previousFrame.time)) continue;
+      if (sourceTimed && player?.sourceTimed) {
+        // An immediate acknowledgement can carry the same sequence that
+        // the server reserved for this marker. Reject all other repeats.
+        const replacesMarker = player.gridReset && !gridReset && portalJumpId === player.portalJumpId;
+        if (sample.sequence < player.sequence || (sample.sequence === player.sequence && !replacesMarker)) continue;
+        if (!gridReset && !player.gridReset && poseTime <= previousFrame.time) continue;
+      }
       // Version 2 omits unchanged histories only after we acknowledge them.
       const previous = player?.target;
       if (!session.poseRelay) {
@@ -10600,8 +10665,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       const travelAllowance = previous ? Math.max(900, Math.max(shipTravelSpeed(ship), shipTravelSpeed(previous)) * elapsed * 1.5 + 120) : 900;
       const jumped = player && Math.hypot(previous.x - ship.x, previous.z - ship.z, previous.altitude - ship.altitude) > travelAllowance;
       const restarted = previous?.crashState === 'wrecked' && !ship.crashState;
-      const portalJumpId = sample?.portalJumpId ?? 0;
-      const discontinuity = portalJumpId > (player?.portalJumpId ?? 0)
+      // Rebase the interpolation buffer twice, once on the grid and once
+      // when the first actual pilot pose establishes the new time line.
+      const discontinuity = gridReset || player?.gridReset || portalJumpId > (player?.portalJumpId ?? 0)
         || (portalJumpId === 0 && sample?.discontinuity === true);
       const resetPose = player && (sourceTimed ? !player.sourceTimed || jumped || restarted || discontinuity
         : (ship.tubeContact && !previous.tubeContact) || (ship.boundaryContact && !previous.boundaryContact)
@@ -10615,7 +10681,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           ? player.ship : { ...ship };
         player = {
           id, name, modelId: modelId ?? player?.modelId, ship: displayed, target: ship, history: [{ time: poseTime, ship }],
-          sourceTimed, sequence: sample?.sequence, portalJumpId, arrivalOffset, jitter: 0, motionTime: -Infinity,
+          sourceTimed, sequence: sample?.sequence, portalJumpId, gridReset, arrivalOffset, jitter: 0, motionTime: -Infinity,
           playbackOffset: arrivalOffset + PEER_BUFFER_MS, targetOffset: arrivalOffset + PEER_BUFFER_MS,
         };
         players.set(id, player);
@@ -11274,7 +11340,7 @@ return {MULTIPLAYER_API_ORIGIN, MULTIPLAYER_FALLBACK_ORIGIN, MISSILE_IMPACT_MS, 
 (() => {
 const { createFlightControls, isRightControl } = gameControls;
 const { createFlightAudio } = gameAudio;
-const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMineHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, terrainHeight, updateFlight, MAX_SPEED, MINE_BLAST_MS, TUBE_COURSE_VERSION } = gameFlight;
+const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMineHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, flightSpeedLimit, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, terrainHeight, updateFlight, MAX_SPEED, MINE_BLAST_MS, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer } = gameRenderer;
 const { createAIRivals, normalizeAISkill, setAIRivalSkill, updateAIPilot } = gamePilot;
 const { createAICombat } = aiCombatModule;
@@ -12327,7 +12393,7 @@ function updateReadouts() {
   else if (flight.speed < 1) status = 'HOVER';
   else status = !room.active && flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
   updateText(flightStatus, status);
-  const throttleTransform = `scaleX(${(flight.speed / MAX_SPEED).toFixed(4)})`;
+  const throttleTransform = `scaleX(${Math.min(1, flight.speed / flightSpeedLimit(flight)).toFixed(4)})`;
   if (throttleFill.style.transform !== throttleTransform) throttleFill.style.transform = throttleTransform;
   if (hullMeter.value !== flight.hull) hullMeter.value = flight.hull;
   updateText(hullValue, Math.ceil(flight.hull * 10 - 1e-8) / 10);

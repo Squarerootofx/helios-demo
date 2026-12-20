@@ -3,6 +3,8 @@
 // Shared flight.js:
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
+const NITRO_MAX_SPEED = 3000;
+const flightSpeedLimit = state => state.nitroRemainingMs > 0 ? NITRO_MAX_SPEED : MAX_SPEED;
 const BASE_FOV = 74;
 const ARROW_STEERING_SCALE = 1.3;
 const REAR_VIEW_RANGE = 4200;
@@ -28,7 +30,7 @@ const CANYON_FLOOR_HALF_WIDTH = 420;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
 const POWERUP_DURATION_MS = 15000;
-const NITRO_DURATION_MS = 10000;
+const NITRO_DURATION_MS = 15000;
 const MINE_BLAST_MS = 900;
 const MINE_BLAST_RADIUS = 900;
 const MULTIPLAYER_RING_COUNT = 20;
@@ -902,7 +904,7 @@ function reboundFromCanyon(state, { centre, side }) {
   // Aim diagonally into the lane, leaving room to steer into the next bend.
   state.heading = (heading + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(Math.atan2(centre.y - state.altitude, ahead), 0, MAX_PITCH);
-  state.speed = Math.min(MAX_SPEED, Math.hypot(state.speed, state.lateralSpeed));
+  state.speed = Math.min(flightSpeedLimit(state), Math.hypot(state.speed, state.lateralSpeed));
   state.lateralSpeed = 0;
   state.verticalSpeed = 0;
 }
@@ -1008,7 +1010,7 @@ function steerFromTube(state, inward, impact = false) {
   }
   state.heading = (Math.atan2(directionX, directionZ) + Math.PI * 2) % (Math.PI * 2);
   state.pitch = Math.asin(vertical);
-  state.speed = Math.min(MAX_SPEED, Math.hypot(state.speed, state.lateralSpeed));
+  state.speed = Math.min(flightSpeedLimit(state), Math.hypot(state.speed, state.lateralSpeed));
   state.lateralSpeed = 0;
   state.verticalSpeed = 0;
 }
@@ -1213,9 +1215,16 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     const remaining = state.shieldRemainingMs - dt * 1000;
     state.shieldRemainingMs = remaining > 1e-6 ? remaining : 0;
   }
-  const nitro = nitroMsAtStepEnd != null ? nitroMsAtStepEnd > 0 : state.nitroRemainingMs > 0;
   const remainingNitro = nitroMsAtStepEnd ?? (state.nitroRemainingMs - dt * 1000);
   state.nitroRemainingMs = remainingNitro > 1e-6 ? remainingNitro : 0;
+  const nitro = state.nitroRemainingMs > 0;
+  const speedLimit = flightSpeedLimit(state);
+  // Expiry removes any excess speed, including draft, without a braking
+  // camera kick. Apply it even while coasting or falling after a crash.
+  if (state.speed > speedLimit) {
+    state.slipstreamBoost = Math.max(0, state.slipstreamBoost - (state.speed - speedLimit));
+    state.speed = speedLimit;
+  }
   state.damageFlash = Math.max(0, state.damageFlash - dt);
   state.pointsAwarded = 0;
   state.repaired = 0;
@@ -1236,11 +1245,11 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const availableAcceleration = HIGH_SPEED_ACCELERATION
     + (LAUNCH_ACCELERATION - HIGH_SPEED_ACCELERATION) / (1 + rolloff * rolloff * rolloff);
   const accelerationRate = input.throttle < 0 ? BRAKING : availableAcceleration * (nitro ? 2 : 1);
-  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, 0, MAX_SPEED);
+  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, 0, speedLimit);
   const targetBoost = input.throttle < 0 || state.groundContact ? 0
     : SLIPSTREAM_GAIN * wakeStrength(state, leader) * smoothStep(55, 180, drivenSpeed);
   const boost = previousBoost + (targetBoost - previousBoost) * (1 - Math.exp(-3 * dt));
-  state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, MAX_SPEED - drivenSpeed);
+  state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
   const steering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
   state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
@@ -1419,11 +1428,16 @@ const POSE_LIMITS = {
   speed: [0, Math.max(4000, MAX_SPEED)], lateralSpeed: [-DODGE_SPEED, DODGE_SPEED],
 };
 const POSE_FIELDS = [...Object.keys(POSE_LIMITS), 'crashState'];
-const MAX_FLIGHT_SPEED = Math.hypot(MAX_SPEED * Math.cos(POSE_LIMITS.pitch[1]), DODGE_SPEED,
-  MAX_SPEED * Math.sin(POSE_LIMITS.pitch[1]) + DODGE_SPEED);
+const travelSpeed = speed => Math.hypot(speed * Math.cos(POSE_LIMITS.pitch[1]), DODGE_SPEED,
+  speed * Math.sin(POSE_LIMITS.pitch[1]) + DODGE_SPEED);
+const MAX_FLIGHT_SPEED = travelSpeed(MAX_SPEED);
+const MAX_NITRO_FLIGHT_SPEED = travelSpeed(NITRO_MAX_SPEED);
+// A sampled segment may end just after the server's nitro timer expires.
+function segmentSpeedLimit(player) {
+  return player.nitroUntil > player.poseReceivedAt ? MAX_NITRO_FLIGHT_SPEED : MAX_FLIGHT_SPEED;
+}
 const FINISH_POSITION_FIELDS = ['x', 'z', 'altitude'];
 const MAX_FINISH_STEP = 100;
-const MAX_V3_FLIGHT_STEP = MAX_FLIGHT_SPEED * STEP;
 const FINISH_STEP_TOLERANCE = 2;
 const SHIP_FIELDS = [
   'x', 'z', 'altitude', 'heading', 'pitch', 'bank', 'speed', 'lateralSpeed', 'verticalSpeed',
@@ -1536,7 +1550,7 @@ function playerInput(value) {
   return input;
 }
 
-function playerPose(value) {
+function playerPose(value, nitro = false) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid flight pose.');
   const hasVerticalSpeed = Object.hasOwn(value, 'verticalSpeed');
   checkKeys(value, hasVerticalSpeed ? [...POSE_FIELDS, 'verticalSpeed'] : POSE_FIELDS);
@@ -1551,7 +1565,7 @@ function playerPose(value) {
     pose[field] = value[field];
   }
   if (![null, '', 'falling', 'wrecked'].includes(value.crashState)) throw new RequestError(400, 'Invalid crash state.');
-  pose.speed = Math.min(pose.speed, MAX_SPEED);
+  pose.speed = Math.min(pose.speed, nitro ? NITRO_MAX_SPEED : MAX_SPEED);
   pose.verticalSpeed = hasVerticalSpeed ? value.verticalSpeed : 0;
   pose.crashState = value.crashState ?? '';
   return pose;
@@ -1658,10 +1672,11 @@ function recoveryState(value, capabilities) {
   }
   validatePickups(collected);
   const progress = value.progress === undefined ? null : recoveryProgress(value.progress, value, capabilities);
-  return { key, id, seed, phase, quick, elapsedMs, pose: playerPose(pose), score, collected, bots: bots.map(playerPose), progress };
+  return { key, id, seed, phase, quick, elapsedMs, pose: playerPose(pose, progress?.pilot.nitroMs > 0), score, collected,
+    bots: bots.map((ship, i) => playerPose(ship, progress?.bots[i].nitroMs > 0)), progress };
 }
 
-function finishPosition(value, destination, course, motionBlocked) {
+function finishPosition(value, destination, course, motionBlocked, player) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid finish position.');
   checkKeys(value, FINISH_POSITION_FIELDS);
   for (const field of FINISH_POSITION_FIELDS) {
@@ -1672,8 +1687,9 @@ function finishPosition(value, destination, course, motionBlocked) {
   }
   if (positionDistance(value, destination) <= MAX_FINISH_STEP) return value;
   if (motionBlocked && course?.version >= 3) {
+    const maxStep = segmentSpeedLimit(player) * STEP;
     const clearance = multiplayerTubeClearance(value.x, value.altitude, value.z, course);
-    if (clearance >= -FINISH_STEP_TOLERANCE && clearance <= MAX_V3_FLIGHT_STEP + FINISH_STEP_TOLERANCE) {
+    if (clearance >= -FINISH_STEP_TOLERANCE && clearance <= maxStep + FINISH_STEP_TOLERANCE) {
       // Reverse only the same-Z rebound displacement. The actual motion from
       // the submitted start to wall contact still has to fit a 60 Hz step.
       const center = multiplayerTubeCenterline(destination.z, course);
@@ -1684,7 +1700,7 @@ function finishPosition(value, destination, course, motionBlocked) {
       };
       const contactClearance = multiplayerTubeClearance(contact.x, contact.altitude, contact.z, course);
       if (Math.abs(contactClearance) <= FINISH_STEP_TOLERANCE
-        && positionDistance(value, contact) <= MAX_V3_FLIGHT_STEP + FINISH_STEP_TOLERANCE) return value;
+        && positionDistance(value, contact) <= maxStep + FINISH_STEP_TOLERANCE) return value;
     }
   }
   throw new RequestError(400, 'Finish segment exceeds one flight step.');
@@ -2211,6 +2227,22 @@ function botSpawn(room, bot) {
   return ship;
 }
 
+function humanGridSpawn(room, index) {
+  const ship = createFlightState(true, room.course);
+  if (!index) return ship;
+  // Stay on the approach side of ring one. The second pilot is inside
+  // the leader's mirror and has a clear forward view of the leader.
+  const row = Math.ceil(index / 2);
+  const back = row * 96;
+  const side = (index % 2 ? 1 : -1) * (40 + (row - 1) * 12);
+  const horizontal = back * Math.cos(ship.pitch);
+  ship.x += side * Math.cos(ship.heading) - horizontal * Math.sin(ship.heading);
+  ship.z -= side * Math.sin(ship.heading) + horizontal * Math.cos(ship.heading);
+  ship.altitude -= back * Math.sin(ship.pitch);
+  ship.clearance = multiplayerTubeClearance(ship.x, ship.altitude, ship.z, room.course);
+  return ship;
+}
+
 function botFlightInput(room, player, now) {
   const { bot, ship } = player;
   const center = multiplayerTubeCenterline(ship.z, room.course);
@@ -2498,12 +2530,14 @@ function creditMissileDodge(room, shot, target, point) {
     || laserWallTime(point.x, point.altitude, point.z, ship.x - point.x, ship.altitude - point.altitude,
       ship.z - point.z, room.course) !== Infinity) return;
   const dt = ((target.poseSample?.time ?? target.poseReceivedAt) - start.time) / 1000;
-  if (dt <= 0 || dt > 0.4 || positionDistance(start, ship) > MAX_FLIGHT_SPEED * dt + 15) return;
+  const boosted = target.nitroUntil > point.time - dt * 1000;
+  const maxTravel = boosted ? MAX_NITRO_FLIGHT_SPEED : MAX_FLIGHT_SPEED;
+  if (dt <= 0 || dt > 0.4 || positionDistance(start, ship) > maxTravel * dt + 15) return;
   // Compare measured transverse movement with continuing on the original
   // heading. Exclude idle/constant drift and impossible jumps between poses.
   const side = (ship.x - start.x) * Math.cos(start.heading) - (ship.z - start.z) * Math.sin(start.heading);
   const lift = ship.altitude - start.altitude - start.climb * dt;
-  const limit = DODGE_SPEED * dt + MAX_SPEED * dt * dt * 0.5 + 12;
+  const limit = DODGE_SPEED * dt + (boosted ? NITRO_MAX_SPEED : MAX_SPEED) * dt * dt * 0.5 + 12;
   if (Math.max(Math.abs(side), Math.abs(lift)) > limit || Math.hypot(side, lift) < 18
     || Math.hypot(side - start.lateral * dt, lift - start.lift * dt) < 18) return;
   combatLife(room, target).stats.actionPoints += DODGE_POINTS;
@@ -2626,12 +2660,12 @@ function positionDistance(first, second) {
   return Math.hypot(first.x - second.x, first.altitude - second.altitude, first.z - second.z);
 }
 
-function continuousPortalMotion(from, to, elapsedMs, sampleGapMs = elapsedMs) {
+function continuousPortalMotion(player, from, to, elapsedMs, sampleGapMs = elapsedMs) {
   // Incoming snapshots can arrive together after a mobile network stall. A
   // bounded sender interval protects fast movement without accepting jumps.
   const gap = Math.max(elapsedMs, sampleGapMs);
   if (elapsedMs < 0 || gap > PORTAL_MAX_SAMPLE_GAP_MS) return false;
-  const limit = Math.max(PORTAL_BASE_SWEEP, MAX_FLIGHT_SPEED * gap / 1000 + PORTAL_SWEEP_TOLERANCE);
+  const limit = Math.max(PORTAL_BASE_SWEEP, segmentSpeedLimit(player) * gap / 1000 + PORTAL_SWEEP_TOLERANCE);
   return positionDistance(from, to) <= limit;
 }
 
@@ -2758,7 +2792,8 @@ function finishedLeaderExit(player, finishTime, finish, course) {
     const point = trail[index];
     if (point.time > desiredTime) continue;
     if (desiredTime - point.time > PORTAL_MAX_SAMPLE_GAP_MS) break;
-    if (point.z >= fallback.z - MAX_SPEED * PORTAL_DELAY_MS / 1000
+    const speed = player.nitroUntil > point.time ? NITRO_MAX_SPEED : MAX_SPEED;
+    if (point.z >= fallback.z - speed * PORTAL_DELAY_MS / 1000
       && finishPlaneDistance(finish, point) <= -PORTAL_FINISH_CLEARANCE
       && multiplayerTubeClearance(point.x, point.altitude, point.z, course) >= PORTAL_EXIT_CLEARANCE) return point;
   }
@@ -2771,7 +2806,7 @@ function recordPortalCourse(room, player, previous, next, now, sourceGapMs) {
   if (!race?.enabled) return;
   const sampleTime = player.poseReceivedAt;
   const previousPoint = player.portalTrail.at(-1);
-  const continuous = !previous.crashState && continuousPortalMotion(previous, next, now - sampleTime, sourceGapMs);
+  const continuous = !previous.crashState && continuousPortalMotion(player, previous, next, now - sampleTime, sourceGapMs);
   addPortalTrail(player, next, now, false, !continuous);
   const pilot = match.pilots.get(player.id);
   if (pilot?.finishPlace === 1 && !race.winner) {
@@ -2869,7 +2904,7 @@ function botPortalTarget(room, player, now) {
 
 function portalDestination(room, player, previous, next, now, sourceGapMs) {
   if (!room.quick?.portalRace.enabled || !player.racePortals || previous.crashState || next.crashState
-    || now < player.portalCooldownUntil || !continuousPortalMotion(previous, next, now - player.poseReceivedAt, sourceGapMs)) return null;
+    || now < player.portalCooldownUntil || !continuousPortalMotion(player, previous, next, now - player.poseReceivedAt, sourceGapMs)) return null;
   const destination = portalExitForPilot(room, player, multiplayerRaceProgress(next, room.course), now);
   if (!destination) return null;
   const { exit, leader, leaderShip } = destination;
@@ -3020,7 +3055,7 @@ function createMultiplayerService({
       // Only the client knows its local hull and terrain damage. Verify the
       // actual rune on the server's course and reject discontinuous motion.
       const gap = Math.max(now - player.poseReceivedAt, sourceGapMs ?? 0);
-      if (gap > PORTAL_MAX_SAMPLE_GAP_MS || positionDistance(previous, next) > MAX_FLIGHT_SPEED * gap / 1000 + 25) return;
+      if (gap > PORTAL_MAX_SAMPLE_GAP_MS || positionDistance(previous, next) > segmentSpeedLimit(player) * gap / 1000 + 25) return;
       if (repair.id >= (room.course?.repairCount ?? Math.ceil(RACE_RING_COUNT / 2))) return;
       const rune = runeAt(repair.id, true, room.course);
       if (!runeContact(previous, next, rune)) return;
@@ -3037,7 +3072,7 @@ function createMultiplayerService({
     if (pilot.powerups.size === coursePowerups.length && !match.armedMines.size) return;
     const elapsed = now - player.poseReceivedAt;
     const gap = Math.max(elapsed, sourceGapMs ?? 0);
-    if (gap > PORTAL_MAX_SAMPLE_GAP_MS || positionDistance(previous, next) > MAX_FLIGHT_SPEED * gap / 1000 + 25) return;
+    if (gap > PORTAL_MAX_SAMPLE_GAP_MS || positionDistance(previous, next) > segmentSpeedLimit(player) * gap / 1000 + 25) return;
     for (const powerup of coursePowerups) {
       if (powerup.kind === 'mine' && !player.raceMines) continue;
       const id = powerup.id;
@@ -3112,7 +3147,7 @@ function createMultiplayerService({
     // timeline, since its performance clock need not match the server clock.
     player.poseSample = { sequence: player.bot ? ++player.poseSequence : player.poseSequenceBase + player.lastSequence + 1,
       time: player.bot ? now : (player.poseSample?.time ?? now) + 0.001,
-      discontinuity: true, portalJumpId: player.portalJumpId };
+      discontinuity: true, portalJumpId: player.portalJumpId, ...(!player.bot && { gridReset: true }) };
     player.poseReceivedAt = now;
     player.laserHits = [];
     if (player.bot) {
@@ -3173,8 +3208,15 @@ function createMultiplayerService({
   function resetGrid(room, now) {
     room.combatLocks.clear();
     room.shots = [];
+    // Keep the original first start at ring one. On Revenge, rotate the
+    // front slot without changing IDs or colours. Use the upcoming race
+    // number in a human-only lobby so the countdown keeps its positions.
+    const humanCount = room.players.size - room.botCount;
+    let humanIndex = room.quick?.raceId ?? (room.raceId + 1);
     for (const player of room.players.values()) {
-      resetRaceShip(player, player.bot ? botSpawn(room, player.bot) : createFlightState(true, room.course), 'race-start', now);
+      const ship = player.bot ? botSpawn(room, player.bot)
+        : humanGridSpawn(room, room.rematchLobby ? humanIndex++ % humanCount : 0);
+      resetRaceShip(player, ship, 'race-start', now);
       player.lastFiredAt.laser = -Infinity;
       player.lastFiredAt.missile = -Infinity;
       player.lastFiredAt['rear-missile'] = -Infinity;
@@ -3703,7 +3745,8 @@ function createMultiplayerService({
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
         smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true,
         roomResume: true, resumeStats: true, armedMines: true, nitro: true, crown: true, crownTransfer: true,
-        rematch: true, botRematchCountdown: true, actionPoints: true,
+        rematch: true, botRematchCountdown: true, rematchGrid: true, actionPoints: true,
+        nitroDurationMs: NITRO_DURATION_MS, nitroMaxSpeed: NITRO_MAX_SPEED,
       });
       return true;
     }
@@ -3888,8 +3931,8 @@ function createMultiplayerService({
         }
         const { room, player } = sessionFor(body.token, now);
         if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
-        const update = relay ? playerPose(body.pose) : playerInput(body.input);
-        const finishFrom = hasFinish ? finishPosition(body.finishFrom, update, room.course, body.motionBlocked) : null;
+        const update = relay ? playerPose(body.pose, player.nitroUntil > now) : playerInput(body.input);
+        const finishFrom = hasFinish ? finishPosition(body.finishFrom, update, room.course, body.motionBlocked, player) : null;
         if (hasScore && ((!room.quick && !player.privateRace) || !validRingScore(body.score))) {
           throw new RequestError(400, 'Invalid race score.');
         }
