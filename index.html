@@ -7071,6 +7071,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   const soloRuneCache = new Map();
   const multiplayerRuneCache = new Map();
   const visibilityCache = new WeakMap();
+  const stationaryRings = new Map();
   const strokeClip = new Float64Array(4);
   let eyeVersion = 0;
   let eyeX;
@@ -7313,6 +7314,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       multiplayer && trackDetailReduced].join('|');
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
     else {
+      if (stationaryRings.size) stationaryRings.clear();
       backgroundBitmap = null;
       backgroundKey = nextBackgroundKey;
       repeatedBackground = 0;
@@ -7779,7 +7781,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         // the full projection. It supplies a safe march distance in open
         // space; near the wall we solve for the exact signed clearance.
         const centre = multiplayerTubeCenterline(z, activeCourse);
-        const clearance = Math.min(centre.radius - Math.hypot(x - centre.x, y - centre.y),
+        const dx = x - centre.x;
+        const dy = y - centre.y;
+        const clearance = Math.min(centre.radius - Math.sqrt(dx * dx + dy * dy),
           z - MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z - z);
         if (clearance > 40) return clearance;
       }
@@ -8352,6 +8356,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const glow = isFinish && racingAI ? Math.max(4, quality.glow * 0.65)
         : reduceRing || (passed && !isFinish) ? 0 : quality.glow * (isPortal ? 0.9 : isFinish ? 0.65 : 0.45);
       const pad = Math.ceil(lineWidth * (isPortal ? 1.2 : 0.5) + glow * 3 + 3);
+      // Other pilots can move while our camera is still. Keep the exact clipped
+      // arcs for this view's course rings only, and paint their live state below.
+      // The visible ring window bounds the cache. Moving views allocate nothing.
+      const cacheRing = multiplayer && isCourseRing && clipRing && repeatedBackground > 0;
+      const saved = cacheRing && stationaryRings.get(gate);
+      const reuse = saved && saved.sides === sides && saved.pad === pad;
+      const path = cacheRing && !reuse ? [] : null;
       const units = circlePoints(sides);
       const centre = object.centre ?? cameraPoint(gate.x, gate.y, gate.z);
       const sideBasis = (gate.rightX * cosYaw - gate.rightZ * sinYaw) * radius;
@@ -8383,7 +8394,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       let priorUp;
       let priorDepth;
       let priorTubeVisibility;
-      function drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth) {
+      let startVisibility;
+      function drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth, step) {
         // At steep pitch and close range much of a ring is outside the frame.
         // Reject those arcs before expensive curved-tube ray marching.
         const start = rolledPoint(aSide, aUp, aDepth);
@@ -8396,7 +8408,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         }
         const visibleAt = t => visibleSceneView(mix(aSide, bSide, t), mix(aUp, bUp, t), mix(aDepth, bDepth, t));
         const firstVisible = (aDepth === priorDepth ? priorTubeVisibility : undefined) ?? visibleAt(0);
-        const lastVisible = visibleAt(1);
+        // The closing arc shares the first vertex, unless clipped at the eye.
+        if (step === 1 && aDepth === priorDepth) startVisibility = firstVisible;
+        const lastVisible = (step === sides ? startVisibility : undefined) ?? visibleAt(1);
         priorTubeVisibility = lastVisible;
         const middleVisible = firstVisible === lastVisible ? visibleAt(0.5) : false;
 
@@ -8440,8 +8454,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         if (clipStrokeSegment(x1, y1, x2, y2, -pad, -pad, width + pad, height + pad, strokeClip)) {
           if (!drawing || Math.abs(lastX - strokeClip[0]) > 0.000001 || Math.abs(lastY - strokeClip[1]) > 0.000001) {
             context.moveTo(strokeClip[0], strokeClip[1]);
+            path?.push(1, strokeClip[0], strokeClip[1]);
           }
           context.lineTo(strokeClip[2], strokeClip[3]);
+          path?.push(0, strokeClip[2], strokeClip[3]);
           lastX = strokeClip[2]; lastY = strokeClip[3];
           drawing = true;
           segments += 1;
@@ -8450,7 +8466,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         }
       }
 
-      for (let step = 0; step <= sides; step += 1) {
+      if (reuse) {
+        segments = saved.segments;
+        uncut = saved.uncut;
+        const commands = saved.path;
+        for (let i = 0; i < commands.length; i += 3) {
+          if (commands[i]) context.moveTo(commands[i + 1], commands[i + 2]);
+          else context.lineTo(commands[i + 1], commands[i + 2]);
+        }
+      } else for (let step = 0; step <= sides; step += 1) {
         const cosine = units[step * 2];
         const sine = units[step * 2 + 1];
         const side = centre.side + cosine * sideBasis + sine * verticalSide;
@@ -8478,7 +8502,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
               uncut = false;
             }
             if (clipRing) {
-              drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth);
+              drawTubeStroke(aSide, aUp, aDepth, bSide, bUp, bDepth, step);
               if (bDepth !== depth) priorTubeVisibility = undefined;
             } else {
               strokeGateSpan(aSide, aUp, aDepth, bSide, bUp, bDepth);
@@ -8487,6 +8511,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         }
         priorSide = side; priorUp = up; priorDepth = depth;
       }
+      if (path) stationaryRings.set(gate, { sides, pad, path, segments, uncut });
       context.strokeStyle = tint;
       const opacity = isPortal ? object.portalOpacity : passed && !isFinish ? 0.65 : 1;
       context.globalAlpha = opacity * clamp((gateDrawRange - screen.depth) / Math.min(3000, gateDrawRange * 0.25), 0, 1);
@@ -8575,9 +8600,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
 
       const middle = (from + to) / 2;
-      const firstVisible = visiblePoint(view(from));
+      // Each shape owns its view-space vertices for this frame. Share only
+      // original endpoints, never intersections with the near plane.
+      const firstVisible = from === 0 ? (tail.visible ?? visiblePoint(tail)) : visiblePoint(view(from));
       const middleVisible = visiblePoint(view(middle));
-      const lastVisible = visiblePoint(view(to));
+      const lastVisible = to === 1 ? (tip.visible = visiblePoint(tip)) : visiblePoint(view(to));
       traceSpan(from, middle, firstVisible, middleVisible);
       traceSpan(middle, to, middleVisible, lastVisible);
       return drawn;
@@ -10069,6 +10096,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
   let frames = 0;
   let renderTotal = 0;
   let slowFrames = 0;
+  let stalledFrames = 0;
   let lowWindows = 0;
   let headroom = 0;
   let cooldown = 0;
@@ -10123,6 +10151,21 @@ function createAdaptiveGraphics(initialLevel = 2) {
     frames += 1;
     renderTotal += Number.isFinite(renderTime) ? Math.max(0, renderTime) : 0;
     if (interval > 40) slowFrames += 1;
+    // At 1–5 FPS, stepping through every tier can take many seconds and
+    // repeatedly resize the canvas. Skip straight to the existing minimum.
+    stalledFrames = interval >= 200 ? stalledFrames + 1 : 0;
+    if (stalledFrames >= 2 && (level > 0 || resolutionLevel < RESOLUTION_SCALES.length - 1
+      || !standardCraftOnly || !trackDetailReduced)) {
+      sampleCraftPerformance();
+      standardCraftOnly = true;
+      trackDetailReduced = true;
+      trackHeadroom = customCraftHeadroom = craftHeadroom = 0;
+      level = craftQuality = 0;
+      resolutionLevel = RESOLUTION_SCALES.length - 1;
+      cooldown = DOWNGRADE_COOLDOWN_MS;
+      resetTrend();
+      return true;
+    }
     // Rescue a genuinely stalled startup before a full sample window. Three
     // frames prevent one cold shader/cache frame from forcing an early drop.
     if ((level > 0 || resolutionLevel < RESOLUTION_SCALES.length - 1) && elapsed >= 200 && frames >= 3
@@ -10183,6 +10226,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
 
   function reset() {
     resetTrend();
+    stalledFrames = 0;
     measuredFps = null;
     customCraftHeadroom = 0;
     trackHeadroom = 0;
@@ -11623,6 +11667,10 @@ let trainingDeadline = null;
 let trainingRemaining = null;
 let trainingFinished = false;
 let animationFrame = null;
+let flightTimer = null;
+let lastDisplayTime;
+const DISPLAY_STALL_MS = 90;
+const STALLED_FLIGHT_MS = 1000 / 30;
 let previousTime;
 let flightTime = 0;
 let nextDrawTime;
@@ -11635,7 +11683,37 @@ let menuIsHidden = false;
 let manualMenu = null;
 
 function scheduleFrame() {
-  if (!document.hidden && animationFrame === null) animationFrame = requestAnimationFrame(frame);
+  if (document.hidden) return;
+  if (animationFrame === null) animationFrame = requestAnimationFrame(frame);
+  if (flightTimer === null && document.visibilityState === 'visible') {
+    lastDisplayTime = performance.now();
+    flightTimer = window.setTimeout(checkDisplay, DISPLAY_STALL_MS);
+  }
+}
+
+// A visible tab may still stop receiving animation frames. Keep controls and
+// outgoing poses current without queuing canvas work the display cannot show.
+function checkDisplay() {
+  flightTimer = null;
+  if (animationFrame === null || document.visibilityState !== 'visible' || room.switching || !trainingFinish.hidden) return;
+  const now = performance.now();
+  const remaining = lastDisplayTime + DISPLAY_STALL_MS - now;
+  if (remaining > 0) {
+    flightTimer = window.setTimeout(checkDisplay, Math.ceil(remaining));
+    return;
+  }
+  previousTime ??= lastDisplayTime;
+  const simulating = frame(now, false);
+  if (simulating && flightTimer === null && animationFrame !== null) {
+    flightTimer = window.setTimeout(checkDisplay, STALLED_FLIGHT_MS);
+  }
+}
+
+function stopFrames() {
+  if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+  animationFrame = null;
+  window.clearTimeout(flightTimer);
+  flightTimer = null;
 }
 
 function redraw() {
@@ -12135,6 +12213,14 @@ function updateText(element, value) {
   if (element.textContent !== text) element.textContent = text;
 }
 
+function setHidden(element, hidden) {
+  if (element.hidden !== hidden) element.hidden = hidden;
+}
+
+function setDisabled(element, disabled) {
+  if (element.disabled !== disabled) element.disabled = disabled;
+}
+
 function confirmRune(kind, repair) {
   if (flight.crashState || finishView || !trainingFinish.hidden || document.hidden) return;
   flightAudio.pickup(kind);
@@ -12198,9 +12284,9 @@ function updatePowerupReadout(now = performance.now()) {
   const shield = show ? Math.ceil((aiCombat ? flight.shieldRemainingMs : shieldEndsAt - now) / 1000) : 0;
   const overdrive = show ? Math.ceil((aiCombat ? (flight.overdriveRemainingMs ?? 0) : overdriveEndsAt - now) / 1000) : 0;
   const nitro = show ? Math.ceil((aiCombat ? flight.nitroRemainingMs : nitroEndsAt - now) / 1000) : 0;
-  shieldPowerup.hidden = shield <= 0;
-  overdrivePowerup.hidden = overdrive <= 0;
-  nitroPowerup.hidden = nitro <= 0;
+  setHidden(shieldPowerup, shield <= 0);
+  setHidden(overdrivePowerup, overdrive <= 0);
+  setHidden(nitroPowerup, nitro <= 0);
   shell.classList.toggle('is-nitro', nitro > 0);
   if (shield > 0) updateText(shieldPowerupTime, shield);
   if (overdrive > 0) updateText(overdrivePowerupTime, overdrive);
@@ -12436,7 +12522,7 @@ function updateScore() {
 }
 
 function updateReadouts() {
-  courseMapPanel.hidden = (!room.active && !aiCombat) || Boolean(finishView);
+  setHidden(courseMapPanel, (!room.active && !aiCombat) || Boolean(finishView));
   updateText(clearanceLabel, room.active ? 'WALL CLEARANCE' : 'ALTITUDE');
   updateText(altitudeValue, (flight.clearance / 1000).toFixed(2));
   updateText(speedValue, String(Math.round(flight.speed)).padStart(3, '0'));
@@ -12458,7 +12544,7 @@ function updateReadouts() {
   updateScore();
   if (aiCombat) updateText(aiRingCount, flight.clearedRings.size + '/' + AI_GATE_COUNT);
   const boost = Math.round(flight.slipstreamBoost);
-  slipstreamIndicator.hidden = boost === 0;
+  setHidden(slipstreamIndicator, boost === 0);
   if (boost > 0) updateText(slipstreamGain, `+${boost} m/s`);
   updateCombatReadout();
   updateRearMissileReadout();
@@ -12476,7 +12562,7 @@ function updateRearMissileReadout() {
   const reloading = portalReloading || currentCombat()?.autoFire?.['rear-missile'] > 0;
   const ready = Boolean(available && gunsReady() && !portalReloading);
   const locked = ready && Boolean(rearMissileLock());
-  rearMissileStatus.hidden = !solo && !available;
+  setHidden(rearMissileStatus, !solo && !available);
   rearMissileStatus.classList.toggle('is-reloading', reloading);
   updateText(rearMissileLabel, solo ? 'REAR' : 'REAR AUTO');
   updateText(rearMissileLockText, solo ? 'OFFLINE' : reloading ? 'RELOAD' : locked ? 'LOCKED' : 'NO LOCK');
@@ -12485,20 +12571,21 @@ function updateRearMissileReadout() {
 function updateCombatReadout() {
   if (!gunControls || !targetLock) return;
   const solo = !room.active && !aiCombat;
-  gunControls.hidden = !solo && !aiCombat && !room.laserCombat;
+  setHidden(gunControls, !solo && !aiCombat && !room.laserCombat);
   const ready = Boolean(gunsReady());
   const lock = ready && currentCombat()?.lock;
   const portalReloading = weaponsReloadingAfterPortal();
   const cooldowns = currentCombat()?.autoFire;
   const overdrive = aiCombat ? flight.overdriveRemainingMs > 0 : performance.now() < overdriveEndsAt;
-  missileButton.hidden = !solo && !missilesAvailable();
-  missileButton.disabled = !ready || !missilesAvailable();
+  const missiles = missilesAvailable();
+  setHidden(missileButton, !solo && !missiles);
+  setDisabled(missileButton, !ready || !missiles);
   missileButton.classList.toggle('is-awaiting-target', !lock?.missile);
   missileButton.classList.toggle('is-reloading', cooldowns?.missile > 0 || portalReloading);
-  laserButton.disabled = !ready;
+  setDisabled(laserButton, !ready);
   laserButton.classList.toggle('is-reloading', portalReloading || (!overdrive && cooldowns?.laser > 0));
   const pilot = lock && (aiCombat ? aiRivals : remotePilots).find(pilot => pilot.id === lock.id);
-  targetLock.hidden = !solo && !ready;
+  setHidden(targetLock, !solo && !ready);
   targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
   updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock ? pilot?.name || 'LOCKED' : 'NO TARGET');
   if (!ready) shell.classList.toggle('is-targeted', false);
@@ -12544,8 +12631,8 @@ function updateRecoveryControls() {
   const quickRecovery = room.raceRecovery && roomMatch?.phase === 'racing';
   const available = wrecked && (roomMatch ? quickRecovery && roomPilot()?.recoverable
     : !room.active || (room.poseRelay && Boolean(roomSpawn)));
-  recoverFlight.hidden = !available;
-  recoverFlight.disabled = recoveryInFlight === flight;
+  setHidden(recoverFlight, !available);
+  setDisabled(recoverFlight, recoveryInFlight === flight);
   updateText(recoverFlight, recoverFlight.disabled ? 'Recovering…' : 'Recover ship');
   if (!wrecked) return;
   const seconds = Math.ceil((roomMatch?.recoveryRemainingMs ?? 0) / 1000);
@@ -12630,7 +12717,7 @@ function aiStandings() {
 }
 
 function updateAIRoster() {
-  aiPanel.hidden = !aiCombat;
+  setHidden(aiPanel, !aiCombat);
   if (!aiCombat) return;
   const standings = aiStandings();
   const playerRank = standings.findIndex(pilot => pilot.isOwn) + 1;
@@ -12898,8 +12985,13 @@ function drawFrame(time, moving) {
   updateFpsReadout();
 }
 
-function frame(time) {
-  animationFrame = null;
+function frame(time, display = true) {
+  if (display) {
+    animationFrame = null;
+    lastDisplayTime = performance.now();
+    // A delayed compositor timestamp can predate the last physics tick.
+    time = Math.max(time, previousTime ?? time);
+  }
   if (document.hidden) return;
   if (room.switching) {
     previousTime = undefined;
@@ -12907,7 +12999,7 @@ function frame(time) {
   }
   if (trainingDeadline !== null && performance.now() >= trainingDeadline) finishTraining();
   if (!trainingFinish.hidden) {
-    drawFrame(time, false);
+    if (display) drawFrame(time, false);
     return;
   }
   const delta = previousTime === undefined ? 0 : (time - previousTime) / 1000;
@@ -12931,7 +13023,7 @@ function frame(time) {
       simulate(input, relay);
       if (!trainingFinish.hidden) {
         sceneDirty = true;
-        drawFrame(time, false);
+        if (display) drawFrame(time, false);
         return;
       }
       if (relay) {
@@ -12954,14 +13046,15 @@ function frame(time) {
     graphics.reset();
     updateFpsReadout();
   }
-  drawFrame(time, moving || activeInput);
-  const keepAwake = moving || activeInput || sceneDirty || flight.damageFlash > 0
+  if (display) drawFrame(time, moving || activeInput);
+  const keepAwake = moving || activeInput || (display && sceneDirty) || flight.damageFlash > 0
     || (manualMenu === null && menuIsHidden && menuStoppedFor < MENU_REVEAL_DELAY);
   if (!keepAwake || time - lastReadout > 100) {
     updateReadouts();
     updateAIRoster();
     lastReadout = time;
   }
+  if (!display) return keepAwake;
   if (keepAwake) scheduleFrame();
   else resetClock();
 }
@@ -13244,10 +13337,10 @@ function updateRoomMenuButton() {
 function updatePrivateRaceButton() {
   const available = room.active && room.privateRace;
   if (!available && roomStartRace.hidden) return;
-  roomStartRace.hidden = !available;
-  roomRaceStatus.hidden = !available;
+  setHidden(roomStartRace, !available);
+  setHidden(roomRaceStatus, !available);
   if (!available) return;
-  roomStartRace.disabled = room.switching || startingPrivateRace || !room.privateRaceReady;
+  setDisabled(roomStartRace, room.switching || startingPrivateRace || !room.privateRaceReady);
   const status = startingPrivateRace ? 'Starting…'
     : roomMatch?.phase === 'waiting' ? 'Waiting for friends to join.'
       : roomMatch?.phase === 'countdown' ? 'Countdown in progress.'
@@ -13832,8 +13925,7 @@ document.addEventListener('visibilitychange', () => {
       trainingDeadline = null;
       window.clearTimeout(trainingTimer);
     }
-    if (animationFrame !== null) cancelAnimationFrame(animationFrame);
-    animationFrame = null;
+    stopFrames();
   } else {
     showQuickInvitation();
     scheduleInvitationCheck(0);
@@ -13855,6 +13947,7 @@ window.addEventListener('pagehide', () => {
   window.clearTimeout(defaultRoomTimer);
   window.clearTimeout(defaultRoomInviteTimer);
   defaultRoomController?.abort();
+  stopFrames();
 });
 
 function resizeGame() {
