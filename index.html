@@ -1176,6 +1176,31 @@ input {
   line-height: 1.4;
 }
 
+.fps-setting {
+  grid-template-columns: 1fr 72px;
+  gap: 2px 10px;
+}
+
+#fps-limit {
+  min-width: 0;
+  padding: 7px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page);
+  color: var(--accent);
+  font: 600 16px ui-monospace, monospace;
+  text-align: center;
+}
+
+#fps-slider {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .bot-settings {
   min-inline-size: 0;
   border: 0;
@@ -3830,6 +3855,12 @@ input {
                 <span><strong>Display</strong><small id="fullscreen-description">Enter full screen</small></span>
                 <span class="row-action">Open</span>
               </button>
+              <div class="ship-setting fps-setting">
+                <label for="fps-limit">FPS limit</label>
+                <input id="fps-limit" type="number" inputmode="numeric" min="1" max="90" step="1" value="60" aria-describedby="fps-help" />
+                <input id="fps-slider" type="range" min="1" max="90" step="1" value="60" aria-label="Adjust FPS limit" />
+                <small id="fps-help">1–90 FPS · Default 60. Actual FPS depends on your device and browser.</small>
+              </div>
               <label class="setting-row toggle-setting" for="flight-sound">
                 <span><strong>Flight sounds</strong><small>Engine, weapons and hits</small></span>
                 <input id="flight-sound" type="checkbox" checked />
@@ -7080,28 +7111,24 @@ function makeTubePoints(centre, sides, course) {
 function tubeSpanBounds(course) {
   let cached = tubeBeamBounds.get(course);
   if (cached) return cached;
-  function maxSlope([, b, c, d]) {
-    const middle = d === 0 ? 0 : clamp(-c / (3 * d), 0, 1);
-    return Math.max(Math.abs(b), Math.abs(b + 2 * c + 3 * d), Math.abs(b + middle * (2 * c + 3 * d * middle)))
-      / MULTIPLAYER_GATE_SPACING;
-  }
   let maxRadius = 0;
-  const slopes = course.spans.map(({ x, y, radius: [a, b, c, d] }) => {
-    // The equivalent Bezier control heights enclose the complete radius spline.
+  let maxRadiusSlope = 0;
+  let maxCurvature = 0;
+  const spacing = MULTIPLAYER_GATE_SPACING;
+  for (const { x, y, radius: [a, b, c, d] } of course.spans) {
+    // Bezier control values bound a cubic and the three derivative controls
+    // bound its slope. Second derivatives are linear between span endpoints.
     maxRadius = Math.max(maxRadius, a, a + b / 3, a + (2 * b + c) / 3, a + b + c + d);
-    return { x: maxSlope(x), y: maxSlope(y) };
-  });
-  const reach = Math.ceil(maxRadius / MULTIPLAYER_GATE_SPACING);
-  cached = slopes.map((slope, index) => {
-    let { x, y } = slope;
-    for (let nearby = Math.max(0, index - reach); nearby <= Math.min(slopes.length - 1, index + reach); nearby += 1) {
-      x = Math.max(x, slopes[nearby].x);
-      y = Math.max(y, slopes[nearby].y);
-    }
-    // In a slice at z, an enclosing sphere displaced by dz from that slice
-    // can reach at most maxSlope*|dz| + sqrt(radius² - dz²) along either axis.
-    return { x: maxRadius * Math.hypot(1, x) + 1, y: maxRadius * Math.hypot(1, y) + 1 };
-  });
+    maxRadiusSlope = Math.max(maxRadiusSlope, Math.abs(b), Math.abs(b + c), Math.abs(b + 2 * c + 3 * d));
+    maxCurvature = Math.max(maxCurvature, Math.hypot(2 * x[2], 2 * y[2]),
+      Math.hypot(2 * x[2] + 6 * x[3], 2 * y[2] + 6 * y[3]));
+  }
+  // Only spheres centred within maxRadius of a slice can intersect it.
+  cached = {
+    maxRadius,
+    extraRadius: maxRadius * maxRadiusSlope / spacing,
+    extraSlope: maxRadius * maxCurvature / (2 * spacing * spacing),
+  };
   tubeBeamBounds.set(course, cached);
   return cached;
 }
@@ -7347,8 +7374,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   const context = canvas.getContext('2d', { alpha: false });
   const rearRenderer = rearCanvas ? createRenderer(rearCanvas, 0, { rearView: true }) : null;
   const terrainChunks = new Map();
-  const regularTubeSlices = new Map();
-  const reducedTubeSlices = new Map();
+  // A section keeps its original tessellation for as long as it is in view.
+  // Adjacent sections share the same ring of vertices at their boundary.
+  const tubeSections = new Map();
+  const tubeSlices = new Map();
   const roadVertices = new Map();
   const roadGeometry = new Map();
   const soloRuneCache = new Map();
@@ -7473,11 +7502,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const previousStep = quality.step;
     qualityLevel = nextLevel;
     quality = QUALITY_TIERS[qualityLevel];
-    regularTubeSlices.clear();
     backgroundBitmap = null;
     backgroundKey = '';
-    // Never mix different grid resolutions within a frame. Distance/fog eases
-    // separately, avoiding an abrupt moving horizon when a tier changes.
+    // The outdoor terrain still uses a uniform grid.
     if (quality.step !== previousStep) terrainChunks.clear();
     // Apply backing-buffer changes with the next render, rather than clearing
     // the live canvas between animation frames when adaptive quality changes.
@@ -7522,8 +7549,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const modelQuality = clamp(craftQuality ?? (qualityLevel === 0 ? 1 : 2), 0, 2);
     if (renderCourse !== activeCourse) {
       renderCourse = activeCourse;
-      regularTubeSlices.clear();
-      reducedTubeSlices.clear();
+      tubeSections.clear();
+      tubeSlices.clear();
       multiplayerRuneCache.clear();
       backgroundBitmap = null;
       backgroundKey = '';
@@ -7629,7 +7656,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const cosPitch = Math.cos(ship.pitch);
     const sinRoll = Math.sin(ship.bank);
     const cosRoll = Math.cos(ship.bank);
-    const nextBackgroundKey = lightMirror ? '' : [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
+    const nextBackgroundKey = [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
       qualityLevel, width, height, ratio, terrainRange, roadRange, gateRange, Boolean(multiplayer),
       multiplayer && trackDetailReduced].join('|');
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
@@ -7860,19 +7887,29 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     function drawTube() {
-      const { step, sides } = trackDetailReduced ? REDUCED_TUBE_MESH : TUBE_MESH[qualityLevel];
-      const tubeSlices = trackDetailReduced ? reducedTubeSlices : regularTubeSlices;
+      const incoming = trackDetailReduced ? REDUCED_TUBE_MESH : TUBE_MESH[qualityLevel];
       const distance = rearView ? REAR_VIEW_RANGE : Math.max(7200, terrainRange);
-      const first = Math.max(MULTIPLAYER_TUBE_START_Z, Math.floor((ship.z - distance) / step) * step);
-      const last = Math.min(MULTIPLAYER_TUBE_END_Z, Math.ceil((ship.z + distance) / step) * step);
+      const sectionSize = MULTIPLAYER_GATE_SPACING;
+      const firstSection = Math.floor(Math.max(MULTIPLAYER_TUBE_START_Z, ship.z - distance) / sectionSize);
+      const lastSection = Math.ceil(Math.min(MULTIPLAYER_TUBE_END_Z, ship.z + distance) / sectionSize) - 1;
+      for (const index of tubeSections.keys()) {
+        if (index < firstSection || index > lastSection) tubeSections.delete(index);
+      }
+      for (let index = firstSection; index <= lastSection; index++) {
+        if (!tubeSections.has(index)) tubeSections.set(index, incoming);
+      }
+      const firstStep = tubeSections.get(firstSection).step;
+      const lastStep = tubeSections.get(lastSection).step;
+      const first = Math.max(MULTIPLAYER_TUBE_START_Z, Math.floor((ship.z - distance) / firstStep) * firstStep);
+      const last = Math.min(MULTIPLAYER_TUBE_END_Z, Math.ceil((ship.z + distance) / lastStep) * lastStep);
       const faces = [];
       const depthX = sinYaw * cosPitch;
       const depthZ = cosYaw * cosPitch;
       const depthReach = TUBE_SLICE_RADIUS_LIMIT * Math.hypot(depthX, sinPitch);
-      function sliceAt(z) {
+      function sliceAt(z, sides) {
         let slice = tubeSlices.get(z);
         if (!slice) {
-          slice = { centre: multiplayerTubeCenterline(z, activeCourse), points: null, faces: null };
+          slice = { centre: multiplayerTubeCenterline(z, activeCourse), sides, points: null, faces: null, end: null };
           tubeSlices.set(z, slice);
         }
         return slice;
@@ -7885,7 +7922,18 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       function addFace(face) {
         // Faces are wound outwards; the player only sees their inside surface.
-        if ((ship.x - face.x) * face.nx + (ship.altitude - face.y) * face.ny + (ship.z - face.z) * face.nz > 0) return;
+        if ((ship.x - face.x) * face.nx + (ship.altitude - face.y) * face.ny + (ship.z - face.z) * face.nz > 0) {
+          if (face.corners.length < 4) return;
+          // A twisted quad can expose one triangle at a bend. Its diagonal
+          // normal is the sum of the two triangle normals. Cull only if both
+          // face away, or a thin gap can appear along the shared rim.
+          const [a, b, c] = face.corners;
+          const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+          const vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+          const x = ship.x - a.x, y = ship.altitude - a.y, z = ship.z - a.z;
+          const first = x * (uy * vz - uz * vy) + y * (uz * vx - ux * vz) + z * (ux * vy - uy * vx);
+          if (first >= 0 && first <= x * face.nx + y * face.ny + z * face.nz) return;
+        }
         const view = cameraPoint(face.x, face.y, face.z, face.camera);
         face.camera = view;
         const farDepth = view.depth + face.radius;
@@ -7898,22 +7946,32 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         faces.push(face);
       }
 
-      function addSpan(z, endZ) {
-        const from = sliceAt(z);
-        const to = sliceAt(endZ);
+      function addSpan(z, endZ, sides) {
+        const from = sliceAt(z, sides);
+        const to = sliceAt(endZ, sides);
         if (behindEye(from) && behindEye(to)) return;
-        if (from.faces === null) {
-          from.points ??= makeTubePoints(from.centre, sides, activeCourse);
-          to.points ??= makeTubePoints(to.centre, sides, activeCourse);
+        if (from.end !== to.centre) {
+          from.points ??= makeTubePoints(from.centre, from.sides, activeCourse);
+          to.points ??= makeTubePoints(to.centre, to.sides, activeCourse);
+          from.end = to.centre;
           from.faces = [];
-          for (let side = 0; side < sides; side += 1) {
-            const next = (side + 1) % sides;
-            const corners = [from.points[side], from.points[next], to.points[next], to.points[side]];
-            const x = (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4;
-            const y = (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4;
-            const centreZ = (z + endZ) / 2;
+          // Walk the two rims in angular order. Equal angles give the usual
+          // quad. At a change of detail, triangles join every unmatched edge.
+          let i = 0, j = 0;
+          while (i < from.sides || j < to.sides) {
+            const order = (i + 1) * to.sides - (j + 1) * from.sides;
+            const a = from.points[i % from.sides];
+            const d = to.points[j % to.sides];
+            const angle = (i / from.sides + j / to.sides) / 2;
+            if (order <= 0) i++;
+            if (order >= 0) j++;
+            const b = from.points[i % from.sides];
+            const c = to.points[j % to.sides];
+            const corners = order === 0 ? [a, b, c, d] : order < 0 ? [a, b, d] : [a, c, d];
+            const x = corners.reduce((sum, p) => sum + p.x, 0) / corners.length;
+            const y = corners.reduce((sum, p) => sum + p.y, 0) / corners.length;
+            const centreZ = order === 0 ? (z + endZ) / 2 : order < 0 ? (2 * z + endZ) / 3 : (z + 2 * endZ) / 3;
             const radius = Math.max(...corners.map(point => Math.hypot(point.x - x, point.y - y, point.z - centreZ)));
-            const [a, b, c, d] = corners;
             const ax = c.x - a.x;
             const ay = c.y - a.y;
             const az = c.z - a.z;
@@ -7923,24 +7981,28 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
             const nx = ay * bz - az * by;
             const ny = az * bx - ax * bz;
             const nz = ax * by - ay * bx;
-            from.faces.push({ x, y, z: centreZ, corners, radius, nx, ny, nz, tint: rockTint(side, sides, centreZ) });
+            const midAngle = (angle + (i / from.sides + j / to.sides) / 2) / 2;
+            from.faces.push({ x, y, z: centreZ, corners, radius, nx, ny, nz, tint: rockTint(midAngle * sides - 0.5, sides, centreZ) });
           }
         }
         for (const face of from.faces) addFace(face);
       }
 
-      for (let z = first; z < last; z += step) {
+      for (let z = first, step; z < last; z += step) {
+        const section = tubeSections.get(Math.floor(z / sectionSize));
+        step = section.step;
+        const sides = section.sides;
         const endZ = Math.min(z + step, last);
         // Seeded courses follow a smooth curve, so evenly spaced slices keep
         // the same curvature without adding extra surfaces around each gate.
         if (activeCourse) {
-          addSpan(z, endZ);
+          addSpan(z, endZ, sides);
           continue;
         }
         const mid = (z + endZ) / 2;
         const joint = ringAt(Math.round(mid / MULTIPLAYER_GATE_SPACING), true);
         if (Math.abs(mid - joint.z) > joint.radius + step / 2) {
-          addSpan(z, endZ);
+          addSpan(z, endZ, sides);
           continue;
         }
         // The wall changes fastest at a bend where adjoining volumes meet.
@@ -7950,13 +8012,14 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
           inner[closest] = joint.z;
         }
         const slices = [z, ...inner, endZ];
-        for (let index = 0; index < slices.length - 1; index += 1) addSpan(slices[index], slices[index + 1]);
+        for (let index = 0; index < slices.length - 1; index += 1) addSpan(slices[index], slices[index + 1], sides);
       }
 
       // Close the drawn span with the same rock fog beyond the visibility
       // range. A long sightline can otherwise expose the canvas background.
       for (const z of [first, last]) {
-        const cap = sliceAt(z);
+        const cap = tubeSlices.get(z);
+        const { sides } = cap;
         if (behindEye(cap)) continue;
         cap.points ??= makeTubePoints(cap.centre, sides, activeCourse);
         const physical = z === MULTIPLAYER_TUBE_START_Z || z === MULTIPLAYER_TUBE_END_Z;
@@ -7971,7 +8034,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         }
       }
       for (const z of tubeSlices.keys()) {
-        if (z < first - step || z > last + step) tubeSlices.delete(z);
+        if (z < first || z > last) tubeSlices.delete(z);
       }
       faces.sort((firstFace, secondFace) => secondFace.depth - firstFace.depth);
       // The canvas rolls about (width / 2, middleY). Clip only outside the
@@ -8085,21 +8148,21 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       return patch.screen;
     }
 
-    function visible(point, screen = point.screen, exactTubeRay = false) {
+    function visible(point, screen = point.screen) {
       if (!screen || screen.depth > Math.max(roadRange, gateDrawRange, rivalRange)) return false;
       const samples = multiplayer ? Math.max(4, Math.ceil(screen.depth / 275)) : Math.max(18, Math.ceil(screen.depth / 1400));
       const cached = stillEye ? visibilityCache.get(point) : null;
       if (cached && cached.eye === eyeVersion && cached.samples === samples && cached.x === point.x && cached.y === point.y && cached.z === point.z) return cached.visible;
       // Keep the existing near-field occlusion accuracy even on light tiers;
       // extend sampling modestly only for the furthest high-quality objects.
-      let clear = exactTubeRay ? visibleTubePoint(point.x, point.y, point.z) : true;
-      if (!exactTubeRay) {
+      let clear = multiplayer ? visibleTubePoint(point.x, point.y, point.z) : true;
+      if (!multiplayer) {
         for (let sample = 1; sample <= samples; sample += 1) {
           const t = sample / (samples + 1);
           const x = mix(ship.x, point.x, t);
           const z = mix(ship.z, point.z, t);
           const y = mix(ship.altitude, point.y, t);
-          if (multiplayer ? multiplayerTubeClearance(x, y, z, activeCourse) < -8 : groundHeight(x, z) > y + 8) {
+          if (groundHeight(x, z) > y + 8) {
             clear = false;
             break;
           }
@@ -8111,31 +8174,38 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
     let tubeEyeClearance;
     function occludedTubeObject(x, y, z, radius) {
-      if (!activeCourse || Math.abs(z - ship.z) <= radius + 650) return false;
-      const direction = Math.sign(z - ship.z);
       const distance = Math.abs(z - ship.z);
-      const { x: originX, altitude: originY } = ship;
-      const spanBounds = tubeSpanBounds(activeCourse);
-      const dx = x - originX;
-      const dy = y - originY;
-      // Reject only when one complete cross-section is in the way of every
-      // ray to the object. A blocked centre alone can hide a visible ring arc.
+      if (!activeCourse || distance <= radius + 650) return false;
+      const direction = Math.sign(z - ship.z);
+      const { maxRadius, extraRadius, extraSlope } = tubeSpanBounds(activeCourse);
+      const dx = x - ship.x;
+      const dy = y - ship.altitude;
       for (let sample = 650; sample < distance - radius; sample += 650) {
         const station = ship.z + direction * sample;
         if (station <= MULTIPLAYER_TUBE_START_Z || station >= MULTIPLAYER_TUBE_END_Z) return true;
         const axis = multiplayerTubeCenterline(station, activeCourse);
-        const index = Math.floor((station - MULTIPLAYER_TUBE_START_Z) / MULTIPLAYER_GATE_SPACING);
-        const bounds = spanBounds[index];
-        const near = sample / (distance - radius);
-        const far = sample / (distance + radius);
-        const minX = Math.min((dx - radius) * near, (dx - radius) * far);
-        const maxX = Math.max((dx + radius) * near, (dx + radius) * far);
-        const minY = Math.min((dy - radius) * near, (dy - radius) * far);
-        const maxY = Math.max((dy + radius) * near, (dy + radius) * far);
-        const tubeX = axis.x - originX;
-        const tubeY = axis.y - originY;
-        if (minX > tubeX + bounds.x || maxX < tubeX - bounds.x
-          || minY > tubeY + bounds.y || maxY < tubeY - bounds.y) return true;
+        const t = sample / distance;
+        const sx = axis.x - ship.x;
+        const sy = axis.y - ship.altitude;
+        // Test along the direction from the tube axis to the eye-to-object ray.
+        const nx = dx * t - sx;
+        const ny = dy * t - sy;
+        const offsetSquared = nx * nx + ny * ny;
+        const width = Math.min(maxRadius, axis.radius + extraRadius) + 1;
+        const projectedRadius = radius * t;
+        if (offsetSquared <= (width + projectedRadius) ** 2) continue;
+        const offset = Math.sqrt(offsetSquared);
+        // At displacement dz the spline can move at most slope * |dz| along
+        // this direction, including the quadratic error. Adding a sphere's
+        // slice radius sqrt(width² - dz²) gives the following maximum.
+        const slope = Math.abs(nx * axis.slopeX + ny * axis.slopeY) / offset + extraSlope;
+        const limit = width * Math.sqrt(1 + slope * slope);
+        const gap = offset - limit;
+        if (gap <= projectedRadius) continue;
+        // The plane through the eye and this outer tangent must exclude the
+        // entire bounding sphere, including the rim nearest the camera.
+        const planeSlope = ((sx * nx + sy * ny) / offset + limit) / sample;
+        if (gap * gap > projectedRadius * projectedRadius * (1 + planeSlope * planeSlope)) return true;
       }
       return false;
     }
@@ -8175,28 +8245,93 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       return multiplayerTubeClearance(x, y, z, activeCourse);
     }
-    function visibleTubePoint(x, y, z) {
+    // For long projectile rays reuse the same cross-sections only in this view.
+    // Certify blocked rays using the outer bound from occludedTubeObject.
+    // Certify clear ones if the entire chord stays inside the local spheres.
+    // Ambiguous cases keep the regular wall trace.
+    let shotSlices;
+    function longShotVisibility(dx, dy, dz) {
+      const distance = Math.abs(dz);
+      if (distance < 2400 || distance > 12000 || !activeCourse) return;
+      const sign = Math.sign(dz);
+      const end = ship.z + dz;
+      if (end <= MULTIPLAYER_TUBE_START_Z + 10 || end >= MULTIPLAYER_TUBE_END_Z - 10) return;
+      const step = 420;
+      const { maxRadius, extraRadius, extraSlope } = tubeSpanBounds(activeCourse);
+      // For step h, axis chord error <= maxCurvature*h²/8. The radius
+      // can vary by at most maxRadiusSlope*h. Include the wall inset.
+      const guard = 10 + step * (extraRadius + step * extraSlope / 4) / maxRadius;
+      shotSlices ??= [];
+      let clear = true;
+      const ux = dx / distance, uy = dy / distance;
+      for (let offset = 0, i = sign > 0 ? 0 : 1; offset < distance; offset += step, i += 2) {
+        const a = shotSlices[i] ??= multiplayerTubeCenterline(ship.z + sign * offset, activeCourse);
+        const x = ship.x + ux * offset - a.x;
+        const y = ship.altitude + uy * offset - a.y;
+        const r2 = x * x + y * y;
+        if (r2 < (a.radius - guard) ** 2) continue;
+        clear = false;
+        const outerSq = (Math.min(maxRadius, a.radius + extraRadius) + 1) ** 2;
+        if (r2 <= outerSq) continue;
+        const slope = Math.abs(x * a.slopeX + y * a.slopeY) / Math.sqrt(r2) + extraSlope;
+        if (r2 > outerSq * (1 + slope * slope)) return false;
+      }
+      if (!clear) return;
+      const station = end / MULTIPLAYER_GATE_SPACING;
+      const i = Math.floor(station), t = station - i;
+      const span = activeCourse.spans[i + 1];
+      const x = ship.x + dx - position(span.x, t);
+      const y = ship.altitude + dy - position(span.y, t);
+      if (x*x + y*y < (position(span.radius, t) - guard) ** 2) return true;
+    }
+    // A clear ray also proves visibility within a narrow cylinder around it.
+    // Only reuse that proof in this view, for neighbouring effect vertices.
+    let rayX, rayY, rayZ, inverseRayLengthSq, clearRadiusSq = 0;
+    function visibleTubePoint(x, y, z, reuseRay = false) {
       const dx = x - ship.x;
       const dy = y - ship.altitude;
       const dz = z - ship.z;
-      const length = Math.hypot(dx, dy, dz);
+      if (reuseRay && clearRadiusSq > 0) {
+        const t = clamp((dx * rayX + dy * rayY + dz * rayZ) * inverseRayLengthSq, 0, 1);
+        if ((dx - rayX * t) ** 2 + (dy - rayY * t) ** 2 + (dz - rayZ * t) ** 2 < clearRadiusSq) return true;
+      }
+      const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
       tubeEyeClearance ??= multiplayerTubeClearance(ship.x, ship.altitude, ship.z, activeCourse);
+      if (length <= tubeEyeClearance - 6) return true;
+      if (reuseRay) {
+        const verdict = longShotVisibility(dx, dy, dz);
+        if (verdict !== undefined) return verdict;
+      }
       let distance = 0;
       let clearance = tubeEyeClearance;
+      let margin = clearance;
       // Step farther through the open centre, then sample closely near rock.
       // A small inset covers the finite ray step and keeps grazing strokes inside.
       for (let sample = 0; sample < 384; sample += 1) {
         if (clearance < 6) return false;
-        if (distance >= length) return true;
-        distance = Math.min(length, distance + Math.max(10, clearance * 0.85));
-        const t = distance / length;
-        clearance = tubeRayClearance(ship.x + dx * t, ship.altitude + dy * t, ship.z + dz * t);
+        if (distance >= length) {
+          if (reuseRay && margin > 7) {
+            rayX = dx; rayY = dy; rayZ = dz;
+            inverseRayLengthSq = 1 / (length * length);
+            clearRadiusSq = (margin - 7) ** 2;
+          }
+          return true;
+        }
+        const nextDistance = Math.min(length, distance + Math.max(10, clearance * 0.85));
+        const t = nextDistance / length;
+        const next = tubeRayClearance(ship.x + dx * t, ship.altitude + dy * t, ship.z + dz * t);
+        // Consecutive samples have clear spheres of radii a and b. Along
+        // their connecting segment the guaranteed margin is at least
+        // min(a, b, (a + b - separation) / 2).
+        if (reuseRay) margin = Math.min(margin, next, (clearance + next - (nextDistance - distance)) * 0.5);
+        clearance = next;
+        distance = nextDistance;
       }
       return false;
     }
 
-    function visibleScenePoint(x, y, z) {
-      if (multiplayer) return visibleTubePoint(x, y, z);
+    function visibleScenePoint(x, y, z, reuseRay = false) {
+      if (multiplayer) return visibleTubePoint(x, y, z, reuseRay);
       const distance = Math.hypot(x - ship.x, z - ship.z);
       const samples = Math.max(1, Math.ceil(distance / 120));
       for (let sample = 1; sample <= samples; sample += 1) {
@@ -8206,11 +8341,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       return true;
     }
 
-    function visibleSceneView(side, up, depth) {
+    function visibleSceneView(side, up, depth, reuseRay = false) {
       const forward = depth * cosPitch - up * sinPitch;
       return visibleScenePoint(ship.x + side * cosYaw + forward * sinYaw,
         ship.altitude + up * cosPitch + depth * sinPitch,
-        ship.z + forward * cosYaw - side * sinYaw);
+        ship.z + forward * cosYaw - side * sinYaw, reuseRay);
     }
 
     function canyonClipsRing(gate) {
@@ -8313,7 +8448,24 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillText('FINISH', x, y);
     }
 
-    function drawRepairRune({ x, y, radius, opacity }) {
+    function drawRepairRune({ x, y, depth, radius, opacity }, centre) {
+      // The centre was tested in addPickup. Clip the four screen-aligned
+      // tips back toward it if a wall cuts across the repair marker.
+      function extent(dx, dy) {
+        if (!multiplayer) return radius;
+        const side = (dx * cosRoll + dy * sinRoll) * depth / focal;
+        const up = (dx * sinRoll - dy * cosRoll) * depth / focal;
+        const clear = r => visibleSceneView(centre.side + side * r, centre.up + up * r, depth, true);
+        if (clear(radius)) return radius;
+        let inner = 0, outer = radius;
+        for (let i = 0; i < 3; i++) {
+          const mid = (inner + outer) / 2;
+          if (clear(mid)) inner = mid;
+          else outer = mid;
+        }
+        return inner;
+      }
+      const top = extent(0, -1), right = extent(1, 0), bottom = extent(0, 1), left = extent(-1, 0);
       const arm = radius * 0.41;
       context.save();
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -8323,19 +8475,19 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillStyle = '#132a24';
       context.strokeStyle = RUNE_TINT;
       context.beginPath();
-      context.moveTo(x, y - radius);
-      context.lineTo(x + radius, y);
-      context.lineTo(x, y + radius);
-      context.lineTo(x - radius, y);
+      context.moveTo(x, y - top);
+      context.lineTo(x + right, y);
+      context.lineTo(x, y + bottom);
+      context.lineTo(x - left, y);
       context.closePath();
       context.fill();
       context.stroke();
       context.lineCap = 'round';
       context.beginPath();
-      context.moveTo(x - arm, y);
-      context.lineTo(x + arm, y);
-      context.moveTo(x, y - arm);
-      context.lineTo(x, y + arm);
+      context.moveTo(x - Math.min(arm, left), y);
+      context.lineTo(x + Math.min(arm, right), y);
+      context.moveTo(x, y - Math.min(arm, top));
+      context.lineTo(x, y + Math.min(arm, bottom));
       context.stroke();
       context.restore();
     }
@@ -8392,9 +8544,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (!screen || screen.depth > gateDrawRange) return;
       const margin = gate.radius * focal / screen.depth * 3 + 32;
       if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) return;
-      // Without a wall mesh, test each ring centre once instead of ray marching
-      // every projected edge. Ship visibility and missile locks stay independent.
-      if ((!multiplayer || lightMirror) && !visible(gate, screen)) return;
+      // A ring can be partially visible around a bend even if its centre is
+      // hidden. Both multiplayer views clip the actual rim below.
+      if (!multiplayer && !visible(gate, screen)) return;
       gates.push({ gate, index, screen });
     }
     function addPickup(gate, repair) {
@@ -8424,7 +8576,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (opacity <= 0) return;
       const screen = { x, y, depth, radius, opacity };
       const clear = multiplayer || repair
-        ? visible(gate, screen, multiplayer) : visibleScenePoint(gate.x, gate.y, gate.z);
+        ? visible(gate, screen) : visibleScenePoint(gate.x, gate.y, gate.z);
       if (clear) gates.push({ gate, screen, centre, armed, isPickup: true, repair });
     }
     function addRune(index) {
@@ -8472,7 +8624,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         if (progress === 0) continue;
         const portalOpacity = progress * progress * (3 - 2 * progress);
         const centre = cameraPoint(x, y, z);
-        if (centre.depth + radius < NEAR_PLANE || centre.depth - radius > gateDrawRange) continue;
+        if (centre.depth + radius < NEAR_PLANE || centre.depth >= gateDrawRange) continue;
         const screen = perspective({ ...centre, depth: Math.max(NEAR_PLANE, centre.depth) });
         if (centre.depth > radius + NEAR_PLANE) {
           const margin = radius * focal / (centre.depth - radius) * 3 + 32;
@@ -8736,18 +8888,18 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       const { gate, index, isPortal, screen } = object;
       if (object.isPickup) {
-        if (object.repair) drawRepairRune(screen);
+        if (object.repair) drawRepairRune(screen, object.centre);
         else drawPowerupRune(gate, screen, object.centre, object.armed);
         continue;
       }
       const scale = focal / screen.depth;
       const isCourseRing = !isPortal;
-      const clipRing = !lightMirror && (multiplayer || (racingAI && canyonClipsRing(gate)));
+      const clipRing = multiplayer || (!lightMirror && racingAI && canyonClipsRing(gate));
       const passed = isCourseRing && ship.clearedRings.has(index);
       const isFinish = isCourseRing && ((showFinishGate && index === MULTIPLAYER_FINISH_INDEX) || (lastAIGate && !passed));
       const struck = isCourseRing && ship.touchingRings.has(index);
       const radius = multiplayer && isCourseRing ? gate.radius - gate.tube - 26 : gate.radius;
-      if (multiplayer && !lightMirror && !isFinish && occludedTubeObject(gate.x, gate.y, gate.z, radius)) continue;
+      if (multiplayer && occludedTubeObject(gate.x, gate.y, gate.z, radius)) continue;
       const projectedRadius = radius * scale;
       const reduceRing = trackDetailReduced && isCourseRing && !isFinish;
       const regularSides = clamp(Math.ceil(projectedRadius * 0.7), quality.ringMin, quality.ringMax);
@@ -8965,15 +9117,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillRect(0, 0, width, height);
     }
 
-    function appendVisibleSpan(tail, tip) {
+    function appendVisibleSpan(tail, tip, beginPath = false) {
       if (tip.depth < NEAR_PLANE && tail.depth < NEAR_PLANE) return false;
       const from = tail.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 0;
       const to = tip.depth < NEAR_PLANE ? (NEAR_PLANE - tail.depth) / (tip.depth - tail.depth) : 1;
       const view = t => ({ side: mix(tail.side, tip.side, t), up: mix(tail.up, tip.up, t), depth: mix(tail.depth, tip.depth, t) });
       const projectView = ({ side, up, depth }) => rolledPoint(side, up, depth);
-      const visiblePoint = ({ side, up, depth }) => visibleSceneView(side, up, depth);
-      const first = projectView(view(from));
-      const last = projectView(view(to));
+      const visiblePoint = ({ side, up, depth }) => visibleSceneView(side, up, depth, true);
+      const first = from === 0 ? (tail.screen ??= projectView(tail)) : projectView(view(from));
+      const last = to === 1 ? (tip.screen ??= projectView(tip)) : projectView(view(to));
       if (!clipStrokeSegment(first.x, first.y, last.x, last.y, -10, -10, width + 10, height + 10, strokeClip)) return false;
       let drawn = false;
 
@@ -8981,6 +9133,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         const a = projectView(view(fromT));
         const b = projectView(view(toT));
         if (!clipStrokeSegment(a.x, a.y, b.x, b.y, -10, -10, width + 10, height + 10, strokeClip)) return;
+        if (beginPath && !drawn) context.beginPath();
         context.moveTo(strokeClip[0], strokeClip[1]);
         context.lineTo(strokeClip[2], strokeClip[3]);
         drawn = true;
@@ -9006,17 +9159,26 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       // Each shape owns its view-space vertices for this frame. Share only
       // original endpoints, never intersections with the near plane.
       const firstVisible = from === 0 ? (tail.visible ?? visiblePoint(tail)) : visiblePoint(view(from));
-      const middleVisible = visiblePoint(view(middle));
       const lastVisible = to === 1 ? (tip.visible = visiblePoint(tip)) : visiblePoint(view(to));
+      const middleVisible = visiblePoint(view(middle));
+      if (firstVisible && middleVisible && lastVisible) {
+        // The viewport-clipped endpoints above are still valid. One path
+        // replaces two adjacent strokes sharing the same midpoint.
+        if (beginPath) context.beginPath();
+        context.moveTo(strokeClip[0], strokeClip[1]);
+        context.lineTo(strokeClip[2], strokeClip[3]);
+        return true;
+      }
       traceSpan(from, middle, firstVisible, middleVisible);
       traceSpan(middle, to, middleVisible, lastVisible);
       return drawn;
     }
 
-    function combatTip({ side, up, depth }) {
-      if (depth < NEAR_PLANE) return null;
-      const tip = rolledPoint(side, up, depth);
-      if (tip.x < 0 || tip.x >= width || tip.y < 0 || tip.y >= height || !visibleSceneView(side, up, depth)) return null;
+    function combatTip({ side, up, depth, visible, screen }) {
+      if (depth < NEAR_PLANE || visible === false) return null;
+      const tip = screen ?? rolledPoint(side, up, depth);
+      if (tip.x < 0 || tip.x >= width || tip.y < 0 || tip.y >= height
+        || !(visible ?? visibleSceneView(side, up, depth, true))) return null;
       return tip;
     }
 
@@ -9071,9 +9233,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const tailTime = Math.max(0, tipTime - trail * fade);
       const boltView = time => cameraPoint(bolt.x + bolt.vx * time, bolt.altitude + bolt.vy * time, bolt.z + bolt.vz * time);
       const tip = boltView(tipTime);
+      const line = appendVisibleSpan(boltView(tailTime), tip, true);
+      const screenTip = combatTip(tip);
+      if (!line && !screenTip) return;
       context.globalAlpha = fade;
-      context.beginPath();
-      if (appendVisibleSpan(boltView(tailTime), tip)) {
+      if (line) {
         context.lineWidth = rearView ? 2 : 3.5;
         context.strokeStyle = LASER_EDGE;
         context.stroke();
@@ -9081,7 +9245,6 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         context.strokeStyle = LASER_CORE;
         context.stroke();
       }
-      const screenTip = combatTip(tip);
       if (screenTip) {
         context.fillStyle = LASER_CORE;
         context.beginPath();
@@ -9173,6 +9336,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         const impact = flight ? missilePosition(flight, flight.endTime - flight.startTime) : latest;
         drawMissileImpact(impact, serverTime - shot.endTime, wallImpact, shot.id);
       }
+      // Sparks outlive the trail. Do not resample an invisible flight path.
+      if (serverTime >= shot.endTime + LASER_TRAIL_MS) return;
       const end = Math.min(serverTime, shot.endTime, flight ? flight.endTime : latest.time + MISSILE_MAX_PREDICTION_MS);
       if (end < firstTime) return;
       const start = Math.max(firstTime, serverTime - MISSILE_TRAIL_MS);
@@ -9195,14 +9360,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
 
       const fade = clamp((shot.endTime + LASER_TRAIL_MS - serverTime) / LASER_TRAIL_MS, 0, 1);
-      const segments = rearView ? 3 : 6;
+      const segments = rearView ? 3 : trackDetailReduced || qualityLevel === 0 ? 4 : 6;
       const split = Math.floor(segments / 2);
       let previous = missileView(start);
       let tip;
       for (let segment = 1; segment <= segments; segment += 1) {
         const point = missileView(mix(start, end, segment / segments));
-        context.beginPath();
-        if (appendVisibleSpan(previous, point)) {
+        if (appendVisibleSpan(previous, point, true)) {
           context.globalAlpha = fade * mix(0.12, 0.88, segment / segments);
           context.strokeStyle = MISSILE_EDGE;
           context.lineWidth = (rearView ? 2.6 : 5.4) * mix(0.22, 1, segment / segments);
@@ -9216,10 +9380,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         if (segment === segments) tip = { point, previous };
         previous = point;
       }
-      const head = combatTip(tip.point);
-      if (head && serverTime <= shot.endTime) {
+      const head = serverTime <= shot.endTime && combatTip(tip.point);
+      if (head) {
         const behind = tip.previous.depth >= NEAR_PLANE
-          ? rolledPoint(tip.previous.side, tip.previous.up, tip.previous.depth) : head;
+          ? tip.previous.screen ?? rolledPoint(tip.previous.side, tip.previous.up, tip.previous.depth) : head;
         const angle = Math.atan2(head.y - behind.y, head.x - behind.x);
         const dx = Math.cos(angle);
         const dy = Math.sin(angle);
@@ -10475,7 +10639,7 @@ return {pilotColorsFor, createCourseMap};
 
 const adaptiveGraphics = (() => {
 const QUALITY_NAMES = ['Minimum', 'Low', 'Medium', 'High', 'Ultra'];
-const FRAME_INTERVAL = 1000 / 60;
+const DEFAULT_FPS_LIMIT = 60;
 
 const SAMPLE_MS = 400;
 const UPGRADE_MS = 8000;
@@ -10647,7 +10811,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
   };
 }
 
-return {QUALITY_NAMES, FRAME_INTERVAL, createAdaptiveGraphics};
+return {QUALITY_NAMES, DEFAULT_FPS_LIMIT, createAdaptiveGraphics};
 })();
 
 const authConfig = (() => {
@@ -11855,7 +12019,7 @@ const { createAIRivals, normalizeAISkill, setAIRivalSkill, updateAIPilot } = gam
 const { createAICombat } = aiCombatModule;
 const { createAIRunes } = aiRunesModule;
 const { createCourseMap, pilotColorsFor } = courseMapModule;
-const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
+const { DEFAULT_FPS_LIMIT, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
 const { normalizeCraftModelId } = craftModels;
 const { createAccountMenu } = accounts;
 const { createMultiplayer, MISSILE_IMPACT_MS, MULTIPLAYER_API_ORIGIN, MULTIPLAYER_FALLBACK_ORIGIN } = multiplayer;
@@ -11877,6 +12041,8 @@ const cockpitSparks = document.querySelector('#cockpit-sparks');
 const shell = document.querySelector('.site-shell');
 const topbar = document.querySelector('.topbar');
 const settingsToggle = document.querySelector('#settings-toggle');
+const fpsLimitInput = document.querySelector('#fps-limit');
+const fpsSlider = document.querySelector('#fps-slider');
 const menuToggle = document.querySelector('#menu-toggle');
 const shipModelSelect = document.querySelector('#ship-model');
 const invertPitchInput = document.querySelector('#invert-pitch');
@@ -11989,6 +12155,7 @@ const SHIP_MODEL_STORAGE_KEY = 'helios-ship-model';
 const DEFAULT_ROOM_STORAGE_KEY = 'helios-default-room';
 const AUTO_RECOVERY_STORAGE_KEY = 'helios-auto-recovery';
 const INVERT_PITCH_STORAGE_KEY = 'helios-invert-pitch';
+const FPS_LIMIT_STORAGE_KEY = 'helios-fps-limit';
 const BOT_AGGRESSION_STORAGE_KEY = 'helios-bot-aggression';
 const BOT_SKILL_STORAGE_KEY = 'helios-bot-skill';
 const MAX_ROOM_BOTS = 5;
@@ -11998,7 +12165,10 @@ let defaultRoomCode = '';
 let botCount = 0;
 let botAggression = 3;
 let botSkill = 3;
+let fpsLimit = DEFAULT_FPS_LIMIT;
 try {
+  const savedLimit = Number(localStorage.getItem(FPS_LIMIT_STORAGE_KEY));
+  if (Number.isInteger(savedLimit) && savedLimit >= 1 && savedLimit <= 90) fpsLimit = savedLimit;
   selectedShipModel = normalizeCraftModelId(localStorage.getItem(SHIP_MODEL_STORAGE_KEY));
   const rememberedCode = localStorage.getItem(DEFAULT_ROOM_STORAGE_KEY)?.trim().toUpperCase();
   if (ROOM_CODE_PATTERN.test(rememberedCode)) defaultRoomCode = rememberedCode;
@@ -12010,6 +12180,7 @@ try {
   // The next room can still use the in-memory choice if storage is unavailable.
 }
 shipModelSelect.value = selectedShipModel;
+fpsLimitInput.value = fpsSlider.value = String(fpsLimit);
 defaultRoomInput.value = defaultRoomCode;
 botAggressionSelect.value = String(botAggression);
 botSkillSelect.value = String(botSkill);
@@ -13352,7 +13523,7 @@ function updateRoomFlight(delta) {
 }
 
 function cameraForFrame(moving) {
-  if (!moving || !room.poseRelay || !cameraChanges || cameraFlight !== flight) return flight;
+  if (!moving || !cameraChanges || cameraFlight !== flight) return flight;
   const alpha = clamp(flightTime / FLIGHT_STEP, 0, 1);
   Object.assign(renderCamera, flight);
   for (const field of CAMERA_FIELDS) {
@@ -13365,8 +13536,8 @@ function cameraForFrame(moving) {
 }
 
 function drawFrame(time, moving) {
-  // Absorb small compositor timing shifts so a nominal 60 Hz display does not miss a whole frame.
-  if (!sceneDirty || (nextDrawTime !== undefined && time < nextDrawTime - DRAW_DEADLINE_TOLERANCE_MS)) return;
+  // Let the final stationary frame through even at a very low custom cap.
+  if (!sceneDirty || (moving && nextDrawTime !== undefined && time < nextDrawTime - DRAW_DEADLINE_TOLERANCE_MS)) return;
   const drawStart = performance.now();
   if (drawnQuality !== graphics.level) {
     drawnQuality = graphics.level;
@@ -13419,7 +13590,8 @@ function drawFrame(time, moving) {
   updateCockpitOpacity();
   const renderTime = performance.now() - drawStart;
   const deadline = nextDrawTime ?? time;
-  nextDrawTime = deadline + (1 + Math.max(0, Math.floor((time - deadline) / FRAME_INTERVAL))) * FRAME_INTERVAL;
+  const interval = 1000 / fpsLimit;
+  nextDrawTime = moving ? deadline + (1 + Math.max(0, Math.floor((time - deadline) / interval))) * interval : undefined;
   const qualityChanged = moving && previousDrawTime !== undefined && graphics.observe(time - previousDrawTime, renderTime);
   sceneDirty = Boolean(renderer.portalsAnimating || renderer.minesAnimating || qualityChanged);
   previousDrawTime = moving ? time : undefined;
@@ -13447,6 +13619,8 @@ function frame(time, display = true) {
   previousTime = time;
   const relay = room.poseRelay;
   const input = room.active ? readRoomInput() : controls.read();
+  // Keep the same 60 Hz simulation and interpolate the cockpit between ticks.
+  const smoothCamera = relay || (!room.active && fpsLimit > 60);
   const activeInput = !flight.crashState && Object.values(input).some(value => value !== 0);
   const wasMoving = sceneIsMoving();
   if (room.active) updateRoomFlight(delta);
@@ -13457,7 +13631,7 @@ function frame(time, display = true) {
     // Local flight controls are independent of drawing and network updates.
     while (!finishView && flightTime + 1e-9 >= FLIGHT_STEP) {
       const wasTouchingTube = flight.tubeContact;
-      if (relay) {
+      if (smoothCamera) {
         cameraFlight = flight;
         for (const field of CAMERA_FIELDS) cameraBeforeStep[field] = flight[field];
       }
@@ -13467,9 +13641,9 @@ function frame(time, display = true) {
         if (display) drawFrame(time, false);
         return;
       }
-      if (relay) {
+      if (smoothCamera) {
         // Snap to the post-impact pose, then resume interpolation on the next step.
-        const rebounded = roomCourse?.version >= 3 && flight.tubeContact && !wasTouchingTube;
+        const rebounded = relay && roomCourse?.version >= 3 && flight.tubeContact && !wasTouchingTube;
         cameraChanges = !rebounded && cameraFlight === flight && CAMERA_FIELDS.some(field => cameraBeforeStep[field] !== flight[field]);
       }
       flightTime = Math.max(0, flightTime - FLIGHT_STEP);
@@ -13481,7 +13655,7 @@ function frame(time, display = true) {
   else flightAudio.thrust(flight.speed / MAX_SPEED, input.throttle, flight.hull);
   const moving = sceneIsMoving();
   if (combatWasOnScreen && !moving) sceneDirty = true;
-  sceneDirty ||= relay && !finishView && cameraChanges;
+  sceneDirty ||= smoothCamera && !finishView && cameraChanges;
   if (!moving && !activeInput && previousDrawTime !== undefined) {
     previousDrawTime = undefined;
     graphics.reset();
@@ -13535,6 +13709,22 @@ menuToggle.addEventListener('click', () => {
   }
 });
 settingsToggle.addEventListener('click', () => toggleMenu(settingsMenu, settingsToggle));
+function setFpsLimit(value) {
+  const requested = Number(value);
+  const limit = value !== '' && Number.isFinite(requested) ? clamp(Math.round(requested), 1, 90) : fpsLimit;
+  fpsLimitInput.value = fpsSlider.value = String(limit);
+  if (limit === fpsLimit) return;
+  fpsLimit = limit;
+  try { localStorage.setItem(FPS_LIMIT_STORAGE_KEY, String(limit)); } catch {}
+  nextDrawTime = previousDrawTime = undefined;
+  cameraFlight = null;
+  cameraChanges = false;
+  graphics.reset();
+  updateFpsReadout();
+  redraw();
+}
+fpsSlider.addEventListener('input', () => setFpsLimit(fpsSlider.value));
+fpsLimitInput.addEventListener('change', () => setFpsLimit(fpsLimitInput.value));
 shipModelSelect.addEventListener('change', () => {
   selectedShipModel = normalizeCraftModelId(shipModelSelect.value);
   try {
