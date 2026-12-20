@@ -693,6 +693,29 @@ input {
   font-weight: 700;
 }
 
+.race-roster-list li:has(.crown-bounty) {
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  color: #ffe7a0;
+}
+
+.crown-bounty {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 2px;
+  color: #ffda66;
+  background: linear-gradient(90deg, #ffca50 var(--crown-progress), #725625 var(--crown-progress)) bottom / 100% 1px no-repeat;
+  font-variant-numeric: tabular-nums;
+}
+
+.crown-bounty::before {
+  content: "";
+  width: 13px;
+  height: 10px;
+  background: linear-gradient(#fff4ad, #ffc442);
+  clip-path: polygon(0 13%, 29% 43%, 50% 0, 71% 43%, 100% 13%, 87% 78%, 13% 78%, 13% 87%, 87% 87%, 87% 100%, 13% 100%);
+}
+
 .race-roster-list li::before {
   align-self: center;
   width: 8px;
@@ -1394,6 +1417,11 @@ input {
   background: #351e22f2;
 }
 
+.powerup-nitro {
+  color: #68dfff;
+  background: #042541f2;
+}
+
 .powerup-timer svg {
   width: 14px;
   height: 14px;
@@ -1433,6 +1461,7 @@ input {
 
 #rune-feedback [data-kind="shield"] { color: #ffb469; }
 #rune-feedback [data-kind="overdrive"] { color: #ff8983; }
+#rune-feedback [data-kind="nitro"] { color: #68dfff; }
 #rune-feedback [data-kind="mine"] { color: #e0a7ff; }
 
 #rune-feedback span::before,
@@ -2169,6 +2198,28 @@ input {
   box-shadow: 0 0 7px #a7dfd533;
 }
 
+.is-nitro .control-circle {
+  border-color: #68dfff;
+  background: radial-gradient(circle, #073b5a, #071f38 68%);
+  box-shadow: 0 0 0 3px #062134, 0 0 0 4px #68dfff, 0 0 23px 4px #1ca9ffb5, inset 0 0 20px #1cbaff9e;
+}
+
+.is-nitro .control-circle::after {
+  border-block-color: #d0faff;
+}
+
+.is-nitro .stick-thumb {
+  background: radial-gradient(circle at 40% 25%, #8eeaff, #168bcc 60%, #073560);
+  border-color: #c2f8ff;
+  box-shadow: 0 0 16px #21c5ff, inset 0 2px 5px #b4eeff87;
+}
+
+.is-nitro .stick-thumb span {
+  background: #dbfbff;
+  border-color: #fff;
+  box-shadow: 0 0 9px #86eeff;
+}
+
 .alternate-keys {
   color: #526f7b;
   font-size: 6px;
@@ -2492,8 +2543,40 @@ input {
   color: #ffc98e;
 }
 
-#ai-finish-exit {
+#ai-finish-exit,
+.result-actions:has(#multiplayer-new-crew:not([hidden])) #training-restart {
   background: transparent;
+}
+
+#multiplayer-new-crew {
+  background: #16394b;
+  border-color: #6699b0;
+}
+
+#multiplayer-new-crew:hover {
+  background: #214d63;
+}
+
+#multiplayer-rematch:disabled {
+  cursor: default;
+  color: #a5dbc9;
+  background: #173c39;
+}
+
+@media (max-width: 480px) {
+  .result-actions:has(#multiplayer-new-crew:not([hidden])) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .result-actions:has(#multiplayer-new-crew:not([hidden])) .training-restart {
+    margin: 0;
+    padding-inline: 4px;
+  }
+  .result-actions:has(#multiplayer-new-crew:not([hidden])) #training-restart {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-height: 450px) {
@@ -3713,6 +3796,10 @@ input {
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 1 11 11-11 11L1 12 12 1Z"/><path d="M12 12c-1.7-2.4-2.8-3.2-4-3.2-1.8 0-3 1.3-3 3.2s1.2 3.2 3 3.2c1.2 0 2.3-.8 4-3.2s2.8-3.2 4-3.2c1.8 0 3 1.3 3 3.2s-1.2 3.2-3 3.2c-1.2 0-2.3-.8-4-3.2Z"/></svg>
             <span><strong id="overdrive-powerup-time">15</strong>s</span>
           </div>
+          <div class="powerup-timer powerup-nitro" id="nitro-powerup" role="timer" aria-label="Nitro time remaining" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 1 11 11-11 11L1 12 12 1Z"/><path d="m8 11 4-4 4 4m-8 5 4-4 4 4"/></svg>
+            <span>NITRO <strong id="nitro-powerup-time">10</strong>s</span>
+          </div>
         </section>
         <section class="race-hud" id="multiplayer-roster" aria-label="Match pilots" hidden>
           <h2 id="multiplayer-roster-heading">RACE STANDINGS</h2>
@@ -3853,6 +3940,8 @@ input {
               </div>
             </section>
             <div class="result-actions">
+              <button class="training-restart" id="multiplayer-rematch" type="button" title="Return to this room with the same pilots" hidden>Rematch</button>
+              <button class="training-restart" id="multiplayer-new-crew" type="button" title="Leave this room and choose a new crew" hidden>New crew</button>
               <button class="training-restart" id="training-restart" type="button">Train again</button>
               <button class="training-restart" id="ai-finish-exit" type="button" hidden>Back to flight</button>
             </div>
@@ -3927,6 +4016,7 @@ const CANYON_FLOOR_HALF_WIDTH = 420;
 const MAX_RING_RADIUS = 426;
 const MAX_HULL = 100;
 const POWERUP_DURATION_MS = 15000;
+const NITRO_DURATION_MS = 10000;
 const MINE_BLAST_MS = 900;
 const MINE_BLAST_RADIUS = 900;
 const MULTIPLAYER_RING_COUNT = 20;
@@ -4056,9 +4146,11 @@ const POWERUP_STATIONS = [
   [36, 'overdrive'], [44, 'shield'], [52, 'overdrive'], [61, 'overdrive'],
   // Append new pickups so existing network IDs stay stable.
   [9, 'mine'], [31, 'mine'], [57, 'mine'],
+  [16, 'nitro'], [33.5, 'nitro'], [48, 'nitro'],
 ];
 const coursePowerups = new WeakMap();
-let legacyPowerups;
+const oldCoursePowerups = new WeakMap();
+const defaultCourseKey = {};
 
 // Race AI uses distance along the curve rather than world Z. Tabulate the
 // arc length once so gates, the race line and the standings share one scale.
@@ -4541,13 +4633,17 @@ function aiRepairRunes(count) {
   return aiRepairs.get(count);
 }
 
-function multiplayerPowerups(course = null) {
-  const cached = course ? coursePowerups.get(course) : legacyPowerups;
+function multiplayerPowerups(course = null, withNitro = true) {
+  // During a rolling server update the old server still tests the original
+  // center-lane pickup positions. Draw exactly what that server can award.
+  const cache = withNitro ? coursePowerups : oldCoursePowerups;
+  const cached = cache.get(course ?? defaultCourseKey);
   if (cached) return cached;
   const seed = course?.seed ?? 0;
   // Keep the final pickup more than 50 km from the finish, even at the
   // maximum speed along the course, and offset them from repair runes.
-  const powerups = POWERUP_STATIONS.map(([index, kind], id) => {
+  const stations = withNitro ? POWERUP_STATIONS : POWERUP_STATIONS.filter(([, kind]) => kind !== 'nitro');
+  const powerups = stations.map(([index, kind], id) => {
     const station = (index + 0.20 + 0.07 * cellValue(index, seed)) * MULTIPLAYER_GATE_SPACING;
     const center = multiplayerTubeCenterline(station, course);
     const before = multiplayerTubeCenterline(station - 1, course);
@@ -4556,8 +4652,14 @@ function multiplayerPowerups(course = null) {
     const dz = after.z - before.z;
     const heading = Math.atan2(dx, dz);
     const pitch = Math.atan2(after.y - before.y, Math.hypot(dx, dz));
-    const side = (95 + 55 * cellValue(index + 271, seed)) * (id % 2 === 0 ? 1 : -1);
     const height = (cellValue(index - 513, seed) - 0.5) * 190;
+    // Keep the entire capture zone plus a steering margin inside the wall,
+    // following the local width and bank of each randomly generated bend.
+    const inset = runeCaptureRadius({ radius: POWERUP_RADIUS }) + 25;
+    const offset = withNitro && kind !== 'mine'
+      ? Math.sqrt((center.radius - inset) ** 2 - height ** 2)
+      : 95 + 55 * cellValue(index + 271, seed);
+    const side = offset * (id % 2 === 0 ? 1 : -1);
     return {
       id, kind,
       x: center.x + Math.cos(heading) * side,
@@ -4566,8 +4668,7 @@ function multiplayerPowerups(course = null) {
       radius: POWERUP_RADIUS, heading, pitch,
     };
   });
-  if (course) coursePowerups.set(course, powerups);
-  else legacyPowerups = powerups;
+  cache.set(course ?? defaultCourseKey, powerups);
   return powerups;
 }
 
@@ -4625,7 +4726,7 @@ function createFlightState(multiplayer = false, course = null) {
     slipstreamBoost: 0,
     cameraFov: BASE_FOV,
     clearance, trackOffset: 0,
-    hull: MAX_HULL, damageParticipants: 0, damageFlash: 0, hullWarning: '', shieldRemainingMs: 0,
+    hull: MAX_HULL, damageParticipants: 0, damageFlash: 0, hullWarning: '', shieldRemainingMs: 0, nitroRemainingMs: 0,
     impactX: 0, impactY: -1,
     groundContact: false, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
     clearedRings: new Set(), missedRings: new Set(), collectedRunes: new Set(),
@@ -4959,7 +5060,7 @@ function updateRings(state, previous, multiplayer, course) {
     const sideStart = ring.rightX * dx + ring.rightZ * dz;
     const sideDelta = ring.rightX * pathX + ring.rightZ * pathZ;
     const radiusAt = (t) => Math.hypot(sideStart + sideDelta * t, dy + pathY * t);
-    // The first multiplayer ring doubles as the starting grid. Award it when
+    // The first multiplayer ring doubles as the starting grid. Count it when
     // a craft leaves the plane heading into the course.
     const startsAtGate = multiplayer && index === 0 && planeStart === 0 && planeEnd > 0;
     const forwardCrossing = startsAtGate || (planeStart < 0 && planeEnd >= 0);
@@ -5001,8 +5102,10 @@ function updateRings(state, previous, multiplayer, course) {
     } else if (throughOpening && (!racingAI || forwardCrossing) && !state.clearedRings.has(index)) {
       state.streak += 1;
       state.clearedRings.add(index);
-      state.pointsAwarded = state.streak * 10;
-      state.score += state.pointsAwarded;
+      if (!multiplayer) {
+        state.pointsAwarded = state.streak * 10;
+        state.score += state.pointsAwarded;
+      }
     }
   }
   state.touchingRings = touching;
@@ -5040,6 +5143,9 @@ function updateRunes(state, previous, multiplayer, course) {
     const t = lengthSquared ? clamp((x * dx + y * dy + z * dz) / lengthSquared, 0, 1) : 0;
     if (Math.hypot(x - dx * t, y - dy * t, z - dz * t) > reach) continue;
     state.repaired = Math.min(REPAIR_AMOUNT, MAX_HULL - state.hull);
+    // Keep the latest heal until the next network sample, even if several
+    // physics steps run between polls. A full-hull flyby never reaches here.
+    if (multiplayer) state.repairPickup = { id: index, hullBefore: state.hull };
     state.hull += state.repaired;
     state.collectedRunes.add(index);
     break;
@@ -5081,7 +5187,7 @@ function findSlipstreamLeader(ship, pilots) {
   return leader;
 }
 
-function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true, shieldMsAtStepEnd) {
+function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true, shieldMsAtStepEnd, nitroMsAtStepEnd) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
   // Online pilots and bots use the same absolute expiry as the hit events.
@@ -5090,6 +5196,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     const remaining = state.shieldRemainingMs - dt * 1000;
     state.shieldRemainingMs = remaining > 1e-6 ? remaining : 0;
   }
+  const nitro = nitroMsAtStepEnd != null ? nitroMsAtStepEnd > 0 : state.nitroRemainingMs > 0;
+  const remainingNitro = nitroMsAtStepEnd ?? (state.nitroRemainingMs - dt * 1000);
+  state.nitroRemainingMs = remainingNitro > 1e-6 ? remainingNitro : 0;
   state.damageFlash = Math.max(0, state.damageFlash - dt);
   state.pointsAwarded = 0;
   state.repaired = 0;
@@ -5109,14 +5218,14 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const rolloff = engineSpeed / THRUST_ROLLOFF_SPEED;
   const availableAcceleration = HIGH_SPEED_ACCELERATION
     + (LAUNCH_ACCELERATION - HIGH_SPEED_ACCELERATION) / (1 + rolloff * rolloff * rolloff);
-  const accelerationRate = input.throttle < 0 ? BRAKING : availableAcceleration;
+  const accelerationRate = input.throttle < 0 ? BRAKING : availableAcceleration * (nitro ? 2 : 1);
   const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, 0, MAX_SPEED);
   const targetBoost = input.throttle < 0 || state.groundContact ? 0
     : SLIPSTREAM_GAIN * wakeStrength(state, leader) * smoothStep(55, 180, drivenSpeed);
   const boost = previousBoost + (targetBoost - previousBoost) * (1 - Math.exp(-3 * dt));
   state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, MAX_SPEED - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
-  const steering = 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
+  const steering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
   state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
   state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt * steering, -MAX_PITCH, MAX_PITCH);
   const quickDodge = directionalDodge || course?.version >= 3;
@@ -5205,7 +5314,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, BOT_NAMES, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, MINE_BLAST_MS, MINE_BLAST_RADIUS, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, runeCaptureRadius, runeContact, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, mineBlast, mineImpact, applyMineHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, BOT_NAMES, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, NITRO_DURATION_MS, MINE_BLAST_MS, MINE_BLAST_RADIUS, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, runeCaptureRadius, runeContact, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, mineBlast, mineImpact, applyMineHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -5526,7 +5635,7 @@ return {isRightControl, createFlightControls};
 
 const gameSoundSamples = (() => {
 const TAU = 2 * Math.PI;
-const durations = { turbine: 1.8, missile: 1.12, laser: 0.34, missileHit: 1.28, laserHit: 0.48 };
+const durations = { turbine: 1.8, missile: 1.12, laser: 0.34, missileHit: 1.28, laserHit: 0.48, hullAlarm: 1.45 };
 
 // Seeded air noise split into a low rumble, a broad body and a bright hiss.
 function airFilter(rate) {
@@ -5607,6 +5716,18 @@ function laserHit(t, noise) {
     + Math.sin(sweep(t, 320, 112, 58)) * Math.exp(-25 * t);
 }
 
+// Two rising cockpit tones followed by a quiet gap for weapons and engine sounds.
+function hullAlarm(t) {
+  const second = t >= 0.27;
+  const age = second ? t - 0.27 : t;
+  const length = second ? 0.24 : 0.18;
+  if (age >= length) return 0;
+  const note = second ? 825 : 620;
+  const phase = sweep(age, note * 0.91, note, 60);
+  const envelope = Math.min(1, age / 0.012, (length - age) / 0.055);
+  return envelope * (0.61 * Math.sin(phase) + 0.12 * Math.sin(2 * phase));
+}
+
 function synthFlightSound(kind, sampleRate = 24000) {
   if (!Object.hasOwn(durations, kind)) throw new RangeError('Unknown flight sound');
   const samples = new Float32Array(Math.round(sampleRate * durations[kind]));
@@ -5614,7 +5735,7 @@ function synthFlightSound(kind, sampleRate = 24000) {
   if (kind === 'turbine') {
     turbine(samples, noise);
   } else {
-    const voice = { laser, missile, laserHit, missileHit }[kind];
+    const voice = { laser, missile, laserHit, missileHit, hullAlarm }[kind];
     for (let i = 0; i < samples.length; i++) {
       noise.step();
       const t = i / sampleRate;
@@ -5639,7 +5760,7 @@ function createFlightAudio(document, window) {
   toggle.checked = true;
   try { toggle.checked = localStorage.getItem(storageKey) !== 'off'; } catch {}
   const Audio = window.AudioContext || window.webkitAudioContext;
-  let context, master, engine, engineVolume, scope;
+  let context, master, engine, engineVolume, alarm, alarmVolume, scope;
   let nextEngineUpdate = 0;
   const buffers = new Map();
   const lastPlayed = new Map();
@@ -5665,7 +5786,7 @@ function createFlightAudio(document, window) {
         master.connect(context.destination);
         // Prepare one short clip per idle slot instead of stalling the first volley.
         if (window.requestIdleCallback) {
-          const queue = ['turbine', 'laser', 'missile', 'laserHit', 'missileHit'];
+          const queue = ['turbine', 'laser', 'missile', 'laserHit', 'missileHit', 'hullAlarm'];
           const prepare = () => {
             if (!toggle.checked || document.hidden) return;
             getBuffer(queue.shift());
@@ -5682,7 +5803,30 @@ function createFlightAudio(document, window) {
     }
   }
 
+  function updateAlarm(critical) {
+    if (critical === Boolean(alarm)) return;
+    if (!critical) {
+      alarmVolume.gain.setTargetAtTime(0, context.currentTime, 0.012);
+      alarm.stop(context.currentTime + 0.06);
+      alarm = null;
+      return;
+    }
+    alarmVolume = context.createGain();
+    alarmVolume.gain.value = 0.46;
+    alarmVolume.connect(master);
+    alarm = context.createBufferSource();
+    alarm.buffer = getBuffer('hullAlarm');
+    alarm.loop = true;
+    alarm.connect(alarmVolume);
+    alarm.start();
+  }
+
   function stopEngine() {
+    updateAlarm(false);
+    stopTurbine();
+  }
+
+  function stopTurbine() {
     if (!engine) return;
     engineVolume.gain.setTargetAtTime(0, context.currentTime, 0.045);
     engine.stop(context.currentTime + 0.25);
@@ -5711,9 +5855,14 @@ function createFlightAudio(document, window) {
     syncVolume();
   });
 
-  function thrust(speed, throttle) {
-    if (!master || !toggle.checked || document.hidden || (speed < 0.001 && throttle <= 0)) {
+  function thrust(speed, throttle, hull = 100) {
+    if (!master || !toggle.checked || document.hidden) {
       stopEngine();
+      return;
+    }
+    updateAlarm(hull > 0 && hull < 15);
+    if (speed < 0.001 && throttle <= 0) {
+      stopTurbine();
       return;
     }
     const now = context.currentTime;
@@ -6305,6 +6454,7 @@ const OVERDRIVE_MARK = Array.from({ length: 17 }, (_, index) => {
   const angle = index * TAU / 16;
   return [0.56 * Math.sin(angle), 0.22 * Math.sin(angle * 2)];
 });
+const NITRO_CHEVRONS = [0.46, 0.04].map(top => [[-0.36, top - 0.32], [0, top], [0.36, top - 0.32]]);
 const MINE_SPIKES = Array.from({ length: 8 }, (_, index) => {
   const angle = index * TAU / 8;
   return [0.28, 0.54].map(radius => [radius * Math.cos(angle), radius * Math.sin(angle)]);
@@ -6322,6 +6472,7 @@ const ARMED_TINT = '#ff667f';
 const POWERUP_STYLE = {
   shield: { tint: '#ffb469', edge: '#38261a', shapes: [RUNE_DIAMOND, SHIELD_MARK] },
   overdrive: { tint: '#ff8983', edge: '#351e22', shapes: [RUNE_DIAMOND, OVERDRIVE_MARK] },
+  nitro: { tint: '#68dfff', edge: '#042541', shapes: [RUNE_DIAMOND, ...NITRO_CHEVRONS] },
   mine: { tint: '#e0a7ff', edge: '#361648', shapes: [RUNE_DIAMOND, MINE_MARK, ...MINE_SPIKES] },
 };
 const MINE_HALO = 'rgba(181, 66, 255, 0.38)';
@@ -6758,7 +6909,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   }
 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
-    finishGate = false, ownCraft = null, laserShots = [], lockedTargetId = null, serverTime,
+    finishGate = false, ownCraft = null, laserShots = [], lockedTargetId = null, serverTime, crown = null,
     racePortals = NO_RACE_OBJECTS, racePowerups = NO_RACE_OBJECTS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
     rearTargets, trackDetailReduced = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS, armedMines = NO_RACE_OBJECTS,
   } = {}) {
@@ -7676,6 +7827,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
     }
 
+    let crownedCraft = null;
     function drawCraft(craft, model, centre, screen, label, human, locked) {
       const yawSin = Math.sin(craft.heading);
       const yawCos = Math.cos(craft.heading);
@@ -7811,6 +7963,31 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
           context.strokeRect(tagX - tagWidth / 2, tagY - 8, tagWidth, 15);
           context.fillStyle = human ? '#d8f5ff' : '#ffe1a4';
           context.fillText(label, tagX, tagY, tagWidth - 10);
+          if (crown && craft === crownedCraft && tagY > 29) {
+            const amount = String(crown.points);
+            context.font = 'bold 11px ui-monospace, monospace';
+            const badgeWidth = 27 + context.measureText(amount).width;
+            const left = clamp(tagX - badgeWidth / 2, 2, width - badgeWidth - 2);
+            const top = tagY - 26;
+            context.fillStyle = '#231a09ed';
+            context.fillRect(left, top, badgeWidth, 17);
+            context.strokeStyle = '#e4ac3b';
+            context.strokeRect(left, top, badgeWidth, 17);
+            context.fillStyle = '#ffda65';
+            context.beginPath();
+            context.moveTo(left + 4, top + 4);
+            context.lineTo(left + 9, top + 8);
+            context.lineTo(left + 11, top + 3);
+            context.lineTo(left + 14, top + 8);
+            context.lineTo(left + 19, top + 4);
+            context.lineTo(left + 17, top + 12);
+            context.lineTo(left + 6, top + 12);
+            context.closePath();
+            context.fill();
+            context.fillRect(left + 6, top + 13, 11, 1);
+            context.textAlign = 'left';
+            context.fillText(amount, left + 22, top + 9);
+          }
         }
       }
       context.restore();
@@ -7839,6 +8016,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
       if (!pilot?.ship || pilot.ship === localShip) continue;
       const locked = !rearView && pilot.id === lockedTargetId;
+      if (crown?.id === pilot.id) crownedCraft = pilot.ship;
       const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name), multiplayer, locked, pilot.modelId ?? pilot.ship.modelId);
       if (added && locked) lockedCraft = pilot.ship;
       if (!rearView || (!multiplayer && !localCombat) || !added) continue;
@@ -9110,19 +9288,20 @@ return {createAICombat};
 })();
 
 const aiRunesModule = (() => {
-const { AI_GATE_COUNT, POWERUP_DURATION_MS, GATE_SPACING, aiCoursePoint, mineBlast, runeContact } = gameFlight;
+const { AI_GATE_COUNT, POWERUP_DURATION_MS, NITRO_DURATION_MS, GATE_SPACING, aiCoursePoint, mineBlast, runeContact } = gameFlight;
 const RESPAWN_SECONDS = 5;
 const STATIONS = [
   [3, 'overdrive'], [13, 'shield'], [25, 'overdrive'], [35, 'shield'],
   [46, 'overdrive'], [58, 'shield'], [68, 'overdrive'], [80, 'overdrive'],
   [8, 'mine'], [32, 'mine'], [60, 'mine'],
+  [18, 'nitro'], [40, 'nitro'], [73, 'nitro'],
 ];
 
 function createAIRunes(mineLife) {
   const runes = STATIONS.map(([station, kind], id) => {
     const distance = station * GATE_SPACING;
     const point = aiCoursePoint(distance);
-    const side = id % 2 ? -24 : 24;
+    const side = (kind === 'mine' ? 24 : 255) * (id % 2 ? -1 : 1);
     return { ...point, distance, id, kind, x: point.x + point.rightX * side, z: point.z + point.rightZ * side, radius: 115 };
   });
   const availableAt = runes.map(() => 0);
@@ -9203,6 +9382,7 @@ function createAIRunes(mineLife) {
       consume(rune);
       if (rune.kind === 'shield') ship.shieldRemainingMs = POWERUP_DURATION_MS;
       else if (rune.kind === 'overdrive') ship.overdriveRemainingMs = POWERUP_DURATION_MS;
+      else if (rune.kind === 'nitro') ship.nitroRemainingMs = NITRO_DURATION_MS;
       return rune.kind;
     }
   }
@@ -10142,11 +10322,15 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     // ticks do not need to wake a still canvas on every server response.
     const match = snapshot.match;
     session.latest = snapshot;
+    // Quick play becomes a private room when the same crew opts in again.
+    if (enablePrivateRace && session.poseRelay && snapshot.privateRace) session.privateRace = true;
+    if (!match?.rematch || match.rematch.accepted) session.rematchId = null;
     session.isRace = Boolean(match && (!match.privateRace || match.phase === 'racing'));
     session.privateRaceReady = snapshot.privateRaceReady === true;
     const nextMatchKey = match ? JSON.stringify([
       match.phase,
       match.raceId,
+      match.crown?.id, match.crown?.points,
       match.phase === 'countdown' ? Math.ceil(Math.max(0, match.remainingMs) / 1000) : null,
       match.pilots.map(({ id, name, status }) => [id, name, status]),
     ]) : '';
@@ -10292,7 +10476,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           lateralSpeed: document.hidden ? 0 : lateralSpeed,
           ...(current.directionalDodge && !document.hidden && verticalSpeed && { verticalSpeed }),
         };
-        if (current.isRace && current.raceScore && Number.isSafeInteger(ship.score)) body.score = ship.score;
+        if (current.combat?.actionPoints != null) {
+          const repair = ship.repairPickup;
+          if (repair && !current.combat.repairedRunes?.includes(repair.id)) body.repair = repair;
+        } else if (current.isRace && current.raceScore && Number.isSafeInteger(ship.score)) body.score = ship.score;
         if (current.poseTimeline) {
           body.sampleTime = began;
           const collisionFlash = ship.damageFlash > 0 && ship.hullWarning !== 'LASER HIT';
@@ -10308,6 +10495,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       if (current.laserCombat && current.laserAck > 0) body.laserAck = current.laserAck;
       if (current.lethalHit && body.pose?.crashState) body.lethalHit = current.lethalHit;
       if (current.portalEnabled && current.portalAck > 0) body.portalAck = current.portalAck;
+      if (current.rematchId != null) body.rematchId = current.rematchId;
       if (current.pendingMissileAcks.size) body.missileAcks = [...current.pendingMissileAcks].slice(0, 32);
       const response = call('sync', body, { signal: current.controller.signal });
       // Fill a bounded pipeline instead of waiting an entire round trip before
@@ -10358,21 +10546,27 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
 
   function recoveryProgress(current, bots, frozenAt, transferMines) {
     const { latest, combat } = current;
+    const crown = latest.match?.crown;
+    const crownIndex = crown?.id === current.playerId ? -1 : bots.findIndex(bot => bot.id === crown?.id);
     const elapsed = Math.max(0, frozenAt - current.measuredAt);
     const remaining = ms => Math.max(0, (ms ?? 0) - elapsed);
     const totals = (stats, effects, ownedMines) => ({
       kills: stats?.kills ?? 0, killPoints: stats?.killPoints ?? 0, killsThisLife: stats?.killsThisLife ?? 0,
       shotsFired: stats?.shotsFired ?? 0, hitsDealt: stats?.hitsDealt ?? 0, hitsReceived: stats?.hitsReceived ?? 0,
+      ...(stats?.actionPoints != null && { actionPoints: stats.actionPoints }),
+      ...(stats?.repairedRunes?.length && { repairedRunes: stats.repairedRunes }),
       shieldMs: remaining(effects?.shieldMs), overdriveMs: remaining(effects?.overdriveMs),
+      ...(effects?.nitroMs > 0 && { nitroMs: remaining(effects.nitroMs) }),
       ...(transferMines && ownedMines?.length && { ownedMines }),
     });
     return {
       revision: latest.revision,
+      ...(crown && (crown.id === current.playerId || crownIndex >= 0) && { crown: [crownIndex, crown.heldMs] }),
       pilot: totals(combat ?? latest.combat, latest.racePowerups, latest.racePowerups?.ownedMines),
       bots: bots.map(bot => {
         const stats = latest.match?.pilots.find(p => p.id === bot.id);
         return { ...totals(stats, bot, stats?.ownedMines), collected: stats?.collected ?? [],
-          score: (stats?.score ?? 0) - (stats?.killPoints ?? 0) };
+          score: stats?.actionPoints != null ? 0 : (stats?.score ?? 0) - (stats?.killPoints ?? 0) };
       }),
       cooldowns: (latest.racePowerups?.cooldowns ?? []).map(([id, ms]) => [id, remaining(ms)]).filter(([, ms]) => ms > 0),
     };
@@ -10397,7 +10591,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       recovery: {
         key: current.resumeKey, id: current.resumeId, seed: tubeCourse.seed,
         phase: match?.phase ?? 'open', quick, elapsedMs: match?.elapsedMs ?? 0,
-        pose: recoveryPose(local), score: local.score ?? 0, collected: racePowerups?.collected ?? [],
+        pose: recoveryPose(local), score: current.combat?.actionPoints != null ? 0 : local.score ?? 0,
+        collected: racePowerups?.collected ?? [],
         bots: bots.map(p => recoveryPose(p.ship)),
         ...(health.resumeStats && { progress: recoveryProgress(current, bots, frozenAt, health.armedMines) }),
       },
@@ -10659,6 +10854,13 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     }
   }
 
+  function rematch() {
+    const offer = session?.latest.match?.rematch;
+    if (!offer || offer.accepted) return;
+    // Send with regular polls until the server acknowledges this race.
+    session.rematchId = offer.raceId;
+  }
+
   async function respawn() {
     const current = session;
     if (!current?.raceRecovery || current.recovering) return false;
@@ -10820,7 +11022,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     join: (code, name, options) => enter('join', {
       code, name, ...(options?.raceInviteId ? { raceInviteId: options.raceInviteId } : options?.bots),
     }, options),
-    leave, sample, fire, startRace, respawn, takeLaserHits, reportLethalHit,
+    leave, sample, fire, startRace, rematch, respawn, takeLaserHits, reportLethalHit,
   };
 }
 
@@ -10892,12 +11094,16 @@ const shieldPowerup = document.querySelector('#shield-powerup');
 const shieldPowerupTime = document.querySelector('#shield-powerup-time');
 const overdrivePowerup = document.querySelector('#overdrive-powerup');
 const overdrivePowerupTime = document.querySelector('#overdrive-powerup-time');
+const nitroPowerup = document.querySelector('#nitro-powerup');
+const nitroPowerupTime = document.querySelector('#nitro-powerup-time');
 const runeFeedback = document.querySelector('#rune-feedback');
 const trainingClock = document.querySelector('#training-clock');
 const trainingTime = document.querySelector('#training-time');
 const trainingFinish = document.querySelector('#training-finish');
 const trainingFinalScore = document.querySelector('#training-final-score');
 const trainingRestart = document.querySelector('#training-restart');
+const rematchButton = document.querySelector('#multiplayer-rematch');
+const newCrewButton = document.querySelector('#multiplayer-new-crew');
 const raceExit = document.querySelector('#ai-finish-exit');
 const resultKills = document.querySelector('#result-kills');
 const resultKillPoints = document.querySelector('#result-kill-points');
@@ -11004,6 +11210,7 @@ let renderedPickupMask = -1;
 let renderedPickupCourse = null;
 let shieldEndsAt = 0;
 let overdriveEndsAt = 0;
+let nitroEndsAt = 0;
 const cameraBeforeStep = {};
 const renderCamera = {};
 let cameraFlight = null;
@@ -11171,6 +11378,9 @@ function showFlightResults(result, elapsedMs, pilotResult = null) {
   resultRingsColumn.hidden = !ai;
   if (ai) showAIStandings(elapsedMs);
   trainingRestart.textContent = race ? 'Back to flight' : ai ? 'Race again' : 'Train again';
+  rematchButton.hidden = !race || !roomMatch?.rematch;
+  rematchButton.disabled = false;
+  newCrewButton.hidden = !race;
   raceExit.hidden = !ai;
   topbar.inert = true;
   menuToggle.disabled = true;
@@ -11179,7 +11389,7 @@ function showFlightResults(result, elapsedMs, pilotResult = null) {
   resultStandingsScroll.scrollLeft = 0;
   roomInvite.hidden = true;
   defaultRoomInvite.hidden = true;
-  trainingRestart.focus({ preventScroll: true });
+  (rematchButton.hidden ? trainingRestart : rematchButton).focus({ preventScroll: true });
 }
 
 function updateTrainingClock() {
@@ -11276,6 +11486,7 @@ const room = createMultiplayer({
     shell.classList.toggle('is-targeted', Boolean(combat?.targeted) && !flight.crashState && !finishView);
   },
   onSnapshot(snapshot, changed, needsFrame, measuredAt) {
+    const returnedToRoom = snapshot.rematchLobby && roomMatch;
     if (roomMenuCode.textContent !== snapshot.code) roomMenuCode.textContent = snapshot.code;
     roomPilotCount = snapshot.players.length;
     const count = `${roomPilotCount} / 6`;
@@ -11285,6 +11496,10 @@ const room = createMultiplayer({
     receiveRacePowerups(snapshot.racePowerups, measuredAt);
     updateAutoFire();
     updatePrivateRaceButton();
+    if (returnedToRoom) {
+      if (roomMenu.hidden) toggleMenu(roomMenu, roomToggle);
+      roomStartRace.focus({ preventScroll: true });
+    }
     if (defaultRoomInvitation) showDefaultRoomInvitation();
     if (changed) redraw();
     else if (needsFrame) scheduleFrame();
@@ -11293,6 +11508,7 @@ const room = createMultiplayer({
     if (!trainingFinish.hidden && !resultStandings.hidden) {
       const complete = roomMatch?.phase === 'finished';
       exitRoom(undefined, { keepResults: true });
+      rematchButton.hidden = true;
       if (!complete) updateText(resultRaceSummary, 'Connection lost · last received standings');
       updateText(trainingRestart, 'Back to flight');
       return;
@@ -11573,7 +11789,8 @@ function confirmRune(kind, repair) {
   note.dataset.kind = kind;
   note.textContent = kind === 'repair' ? '+' + Number(repair.toFixed(2)) + '% hull'
     : kind === 'shield' ? 'Shield active'
-      : kind === 'overdrive' ? 'Unlimited fire' : 'Mine armed';
+      : kind === 'overdrive' ? 'Unlimited fire'
+        : kind === 'nitro' ? 'Nitro · 2× acceleration' : 'Mine armed';
   runeFeedback.append(note);
   window.setTimeout(() => note.remove(), 1250);
 }
@@ -11584,7 +11801,9 @@ function receiveRacePowerups(pickups, measuredAt = performance.now()) {
   const now = performance.now();
   shieldEndsAt = measuredAt + (racePowerups?.shieldMs ?? 0);
   overdriveEndsAt = measuredAt + (racePowerups?.overdriveMs ?? 0);
+  nitroEndsAt = measuredAt + (racePowerups?.nitroMs ?? 0);
   flight.shieldRemainingMs = Math.max(0, shieldEndsAt - now);
+  flight.nitroRemainingMs = Math.max(0, nitroEndsAt - now);
   let mask = -1;
   let armed = 0;
   if (racePowerups) {
@@ -11607,6 +11826,7 @@ function receiveRacePowerups(pickups, measuredAt = performance.now()) {
         if (previous.collected.includes(id)) continue;
         const kind = multiplayerPowerups(roomCourse)[id]?.kind;
         if ((kind === 'shield' && shieldEndsAt > now) || (kind === 'overdrive' && overdriveEndsAt > now)
+          || (kind === 'nitro' && nitroEndsAt > now)
           || (kind === 'mine' && racePowerups.mines)) confirmRune(kind);
       }
     }
@@ -11624,10 +11844,14 @@ function updatePowerupReadout(now = performance.now()) {
   const show = (room.active || aiCombat) && trainingFinish.hidden && !flight.crashState && !finishView;
   const shield = show ? Math.ceil((aiCombat ? flight.shieldRemainingMs : shieldEndsAt - now) / 1000) : 0;
   const overdrive = show ? Math.ceil((aiCombat ? (flight.overdriveRemainingMs ?? 0) : overdriveEndsAt - now) / 1000) : 0;
+  const nitro = show ? Math.ceil((aiCombat ? flight.nitroRemainingMs : nitroEndsAt - now) / 1000) : 0;
   shieldPowerup.hidden = shield <= 0;
   overdrivePowerup.hidden = overdrive <= 0;
+  nitroPowerup.hidden = nitro <= 0;
+  shell.classList.toggle('is-nitro', nitro > 0);
   if (shield > 0) updateText(shieldPowerupTime, shield);
   if (overdrive > 0) updateText(overdrivePowerupTime, overdrive);
+  if (nitro > 0) updateText(nitroPowerupTime, nitro);
 }
 
 function updateRoomCountdown() {
@@ -11693,7 +11917,9 @@ function showRoomMatch(match, players = []) {
     const isOwn = pilot.id === room.playerId;
     const rank = isOwn && racing && pilot.place ? `#${pilot.place} ` : '';
     const name = isOwn ? `${rank}${pilot.name} · You` : pilot.name;
-    return { name, isOwn, status: pilot.status ?? 'active', color: roomPilotColors.get(pilot.id) };
+    const crown = phase === 'racing' && match.crown?.id === pilot.id ? match.crown : null;
+    return { name, isOwn, status: pilot.status ?? 'active', color: roomPilotColors.get(pilot.id),
+      ...(crown && { bounty: crown.points, crownSeconds: Math.floor(crown.heldMs / 1000) % 10 }) };
   });
   const signature = standings.length ? JSON.stringify(standings) : '';
   if (signature === rosterSignature) return;
@@ -11724,18 +11950,36 @@ function renderPilotRoster(list, standings) {
       name.textContent = pilot.name;
       name.title = pilot.name;
     }
+    let badge = row.children[1];
+    if (pilot.bounty != null) {
+      if (!badge) {
+        badge = document.createElement('b');
+        badge.className = 'crown-bounty';
+        row.append(badge);
+      }
+      badge.textContent = String(pilot.bounty);
+      badge.title = `Crown · ${pilot.bounty} pts · ${10 - pilot.crownSeconds}s to payout`;
+      badge.style.setProperty('--crown-progress', `${pilot.crownSeconds * 10}%`);
+    } else if (badge) badge.remove();
   });
 }
 
 function showRaceStandings(match, own) {
   const active = match.pilots.filter(pilot => pilot.status === 'active').length;
   const complete = match.phase === 'finished';
-  const summary = complete ? 'Final standings'
+  const rematch = match.rematch;
+  rematchButton.hidden = !rematch;
+  if (rematch) {
+    rematchButton.disabled = rematch.accepted;
+    updateText(rematchButton, rematch.accepted ? 'Ready · ' + rematch.ready + '/' + rematch.total : 'Rematch');
+  }
+  const summary = rematch?.ready ? 'Rematch · ' + rematch.ready + ' of ' + rematch.total + ' pilots ready'
+    : complete ? 'Final standings'
     : `Waiting for ${active} ${active === 1 ? 'pilot' : 'pilots'} to finish…`;
   updateText(resultRaceSummary, summary);
   updateText(trainingRestart, complete ? 'Back to flight' : 'Leave room');
   // A delayed lethal hit may be confirmed while other pilots are finishing.
-  updateResultStats(own.score ?? flight.score + (own.killPoints ?? 0), own);
+  updateResultStats(own.score ?? multiplayerScore(own), own);
   const pilots = [...match.pilots].sort((first, second) => first.place - second.place);
   renderResultRows(pilots, own);
 }
@@ -11761,7 +12005,7 @@ function renderResultRows(pilots, own) {
     color: pilot.color,
     cells: [pilot.place, pilot.name, ...(pilot.rings == null ? [] : [pilot.rings]),
       formatResultTime(pilot.elapsedMs ?? pilot.finishMs),
-      pilot.score ?? (pilot.id === own.id ? flight.score + (own.killPoints ?? 0) : '—'),
+      pilot.score ?? (pilot.id === own.id ? multiplayerScore(own) : '—'),
       pilot.kills ?? '—', pilot.shotsFired ?? '—', pilot.hitsDealt ?? '—', pilot.hitsReceived ?? '—'],
   }));
   const signature = JSON.stringify(rows);
@@ -11800,6 +12044,11 @@ function updateRoomAutoExit() {
   if (roomMatch.privateRace && dismissedPrivateRaceId === roomMatch.raceId) return;
   if (trainingFinish.hidden) showFlightResults(flight, own.elapsedMs ?? own.finishMs, own);
   showRaceStandings(roomMatch, own);
+  if (roomMatch.rematch) {
+    window.clearTimeout(roomExitTimer);
+    roomExitTimer = undefined;
+    return;
+  }
   if (!matchComplete) return;
   if (roomMatch.privateRace) {
     updateText(trainingRestart, 'Back to room');
@@ -11809,11 +12058,14 @@ function updateRoomAutoExit() {
   roomExitTimer = window.setTimeout(() => exitRoom(undefined, { keepResults: true }), ROOM_RESULT_MS);
 }
 
+function multiplayerScore(stats) {
+  return (stats?.actionPoints ?? flight.score) + (stats?.killPoints ?? 0);
+}
+
 function updateScore() {
-  // Relayed clients publish ring points only. The server owns the combat
-  // bonus and sends the combined score in the final standings.
-  const bonus = room.poseRelay ? room.combat?.killPoints ?? 0 : 0;
-  updateText(scoreValue, String(flight.score + bonus).padStart(6, '0'));
+  const score = room.poseRelay ? multiplayerScore(room.combat) : flight.score;
+  updateText(scoreValue, String(score).padStart(6, '0'));
+  updateText(streakValue, room.poseRelay ? room.combat?.killsThisLife ?? 0 : flight.streak);
 }
 
 function updateReadouts() {
@@ -11837,7 +12089,6 @@ function updateReadouts() {
   if (hullMeter.value !== flight.hull) hullMeter.value = flight.hull;
   updateText(hullValue, Math.ceil(flight.hull * 10 - 1e-8) / 10);
   updateScore();
-  updateText(streakValue, flight.streak);
   if (aiCombat) updateText(aiRingCount, flight.clearedRings.size + '/' + AI_GATE_COUNT);
   const boost = Math.round(flight.slipstreamBoost);
   slipstreamIndicator.hidden = boost === 0;
@@ -12151,8 +12402,9 @@ function simulate(input, relay = false) {
   const leader = findSlipstreamLeader(flight, relay ? remotePilots : aiRivals);
   const beforePlayer = aiRunes && { x: flight.x, altitude: flight.altitude, z: flight.z, crashState: flight.crashState };
   flight.damageParticipants = relay ? roomPilotCount : aiCombat ? aiRivals.length + 1 : 0;
+  const now = relay ? performance.now() : 0;
   updateFlight(flight, input, FLIGHT_STEP, leader, relay, roomCourse, !room.active || room.directionalDodge,
-    relay ? shieldEndsAt - performance.now() : undefined);
+    relay ? shieldEndsAt - now : undefined, relay ? nitroEndsAt - now : undefined);
   if (relay && roomMatch?.phase === 'racing' && Number.isFinite(roomPilot()?.progress)
     && crossesMultiplayerFinish(cameraBeforeStep, flight, roomCourse)) startFinishView(cameraBeforeStep);
   if (aiCombat) {
@@ -12201,7 +12453,7 @@ function updateRoomFlight(delta) {
     flight = own;
     updateDamageDisplay(previousCrashState);
   }
-  if (roomPilot()?.status === 'finished') startFinishView();
+  if (roomPilot()?.status === 'finished' && !(roomMatch.privateRace && dismissedPrivateRaceId === roomMatch.raceId)) startFinishView();
 }
 
 function cameraForFrame(moving) {
@@ -12241,7 +12493,7 @@ function drawFrame(time, moving) {
     renderedPickupMask = lastPickupMask;
     renderedPickupCourse = roomCourse;
     visibleRacePowerups = racePowerups
-      ? multiplayerPowerups(roomCourse).filter(pickup => !(lastPickupMask & (1 << pickup.id))) : [];
+      ? multiplayerPowerups(roomCourse, racePowerups.nitroMs != null).filter(pickup => !(lastPickupMask & (1 << pickup.id))) : [];
   }
   renderer.render(viewShip, null, aiCombat ? aiRivals : remotePilots, room.active, {
     course: roomCourse,
@@ -12257,6 +12509,7 @@ function drawFrame(time, moving) {
     lockedTargetId: !finishView && !flight.crashState ? combat?.lock?.id : null,
     rearTargets: gunsReady() && !weaponsReloadingAfterPortal() ? combat?.rearTargets : undefined,
     racePortals: room.portalGates,
+    crown: roomMatch?.crown,
     racePowerups: aiRunes?.visible ?? visibleRacePowerups,
     armedMines: aiRunes?.armed ?? racePowerups?.armed,
     portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
@@ -12325,7 +12578,7 @@ function frame(time) {
   }
   updateMenuVisibility(delta);
   if (flight.crashState || finishView || roomDialog.open) flightAudio.stopEngine();
-  else flightAudio.thrust(flight.speed / MAX_SPEED, input.throttle);
+  else flightAudio.thrust(flight.speed / MAX_SPEED, input.throttle, flight.hull);
   const moving = sceneIsMoving();
   if (combatWasOnScreen && !moving) sceneDirty = true;
   sceneDirty ||= relay && !finishView && cameraChanges;
@@ -12484,6 +12737,16 @@ function stopAIRace() {
 document.querySelector('#new-game').addEventListener('click', startTraining);
 recoverFlight.addEventListener('click', () => void recoverWreckedFlight());
 raceExit.addEventListener('click', () => startSoloFlight());
+rematchButton.addEventListener('click', () => {
+  if (rematchButton.disabled || rematchButton.hidden) return;
+  room.rematch();
+});
+newCrewButton.addEventListener('click', () => {
+  if (room.active) exitRoom();
+  else clearTraining();
+  openRoomDialog();
+  roomCode.value = '';
+});
 trainingRestart.addEventListener('click', () => {
   if (aiCombat) {
     launchAI();
@@ -12493,7 +12756,7 @@ trainingRestart.addEventListener('click', () => {
     startTraining();
     return;
   }
-  if (room.active && roomMatch?.privateRace && roomMatch.phase === 'finished') {
+  if (room.active && roomMatch?.privateRace && !roomMatch.rematch && roomMatch.phase === 'finished') {
     dismissedPrivateRaceId = roomMatch.raceId;
     finishView = null;
     shell.classList.toggle('is-finish-view', false);
@@ -12528,6 +12791,7 @@ document.querySelector('#ai-dismiss').addEventListener('click', () => {
   flight.touchingRings.clear();
   flight.shieldRemainingMs = 0;
   flight.overdriveRemainingMs = 0;
+  flight.nitroRemainingMs = 0;
   updateAIRoster();
   updateReadouts();
   canvas.focus({ preventScroll: true });
@@ -13143,7 +13407,10 @@ gameSurface.addEventListener('selectstart', event => {
 document.addEventListener('keydown', event => {
   if (!trainingFinish.hidden && event.key === 'Tab') {
     event.preventDefault();
-    const targets = [trainingRestart];
+    const targets = [];
+    if (!rematchButton.hidden && !rematchButton.disabled) targets.push(rematchButton);
+    if (!newCrewButton.hidden) targets.push(newCrewButton);
+    targets.push(trainingRestart);
     if (!raceExit.hidden) targets.push(raceExit);
     if (!resultStandings.hidden) targets.push(resultStandingsScroll);
     const index = targets.indexOf(document.activeElement);
