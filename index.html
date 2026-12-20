@@ -6506,10 +6506,17 @@ function buildXWing(detail) {
 function buildDistantXWing() {
   const points = [];
   const faces = [];
+  const indices = new Map();
   function face(corners, tint, emission = 0) {
-    const start = points.length;
-    points.push(...corners.map(scaled));
-    faces.push({ points: corners.map((_, index) => start + index), tint, emission });
+    const polygon = corners.map(point => {
+      const key = point.join(',');
+      if (!indices.has(key)) {
+        indices.set(key, points.length);
+        points.push(scaled(point));
+      }
+      return indices.get(key);
+    });
+    faces.push({ points: polygon, tint, emission });
   }
   function panel(corners, tint) {
     face(corners, tint);
@@ -6928,7 +6935,13 @@ function compactMesh(id, source) {
   return { points, faces };
 }
 
-for (const [id, model] of models) model.compact = compactMesh(id, model.distant);
+for (const [id, model] of models) {
+  model.compact = compactMesh(id, model.distant);
+  // A coarse silhouette can extend slightly beyond the high-detail hull.
+  for (const mesh of [model.simplified, model.distant, model.compact]) {
+    for (const point of mesh.points) model.bounds = Math.max(model.bounds, Math.hypot(...point));
+  }
+}
 
 function normalizeCraftModelId(modelId) {
   return models.has(modelId) ? modelId : X_WING_ID;
@@ -6948,9 +6961,15 @@ const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
 const NEAR_PLANE = 25;
 const TUBE_NEAR_PLANE = 0.75;
+const TUBE_SLICE_RADIUS_LIMIT = 2.5;
 const CANYON_NEAR_PLANE = 0.5;
 const TUBE_CAMERA_CLEARANCE = 48;
 const SHIP_MODEL_SCALE = 4;
+// [minimum apparent radius in CSS pixels, maximum distance in metres].
+// Large desktop windows must not force fine geometry at kilometre distances.
+const MOBILE_CRAFT_DETAIL = [[20, 2800], [120, 550]];
+const MEDIUM_CRAFT_DETAIL = [[12, 4000], [32, 2000]];
+const HIGH_CRAFT_DETAIL = [[9, 5600], [18, 3200], [44, 1750]];
 const FINISH_TINT = '#ffd275';
 const RUNE_TINT = '#adf86a';
 const RUNE_DIAMOND = [[0, 1], [1, 0], [0, -1], [-1, 0], [0, 1]];
@@ -7038,15 +7057,15 @@ function circlePoints(sides) {
   return points;
 }
 
-function makeTubeSlice(z, sides, course) {
-  const centre = multiplayerTubeCenterline(z, course);
+function makeTubePoints(centre, sides, course) {
+  const { z } = centre;
   const circle = circlePoints(sides);
   const points = [];
   for (let side = 0; side < sides; side += 1) {
     const dx = circle[side * 2];
     const dy = circle[side * 2 + 1];
     let inside = 0;
-    let outside = centre.radius * 2.5;
+    let outside = centre.radius * TUBE_SLICE_RADIUS_LIMIT;
     // Each vertex is on the same signed surface used for wall impacts.
     for (let iteration = 0; iteration < 10; iteration += 1) {
       const radius = (inside + outside) / 2;
@@ -7055,7 +7074,7 @@ function makeTubeSlice(z, sides, course) {
     }
     points.push({ x: centre.x + dx * inside, y: centre.y + dy * inside, z });
   }
-  return { centre, points, faces: null };
+  return points;
 }
 
 function tubeSpanBounds(course) {
@@ -7334,6 +7353,42 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   const roadGeometry = new Map();
   const soloRuneCache = new Map();
   const multiplayerRuneCache = new Map();
+  // Keep the static topology and projection buffers per mesh. Drawing a ship
+  // finishes synchronously before the next instance reuses these coordinates.
+  const craftBuffers = new WeakMap();
+  const craftLevels = new WeakMap();
+  function selectCraftMesh(craft, model, centre, focal, thresholds) {
+    const distance = Math.sqrt(centre.side ** 2 + centre.up ** 2 + centre.depth ** 2);
+    const radius = model.bounds * SHIP_MODEL_SCALE * focal / distance;
+    const last = craftLevels.get(craft);
+    let level = 0;
+    for (const [minRadius, maxDistance] of thresholds) {
+      // Give an approaching and a receding ship different switch points.
+      // Each camera remembers only its own visible pilots.
+      const tolerance = level < last ? 0.9 : 1;
+      if (radius < minRadius * tolerance || distance * tolerance > maxDistance) break;
+      level++;
+    }
+    craftLevels.set(craft, level);
+    return level === 3 ? model : level === 2 ? model.simplified : level === 1 ? model.distant : model.compact;
+  }
+  function craftBuffer(mesh, model) {
+    let buffer = craftBuffers.get(mesh);
+    if (buffer) return buffer;
+    const points = (mesh.points ?? model.points).map(([x, y, z]) => ({
+      x, y, z, frame: 0,
+      camera: { side: 0, up: 0, depth: 0 },
+      projected: { x: 0, y: 0, depth: 0 }, screen: null,
+    }));
+    const surfaces = mesh.faces.map(face => {
+      const corners = face.points.map(index => points[index]);
+      return { corners, path: corners.map(point => point.projected), tint: face.tint,
+        emission: face.emission ?? 0, depth: 0 };
+    });
+    buffer = { points, surfaces };
+    craftBuffers.set(mesh, buffer);
+    return buffer;
+  }
   const visibilityCache = new WeakMap();
   const stationaryRings = new Map();
   const strokeClip = new Float64Array(4);
@@ -7811,9 +7866,22 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const first = Math.max(MULTIPLAYER_TUBE_START_Z, Math.floor((ship.z - distance) / step) * step);
       const last = Math.min(MULTIPLAYER_TUBE_END_Z, Math.ceil((ship.z + distance) / step) * step);
       const faces = [];
+      const depthX = sinYaw * cosPitch;
+      const depthZ = cosYaw * cosPitch;
+      const depthReach = TUBE_SLICE_RADIUS_LIMIT * Math.hypot(depthX, sinPitch);
       function sliceAt(z) {
-        if (!tubeSlices.has(z)) tubeSlices.set(z, makeTubeSlice(z, sides, activeCourse));
-        return tubeSlices.get(z);
+        let slice = tubeSlices.get(z);
+        if (!slice) {
+          slice = { centre: multiplayerTubeCenterline(z, activeCourse), points: null, faces: null };
+          tubeSlices.set(z, slice);
+        }
+        return slice;
+      }
+      function behindEye({ centre }) {
+        // Every vertex lies in this XY disk. Depth is linear, so a span
+        // cannot reach the near plane if neither end disk can reach it.
+        const depth = (centre.x - ship.x) * depthX + (centre.y - ship.altitude) * sinPitch + (centre.z - ship.z) * depthZ;
+        return depth + centre.radius * depthReach < TUBE_NEAR_PLANE;
       }
       function addFace(face) {
         // Faces are wound outwards; the player only sees their inside surface.
@@ -7833,7 +7901,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       function addSpan(z, endZ) {
         const from = sliceAt(z);
         const to = sliceAt(endZ);
+        if (behindEye(from) && behindEye(to)) return;
         if (from.faces === null) {
+          from.points ??= makeTubePoints(from.centre, sides, activeCourse);
+          to.points ??= makeTubePoints(to.centre, sides, activeCourse);
           from.faces = [];
           for (let side = 0; side < sides; side += 1) {
             const next = (side + 1) % sides;
@@ -7886,6 +7957,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       // range. A long sightline can otherwise expose the canvas background.
       for (const z of [first, last]) {
         const cap = sliceAt(z);
+        if (behindEye(cap)) continue;
+        cap.points ??= makeTubePoints(cap.centre, sides, activeCourse);
         const physical = z === MULTIPLAYER_TUBE_START_Z || z === MULTIPLAYER_TUBE_END_Z;
         for (let side = 0; side < sides; side += 1) {
           const a = cap.points[side];
@@ -8412,6 +8485,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     let crownedCraft = null;
+    const craftDetail = lightMirror || (modelQuality === 0 && trackDetailReduced) ? null
+      : modelQuality === 2 ? HIGH_CRAFT_DETAIL
+      : trackDetailReduced || qualityLevel === 0 || modelQuality === 0 ? MOBILE_CRAFT_DETAIL : MEDIUM_CRAFT_DETAIL;
     function drawCraft(craft, model, centre, screen, label, human, locked) {
       const yawSin = Math.sin(craft.heading);
       const yawCos = Math.cos(craft.heading);
@@ -8442,38 +8518,39 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const showHull = !rearView && label && !craft.crashState && craft.hull > 0
         && Number.isFinite(craft.hull) && screen.depth < 10000;
       let bottom = -Infinity;
-      function craftPoint([side, vertical, ahead]) {
-        const camera = {
-          side: centre.side + localRight.side * side + localUp.side * vertical + localForward.side * ahead,
-          up: centre.up + localRight.up * side + localUp.up * vertical + localForward.up * ahead,
-          depth: centre.depth + localRight.depth * side + localUp.depth * vertical + localForward.depth * ahead,
-        };
-        const point = camera.depth >= NEAR_PLANE ? perspective(camera) : null;
+      function transformPoint(vertex) {
+        const { x: side, y: vertical, z: ahead, camera } = vertex;
+        camera.side = centre.side + localRight.side * side + localUp.side * vertical + localForward.side * ahead;
+        camera.up = centre.up + localRight.up * side + localUp.up * vertical + localForward.up * ahead;
+        camera.depth = centre.depth + localRight.depth * side + localUp.depth * vertical + localForward.depth * ahead;
+        vertex.frame = frameNumber;
+        const point = vertex.screen = camera.depth >= NEAR_PLANE ? perspective(camera, vertex.projected) : null;
         if (showHull && point) {
-          // Reuse the projected vertices so the bar clears the wings during a bank.
           bottom = Math.max(bottom, middleY + (point.x - width / 2) * sinRoll + (point.y - middleY) * cosRoll);
         }
-        return { camera, screen: point, frame: frameNumber };
+        return vertex;
+      }
+      function craftPoint([x, y, z]) {
+        return transformPoint({ x, y, z, camera: {}, projected: {} });
       }
       const classicMesh = model === standardCraftModel;
-      let mesh = model;
-      if (!classicMesh) {
-        const projectedRadius = model.bounds * focal * SHIP_MODEL_SCALE / screen.depth;
-        // Use projected size to preserve the silhouette without drawing subpixel detail.
-        const compact = lightMirror || (modelQuality === 0 && (trackDetailReduced || projectedRadius < 32));
-        if (compact) mesh = model.compact;
-        else if (projectedRadius < 18 && (!rearView || screen.depth > 500)) mesh = model.distant;
-        else if (modelQuality < 2 || projectedRadius < 44) mesh = model.simplified;
+      const mesh = classicMesh ? model : craftDetail
+        ? selectCraftMesh(craft, model, centre, focal, craftDetail) : model.compact;
+      const outlineFaces = !standardCraftOnly && !rearView && modelQuality === 2 && qualityLevel > 0
+        && mesh !== model.compact && mesh !== model.distant;
+      const { points, surfaces } = craftBuffer(mesh, model);
+      let clipped = false;
+      for (const point of points) {
+        if (!transformPoint(point).screen) clipped = true;
       }
-      const outlineFaces = !standardCraftOnly && !rearView && modelQuality === 2 && qualityLevel > 0;
-      const points = (mesh.points ?? model.points).map(craftPoint);
       const faces = [];
-      for (const face of mesh.faces) {
+      for (const face of surfaces) {
+        const corners = face.corners;
         // The original Training model uses single faces for the wings and tail.
         if (!model.doubleSided) {
-          const a = points[face.points[0]].camera;
-          const b = points[face.points[1]].camera;
-          const c = points[face.points[2]].camera;
+          const a = corners[0].camera;
+          const b = corners[1].camera;
+          const c = corners[2].camera;
           const sideAB = b.side - a.side;
           const upAB = b.up - a.up;
           const depthAB = b.depth - a.depth;
@@ -8485,11 +8562,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
           const depthNormal = sideAB * upAC - upAB * sideAC;
           if (a.side * sideNormal + a.up * upNormal + a.depth * depthNormal > 0) continue;
         }
-        const corners = face.points.map(index => points[index]);
-        const depth = corners.reduce((sum, corner) => sum + corner.camera.depth, 0) / corners.length;
-        const tint = classicMesh && human
-          ? [face.tint[2] * 0.8, face.tint[1] * 0.93, face.tint[0]] : face.tint;
-        faces.push({ corners, tint, emission: face.emission ?? 0, depth });
+        let depth = 0;
+        for (const corner of corners) depth += corner.camera.depth;
+        face.depth = depth / corners.length;
+        faces.push(face);
       }
       const powered = !lightMirror && !craft.crashState;
       const speedRatio = clamp(craft.speed / MAX_SPEED, 0, 1);
@@ -8520,9 +8596,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       for (const face of faces) {
         // Reuse the terrain clipper so a close pass cannot project vertices
         // behind the near plane into giant or inverted faces.
-        const projected = projectTerrain(face.corners);
+        const projected = !clipped && face.path ? face.path : projectTerrain(face.corners);
         if (projected.length < 3) continue;
-        if (polygon(projected, color(face.tint, fog * (1 - face.emission))) && outlineFaces) context.stroke();
+        const tint = classicMesh && human && face.path
+          ? [face.tint[2] * 0.8, face.tint[1] * 0.93, face.tint[0]] : face.tint;
+        if (polygon(projected, color(tint, fog * (1 - face.emission))) && outlineFaces) context.stroke();
       }
       if (powered && rearFacing) {
         context.save();
@@ -8599,42 +8677,54 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.restore();
     }
 
-    function addCraft(craft, label, human = false, locked = false, modelId = craft?.modelId) {
-      if (!craft || ![craft.x, craft.z, craft.altitude, craft.heading, craft.pitch, craft.bank, craft.speed].every(Number.isFinite)) return;
+    // Intersect a bounding sphere with the rolled camera frustum before
+    // tracing the centre ray or transforming any vertex. Keep two pixels
+    // for edge antialiasing. A wing can still be visible past the centre.
+    const sideLimit = (width / 2 + 2) / focal;
+    const topLimit = (middleY + 2) / focal;
+    const bottomLimit = (height - middleY + 2) / focal;
+    const sideNormal = Math.sqrt(1 + sideLimit * sideLimit);
+    const topNormal = Math.sqrt(1 + topLimit * topLimit);
+    const bottomNormal = Math.sqrt(1 + bottomLimit * bottomLimit);
+    function addCraft(craft, name, human = false, locked = false, modelId = craft?.modelId) {
+      if (!craft || !Number.isFinite(craft.x) || !Number.isFinite(craft.z) || !Number.isFinite(craft.altitude)
+        || !Number.isFinite(craft.heading) || !Number.isFinite(craft.pitch)
+        || !Number.isFinite(craft.bank) || !Number.isFinite(craft.speed)) return;
       const centre = cameraPoint(craft.x, craft.altitude, craft.z);
-      if (centre.depth >= NEAR_PLANE && centre.depth < (locked ? LOCK_DRAW_RANGE : rivalRange)) {
-        const screen = perspective(centre);
-        const model = standardCraftOnly || (!multiplayer && craft === rival) ? standardCraftModel : craftModelFor(modelId);
-        const margin = model.bounds * focal / screen.depth * SHIP_MODEL_SCALE + 28;
-        if (screen.x > -margin && screen.x < width + margin && screen.y > -margin && screen.y < height + margin
-          && visible({ x: craft.x, y: craft.altitude, z: craft.z, screen })) {
-          gates.push({ craft, model, centre, label, human, locked, screen });
-          return true;
-        }
-      }
-      return false;
+      const { side, up, depth } = centre;
+      if (depth < NEAR_PLANE || depth >= (locked ? LOCK_DRAW_RANGE : rivalRange)) return;
+      const model = standardCraftOnly || (!multiplayer && craft === rival) ? standardCraftModel : craftModelFor(modelId);
+      const radius = model.bounds * SHIP_MODEL_SCALE;
+      const horizontal = side * cosRoll + up * sinRoll;
+      const vertical = side * sinRoll - up * cosRoll;
+      if (Math.abs(horizontal) > depth * sideLimit + radius * sideNormal
+        || -vertical > depth * topLimit + radius * topNormal
+        || vertical > depth * bottomLimit + radius * bottomNormal) return;
+      if (!visibleScenePoint(craft.x, craft.altitude, craft.z)) return;
+      const label = !rearView && name && depth < 10000 ? pilotLabel(name) : null;
+      gates.push({ craft, model, centre, label, human, locked, screen: perspective(centre) });
+      return centre;
     }
     addCraft(rival, 'AI');
     addCraft(ownCraft, null, true);
-    let lockedCraft;
+    let lockedCentre;
     let rearLockDistance = Infinity;
     if (rearView) visibleRearLockId = null;
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
       if (!pilot?.ship || pilot.ship === localShip) continue;
       const locked = !rearView && pilot.id === lockedTargetId;
       if (crown?.id === pilot.id) crownedCraft = pilot.ship;
-      const added = addCraft(pilot.ship, rearView ? null : pilotLabel(pilot.name), multiplayer, locked, pilot.modelId ?? pilot.ship.modelId);
-      if (added && locked) lockedCraft = pilot.ship;
-      if (!rearView || (!multiplayer && !localCombat) || !added) continue;
+      const centre = addCraft(pilot.ship, pilot.name, multiplayer, locked, pilot.modelId ?? pilot.ship.modelId);
+      if (centre && locked) lockedCentre = centre;
+      if (!rearView || (!multiplayer && !localCombat) || !centre) continue;
       const candidate = rearTargets?.find(target => target.id === pilot.id);
       if (!candidate || candidate.distance >= rearLockDistance) continue;
-      const { side, up, depth } = cameraPoint(pilot.ship.x, pilot.ship.altitude, pilot.ship.z);
+      const { side, up, depth } = centre;
       const { x, y } = rolledPoint(side, up, depth);
-      if (x < 2 || x > width - 2 || y < 2 || y > height - 2
-        || !visibleScenePoint(pilot.ship.x, pilot.ship.altitude, pilot.ship.z)) continue;
+      if (x < 2 || x > width - 2 || y < 2 || y > height - 2) continue;
       rearLockDistance = candidate.distance;
       visibleRearLockId = pilot.id;
-      lockedCraft = pilot.ship;
+      lockedCentre = centre;
     }
     gates.sort((a, b) => b.screen.depth - a.screen.depth);
 
@@ -9159,8 +9249,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.restore();
     }
 
-    if (lockedCraft && visibleScenePoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z)) {
-      const { side, up, depth } = cameraPoint(lockedCraft.x, lockedCraft.altitude, lockedCraft.z);
+    if (lockedCentre) {
+      const { side, up, depth } = lockedCentre;
       const { x, y } = rolledPoint(side, up, depth);
       const half = rearView ? clamp(focal * 55 / depth + 5, 6, 16) : clamp(focal * 80 / depth + 8, 16, 100);
       const arm = clamp(half * 0.48, rearView ? 3 : 5, rearView ? 7 : 15);
@@ -10392,7 +10482,8 @@ const UPGRADE_MS = 8000;
 const DOWNGRADE_COOLDOWN_MS = 20000;
 const RESOLUTION_SCALES = [1, 0.8, 0.67];
 const DETAIL_DROP_FPS = 35;
-const CRAFT_DETAIL_RECOVERY_FPS = 40;
+const CRAFT_DETAIL_DROP_FPS = 24;
+const CRAFT_DETAIL_RECOVERY_FPS = 28;
 const TRACK_DETAIL_RECOVERY_FPS = 42;
 const TRACK_DETAIL_RECOVERY_MS = 2200;
 const STANDARD_CRAFT_FPS = 10;
@@ -10482,7 +10573,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
     // Rescue a genuinely stalled startup before a full sample window. Three
     // frames prevent one cold shader/cache frame from forcing an early drop.
     if ((level > 0 || resolutionLevel < RESOLUTION_SCALES.length - 1) && elapsed >= 200 && frames >= 3
-      && (frames * 1000 / elapsed < 24 || renderTotal / frames > 40)) {
+      && (Math.round(frames * 1000 / elapsed) < CRAFT_DETAIL_DROP_FPS || renderTotal / frames > 40)) {
       const severe = frames * 1000 / elapsed < 18 || renderTotal / frames > 65;
       sampleCraftPerformance();
       sampleTrackPerformance(Math.round(frames * 1000 / elapsed));
@@ -10506,9 +10597,11 @@ function createAdaptiveGraphics(initialLevel = 2) {
     cooldown = Math.max(0, cooldown - elapsed);
     lowWindows = lowFps ? lowWindows + 1 : 0;
     const previousCraftQuality = craftQuality;
-    const targetCraftQuality = lowFps ? 0 : fps < 51 ? 1 : 2;
-    craftHeadroom = targetCraftQuality > craftQuality && roundedFps >= CRAFT_DETAIL_RECOVERY_FPS
-      && averageRender <= 12 ? craftHeadroom + elapsed : 0;
+    // Nearby ships can keep their midrange meshes while track detail drops.
+    // Only the most expensive level requires generous frame-time headroom.
+    const targetCraftQuality = roundedFps < CRAFT_DETAIL_DROP_FPS ? 0 : fps < 51 ? 1 : 2;
+    const canRaiseCraft = craftQuality === 0 ? roundedFps >= CRAFT_DETAIL_RECOVERY_FPS : averageRender <= 12;
+    craftHeadroom = targetCraftQuality > craftQuality && canRaiseCraft ? craftHeadroom + elapsed : 0;
     if (targetCraftQuality < craftQuality) {
       craftQuality = targetCraftQuality;
     } else if (craftHeadroom >= 1600) {
