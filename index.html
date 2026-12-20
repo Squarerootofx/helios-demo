@@ -7385,7 +7385,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (visibleRearLockId !== null && !rearTargets?.some(target => target.id === visibleRearLockId)) visibleRearLockId = null;
       if (lastRearMultiplayer !== multiplayer || lastRearLocalCombat !== localCombat
         || lastRearTrackDetailReduced !== trackDetailReduced || now - lastRearTime >= rearInterval
-        || (!trackDetailReduced && (lastRearStandardCraftOnly !== standardCraftOnly || lastRearPowerups !== powerupIds
+        || lastRearStandardCraftOnly !== standardCraftOnly
+        || (!trackDetailReduced && (lastRearPowerups !== powerupIds
           || lastRearPortals !== portalIds || lastRearTargetIds !== rearTargetIds || (wasAnimatingPortals && !portalsAnimating)))) {
         lastRearTime = now;
         lastRearMultiplayer = multiplayer;
@@ -8277,8 +8278,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (!classicMesh) {
         const projectedRadius = model.bounds * focal * SHIP_MODEL_SCALE / screen.depth;
         // Use projected size to preserve the silhouette without drawing subpixel detail.
-        const far = projectedRadius < (modelQuality === 0 ? 32 : 18)
-          && (!rearView || screen.depth > 500);
+        const far = lightMirror || (projectedRadius < (modelQuality === 0 ? 32 : 18)
+          && (!rearView || screen.depth > 500));
         const close = modelQuality === 2 && projectedRadius >= 44;
         mesh = far ? model.distant ?? model.simplified ?? model : close ? model : model.simplified ?? model;
       }
@@ -8421,7 +8422,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const centre = cameraPoint(craft.x, craft.altitude, craft.z);
       if (centre.depth >= NEAR_PLANE && centre.depth < (locked ? LOCK_DRAW_RANGE : rivalRange)) {
         const screen = perspective(centre);
-        const model = lightMirror || standardCraftOnly || (!multiplayer && craft === rival) ? standardCraftModel : craftModelFor(modelId);
+        const model = standardCraftOnly || (!multiplayer && craft === rival) ? standardCraftModel : craftModelFor(modelId);
         const margin = model.bounds * focal / screen.depth * SHIP_MODEL_SCALE + 28;
         if (screen.x > -margin && screen.x < width + margin && screen.y > -margin && screen.y < height + margin
           && visible({ x: craft.x, y: craft.altitude, z: craft.z, screen })) {
@@ -10212,9 +10213,9 @@ const DETAIL_DROP_FPS = 35;
 const CRAFT_DETAIL_RECOVERY_FPS = 40;
 const TRACK_DETAIL_RECOVERY_FPS = 42;
 const TRACK_DETAIL_RECOVERY_MS = 2200;
-const STANDARD_CRAFT_FPS = 15;
-const CUSTOM_CRAFT_FPS = 30;
-const CUSTOM_CRAFT_RECOVERY_MS = 3000;
+const STANDARD_CRAFT_FPS = 10;
+const CUSTOM_CRAFT_FPS = 20;
+const CRAFT_SWITCH_MS = 1000;
 
 function createAdaptiveGraphics(initialLevel = 2) {
   let level = Number.isFinite(initialLevel) ? Math.max(0, Math.min(QUALITY_NAMES.length - 1, Math.round(initialLevel))) : 2;
@@ -10234,7 +10235,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
   let trackDetailReduced = false;
   let trackHeadroom = 0;
   let standardCraftOnly = false;
-  let customCraftHeadroom = 0;
+  let craftSwitchMs = 0;
 
   function resetSamples() {
     elapsed = 0;
@@ -10251,15 +10252,16 @@ function createAdaptiveGraphics(initialLevel = 2) {
   }
 
   function sampleCraftPerformance() {
-    const previousStandardCraftOnly = standardCraftOnly;
     measuredFps = Math.round(frames * 1000 / measuredElapsed);
-    if (measuredFps <= STANDARD_CRAFT_FPS) standardCraftOnly = true;
-    customCraftHeadroom = standardCraftOnly && measuredFps >= CUSTOM_CRAFT_FPS ? customCraftHeadroom + measuredElapsed : 0;
-    if (customCraftHeadroom >= CUSTOM_CRAFT_RECOVERY_MS) {
-      standardCraftOnly = false;
-      customCraftHeadroom = 0;
-    }
-    return previousStandardCraftOnly !== standardCraftOnly;
+    // Keep the pilot's silhouette while lowering the scene and mesh detail.
+    // A single long frame cannot use up the entire switch delay.
+    const shouldSwitch = standardCraftOnly ? measuredFps >= CUSTOM_CRAFT_FPS : measuredFps <= STANDARD_CRAFT_FPS;
+    const duration = stalledFrames >= 2 ? Math.min(measuredElapsed, frames * 500) : elapsed;
+    craftSwitchMs = shouldSwitch ? craftSwitchMs + duration : 0;
+    if (craftSwitchMs < CRAFT_SWITCH_MS) return false;
+    standardCraftOnly = !standardCraftOnly;
+    craftSwitchMs = 0;
+    return true;
   }
 
   function sampleTrackPerformance(fps) {
@@ -10285,11 +10287,10 @@ function createAdaptiveGraphics(initialLevel = 2) {
     // repeatedly resize the canvas. Skip straight to the existing minimum.
     stalledFrames = interval >= 200 ? stalledFrames + 1 : 0;
     if (stalledFrames >= 2 && (level > 0 || resolutionLevel < RESOLUTION_SCALES.length - 1
-      || !standardCraftOnly || !trackDetailReduced)) {
+      || !trackDetailReduced)) {
       sampleCraftPerformance();
-      standardCraftOnly = true;
       trackDetailReduced = true;
-      trackHeadroom = customCraftHeadroom = craftHeadroom = 0;
+      trackHeadroom = craftHeadroom = 0;
       level = craftQuality = 0;
       resolutionLevel = RESOLUTION_SCALES.length - 1;
       cooldown = DOWNGRADE_COOLDOWN_MS;
@@ -10358,7 +10359,8 @@ function createAdaptiveGraphics(initialLevel = 2) {
     resetTrend();
     stalledFrames = 0;
     measuredFps = null;
-    customCraftHeadroom = 0;
+    standardCraftOnly = false;
+    craftSwitchMs = 0;
     trackHeadroom = 0;
   }
 
@@ -12481,6 +12483,14 @@ function showRoomMatch(match, players = []) {
   if (previousRaceId !== match?.raceId || (previousPhase === 'racing' && phase !== 'racing')) resetWeaponControls();
   if (flight.crashState === 'wrecked') updateRecoveryControls();
   if (previousPhase !== phase || previousRaceId !== match?.raceId) {
+    // Frame stalls in the lobby or countdown must not select the Training
+    // mesh for the new grid. Keep the scene resolution learned by this device.
+    if (phase === 'racing') {
+      graphics.reset();
+      previousDrawTime = undefined;
+      updateFpsReadout();
+      redraw();
+    }
     countdownDeadline = phase === 'countdown' || (phase === 'waiting' && (match.privateRace || match.matchmaking))
       ? performance.now() + match.remainingMs : 0;
     goUntil = previousPhase === 'countdown' && phase === 'racing' ? performance.now() + 650 : 0;
