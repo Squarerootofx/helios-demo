@@ -5642,7 +5642,7 @@ const gameSoundSamples = (() => {
 const TAU = 2 * Math.PI;
 const durations = {
   turbine: 1.8, missile: 1.12, laser: 0.34, missileHit: 1.28, laserHit: 0.48, hullAlarm: 1.45,
-  repair: 0.46, shield: 0.54, overdrive: 0.32, nitro: 0.39, mine: 0.28,
+  repair: 0.69, shield: 0.54, overdrive: 0.69, nitro: 1.42, mine: 1.18,
 };
 
 // Seeded air noise split into a low rumble, a broad body and a bright hiss.
@@ -5736,64 +5736,206 @@ function hullAlarm(t) {
   return envelope * (0.61 * Math.sin(phase) + 0.12 * Math.sin(2 * phase));
 }
 
-function bell(age, hz) {
-  if (age <= 0) return 0;
-  const phase = TAU * hz * age;
-  const body = Math.sin(phase) + 0.19 * Math.sin(2 * phase) * Math.exp(-24 * age);
-  return body * Math.min(1, age / 0.005) * Math.exp(-13 * age);
-}
+// Pickup Foley is drawn into the cached buffer once. Time parameters below
+// are in milliseconds, including the decay constants of struck materials.
+function renderPickup(kind, samples, rate) {
+  const perMs = rate / 1000;
+  let seed = samples.length + 0x724dab;
+  function random() {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  }
 
-// A soft D-major arpeggio. Let the earlier notes ring through the last one.
-function repair(t) {
-  return 0.48 * (bell(t, 587.33) + bell(t - 0.078, 739.99) + bell(t - 0.156, 880));
-}
+  // Moving band-pass noise. Compensate for bandwidth so a pressure sweep
+  // keeps its weight as it travels from bright hiss to the bottom octave.
+  function noise(at, length, gain, from, to, q, rise = 0.4) {
+    const start = Math.round(at * perMs);
+    const count = Math.min(samples.length - start, Math.round(length * perMs));
+    const peak = Math.max(1, Math.round(rise * perMs));
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    let a, b, drive;
+    for (let i = 0; i < count; i++) {
+      if (i % 16 === 0) {
+        const w = TAU * Math.min(0.43, (from + (to - from) * i / count) / rate);
+        const alpha = Math.sin(w) / (2 * q);
+        a = 2 * Math.cos(w) / (1 + alpha);
+        b = (1 - alpha) / (1 + alpha);
+        drive = Math.sqrt(3 * alpha / (1 + alpha));
+      }
+      const x = 2 * random() - 1;
+      const y = drive * (x - x2) + a * y1 - b * y2;
+      x2 = x1;
+      x1 = x;
+      y2 = y1;
+      y1 = y;
+      const envelope = i < peak ? i / peak : (count - i) / (count - peak);
+      samples[start + i] += gain * y * envelope * envelope;
+    }
+  }
 
-// One expanding, shimmering fifth that settles into tune as the field forms.
-function shield(t) {
-  const phase = sweep(t, 251, 293.66, 19);
-  const field = Math.sin(phase) + 0.73 * Math.sin(1.5 * phase)
-    + 0.32 * Math.sin(3 * phase + 0.45 * Math.sin(TAU * 8 * t));
-  return 0.48 * (1 - Math.exp(-42 * t)) * Math.exp(-5.5 * t) * field;
-}
+  // A short strike excites several unrelated resonances in the same piece
+  // of metal. High modes die off faster than vibrations of the housing.
+  function strike(at, gain, modes) {
+    const start = Math.round(at * perMs);
+    for (const [hz, decay, strength] of modes) {
+      const w = TAU * hz / rate;
+      const damping = Math.exp(-1 / (decay * perMs));
+      const a = 2 * damping * Math.cos(w);
+      const b = damping * damping;
+      let last = 0, current = strength * gain * Math.sin(w);
+      const stop = Math.min(samples.length, start + Math.ceil(6 * decay * perMs));
+      for (let i = start + 1; i < stop; i++) {
+        samples[i] += current;
+        const next = a * current - b * last;
+        last = current;
+        current = next;
+      }
+    }
+  }
 
-// A gated four-pulse charge with a brighter octave on the last pulse.
-function overdrive(t) {
-  const pulse = Math.min(3, Math.floor(t / 0.058));
-  const age = t - pulse * 0.058;
-  const phase = TAU * (pulse === 3 ? 880 : 440) * age;
-  const body = Math.sin(phase + 0.78 * Math.sin(2 * phase) * Math.exp(-32 * age));
-  const gate = pulse === 3 ? Math.exp(-19 * age) : Math.min(1, Math.max(0, (0.047 - age) / 0.022));
-  return 0.36 * Math.min(1, age / 0.003) * gate * body;
-}
+  // The initial compression of a pressure front drops rapidly in pitch.
+  function punch(at, strength, hz, bottom, decay) {
+    const start = Math.round(at * perMs);
+    const count = Math.min(samples.length - start, Math.ceil(decay * 6 * perMs));
+    for (let i = 0; i < count; i++) {
+      const t = i / rate;
+      const phase = sweep(t, hz, bottom, 2800 / decay);
+      samples[start + i] += strength * Math.exp(-1000 * t / decay)
+        * (Math.sin(phase) + 0.33 * Math.sin(phase * 2.13));
+    }
+  }
 
-// A single accelerating fly-up, with a soft rush of air under the whistle.
-function nitro(t, noise) {
-  const phase = TAU * (220 * t + 3100 * t ** 3);
-  const air = 0.16 * noise.mid + 0.09 * noise.high;
-  const shape = (1 - Math.exp(-35 * t)) * Math.max(0, 1 - (t / durations.nitro) ** 2);
-  return shape * (0.34 * Math.sin(phase) + 0.11 * Math.sin(2 * phase) + air);
-}
+  const steel = [[382, 19, 0.6], [831, 14, 0.7], [1732, 31, 0.32], [3565, 12, 0.29], [6070, 5, 0.2]];
+  function latch(at, gain) {
+    noise(at, 12, gain * 0.68, 6500, 2400, 0.86);
+    noise(at + 2, 48, gain * 0.54, 1400, 380, 1.25);
+    strike(at + 1, gain, steel);
+    strike(at + 8, gain * 0.33, steel);
+    punch(at + 2, gain * 0.88, 303, 93, 24);
+  }
 
-// Two descending latch clicks, then a short low confirmation. This plays
-// for the pilot who sets the trap, independently of the later explosion.
-function mine(t, noise) {
-  const second = t >= 0.088;
-  const age = second ? t - 0.088 : t;
-  const click = (0.27 * noise.high + 0.51 * Math.sin(TAU * (second ? 988 : 1480) * age))
-    * Math.min(1, age / 0.001) * Math.exp(-72 * age);
-  if (!second) return click;
-  const phase = sweep(age, 348, 185, 38);
-  return click + 0.49 * (Math.sin(phase) + 0.31 * Math.sin(2 * phase)) * Math.exp(-16 * age);
+  if (kind === 'repair') {
+    // An arc strikes, sputters, then catches again. Irregular, paired
+    // micro-discharges ride over the lower electrical buzz of the welder.
+    for (const [at, length, level] of [[0, 119, 0.94], [151, 63, 0.72], [243, 225, 1]]) {
+      const start = Math.round(at * perMs);
+      let phase = 0;
+      for (let i = 0; i < length * perMs; i++) {
+        const u = i / (length * perMs);
+        phase += TAU * (102 + 58 * u + 64 * (random() - 0.5)) / rate;
+        const buzz = Math.sin(phase + 0.6 * Math.sin(3.08 * phase)) + 0.33 * Math.sin(8.3 * phase);
+        const gate = Math.min(1, u * 50, (1 - u) * 9);
+        samples[start + i] += 0.14 * level * gate * Math.tanh(2.1 * buzz);
+      }
+      noise(at, length, level * 0.14, 850, 2850, 2.4, length * 0.37);
+      noise(at, length, level * 0.12, 280, 525, 3, length * 0.45);
+      for (let age = 0; age < length; age += 5 + random() * 14) {
+        const power = level * (0.28 + random() * 0.72);
+        const t = at + age;
+        const pitch = 1900 + 4700 * random();
+        noise(t, 2 + 4 * random(), power * 0.74, pitch, 1700, 1.2, 0.1);
+        noise(t + 1.3, 16, power * 0.24, 3300, 690, 3.8);
+        punch(t, power * 0.41, 840 + 530 * random(), 170, 4);
+      }
+    }
+    noise(435, 92, 0.14, 4000, 1550, 1.4);
+    punch(452, 0.32, 348, 137, 31);
+    // The arc breaks into a few last, progressively smaller sparks.
+    for (const [t, gain] of [[463, 0.63], [485, 0.41], [528, 0.32], [539, 0.21]]) {
+      noise(t, 7, gain, 7600, 2200, 0.95, 0.15);
+      punch(t, gain * 0.6, 1730, 470, 2.7);
+    }
+  } else if (kind === 'shield') {
+    // A fast air cut, the front of the field snapping shut, then a thin,
+    // metallic shell flexing. Closely spaced modes give a spreading sheen.
+    noise(0, 58, 0.35, 940, 7200, 1.8, 15);
+    noise(8, 108, 0.36, 5300, 2300, 0.76, 7);
+    noise(15, 114, 0.26, 520, 135, 1.3);
+    punch(15, 0.68, 196, 65, 40);
+    strike(15, 0.38, [[774, 34, 0.52], [1471, 39, 0.28], [2567, 64, 0.39],
+      [2618, 57, 0.31], [3536, 49, 0.31], [4901, 41, 0.23], [6182, 19, 0.22]]);
+    noise(17, 113, 0.26, 1710, 6740, 7, 20);
+    noise(29, 250, 0.14, 3400, 4950, 3.2, 12);
+    noise(55, 285, 0.13, 540, 970, 2.4, 30);
+  } else if (kind === 'overdrive') {
+    // Pull the bolt back against the spring, stop it, then drive the round
+    // home. Two narrow moving bands follow the electric actuator.
+    latch(0, 0.42);
+    noise(9, 149, 0.14, 1750, 3500, 1.6, 52);
+    noise(12, 141, 0.15, 515, 1510, 21, 72);
+    noise(14, 131, 0.10, 950, 3020, 30, 74);
+    for (const t of [25, 46, 62, 75, 86, 95]) strike(t, 0.086, steel);
+    latch(115, 0.62);
+    noise(202, 144, 0.18, 4900, 1580, 1, 88);
+    noise(208, 138, 0.14, 2040, 515, 19, 62);
+    strike(289, 0.22, steel);
+    latch(313, 0.79);
+    noise(318, 136, 0.28, 430, 197, 1.6);
+    punch(318, 0.54, 135, 67, 47);
+    strike(345, 0.38, [[602, 43, 0.61], [1285, 54, 0.55], [3275, 39, 0.36], [5190, 18, 0.27]]);
+    noise(348, 207, 0.085, 2200, 780, 5);
+  } else if (kind === 'nitro') {
+    // Valve and compressed gas first. The low pressure wave arrives a
+    // fraction later, underneath a widening, accelerating turbine roar.
+    noise(0, 37, 0.37, 3280, 900, 1.3);
+    noise(3, 286, 0.23, 6500, 2300, 0.94, 13);
+    noise(2, 178, 0.21, 1100, 5100, 4, 57);
+    noise(43, 234, 0.28, 1150, 143, 1.7, 96);
+    punch(137, 0.66, 136, 43, 153);
+    noise(119, 1010, 0.26, 94, 57, 1.2, 56);
+    noise(122, 1098, 0.20, 195, 482, 1.7, 133);
+    noise(146, 1005, 0.13, 437, 2210, 3.1, 177);
+    noise(154, 966, 0.075, 960, 3640, 8, 232);
+    noise(171, 1159, 0.11, 2230, 450, 0.76, 118);
+    noise(243, 1110, 0.12, 242, 71, 2.7, 229);
+    noise(325, 963, 0.085, 148, 350, 6, 285);
+  } else if (kind === 'mine') {
+    // The safety locks once, then the same escapement ticks three times.
+    latch(0, 0.52);
+    strike(13, 0.32, [[263, 23, 0.7], [761, 17, 0.4], [2558, 12, 0.4]]);
+    noise(12, 22, 0.37, 6250, 3770, 1.2);
+    const escapement = [[1270, 7, 0.41], [2971, 13, 0.52], [4320, 8, 0.40], [6930, 4, 0.19]];
+    for (let n = 1; n <= 3; n++) {
+      const t = n * 280;
+      const gain = 0.66 * 0.69 ** (n - 1);
+      noise(t, 19, gain * 0.77, 5500, 1800, 0.96);
+      noise(t + 2, 26, gain * 0.32, 1340, 485, 1.6);
+      strike(t, gain, escapement);
+      strike(t + 5, gain * 0.34, escapement);
+      punch(t, gain * 0.32, 760, 350, 7);
+    }
+  }
+
+  // Short, damped cockpit reflections. The original attack stays in front.
+  const room = { repair: 0.19, shield: 0.34, overdrive: 0.22, nitro: 0.26, mine: 0.14 }[kind];
+  for (const ms of [11.3, 17.9, 23.7, 31.1]) {
+    const offset = Math.round(perMs * ms);
+    let reflected = 0;
+    for (let i = offset; i < samples.length; i++) {
+      reflected += 0.65 * (samples[i - offset] - reflected);
+      samples[i] += room * reflected;
+    }
+  }
+  for (let i = 0; i < samples.length; i++) {
+    const fade = Math.min(1, i / (0.25 * perMs), (samples.length - 1 - i) / (40 * perMs));
+    samples[i] = fade * 0.78 * Math.tanh(samples[i]);
+  }
 }
 
 function synthFlightSound(kind, sampleRate = 24000) {
   if (!Object.hasOwn(durations, kind)) throw new RangeError('Unknown flight sound');
   const samples = new Float32Array(Math.round(sampleRate * durations[kind]));
-  const noise = airFilter(sampleRate);
   if (kind === 'turbine') {
-    turbine(samples, noise);
+    turbine(samples, airFilter(sampleRate));
   } else {
-    const voice = { laser, missile, laserHit, missileHit, hullAlarm, repair, shield, overdrive, nitro, mine }[kind];
+    const voice = { laser, missile, laserHit, missileHit, hullAlarm }[kind];
+    if (!voice) {
+      renderPickup(kind, samples, sampleRate);
+      return samples;
+    }
+    const noise = airFilter(sampleRate);
     for (let i = 0; i < samples.length; i++) {
       noise.step();
       const t = i / sampleRate;
@@ -5804,11 +5946,49 @@ function synthFlightSound(kind, sampleRate = 24000) {
   return samples;
 }
 
-return {synthFlightSound};
+// Keep the attack and bass in the centre. Diffuse the upper frequencies
+// with short all-pass delays for headphones. The two sides sum to the
+// original cue on a single phone speaker.
+function synthFlightChannels(kind, rate = 24000) {
+  const mid = synthFlightSound(kind, rate);
+  const width = { repair: 0.32, shield: 0.55, overdrive: 0.37, nitro: 0.58, mine: 0.21 }[kind];
+  if (!width) return [mid];
+  const side = new Float32Array(mid.length);
+  const cutoff = 1 - Math.exp(-TAU * 275 / rate);
+  const lag = Math.round(rate * 0.007);
+  let bass = 0;
+  for (let i = lag; i < side.length; i++) {
+    const value = mid[i - lag];
+    bass += cutoff * (value - bass);
+    side[i] = value - bass;
+  }
+  const history = new Float32Array(Math.ceil(rate * 0.02));
+  for (const seconds of [0.0197, 0.0111, 0.0063, 0.0037]) {
+    const delay = Math.round(seconds * rate);
+    history.fill(0);
+    for (let i = 0; i < side.length; i++) {
+      const cell = i % delay;
+      const input = side[i];
+      const output = history[cell] - 0.62 * input;
+      history[cell] = input + 0.62 * output;
+      side[i] = output;
+    }
+  }
+  for (let i = 0; i < mid.length; i++) {
+    const headroom = 0.8 - Math.abs(mid[i]);
+    const fade = Math.min(1, (mid.length - 1 - i) / (0.04 * rate));
+    const spread = Math.max(-headroom, Math.min(headroom, side[i] * width * fade));
+    side[i] = mid[i] - spread;
+    mid[i] += spread;
+  }
+  return [mid, side];
+}
+
+return {synthFlightSound, synthFlightChannels};
 })();
 
 const gameAudio = (() => {
-const { synthFlightSound } = gameSoundSamples;
+const { synthFlightChannels } = gameSoundSamples;
 const SAMPLE_RATE = 24000;
 const VOLUME = 0.34;
 const PICKUPS = ['repair', 'shield', 'overdrive', 'nitro', 'mine'];
@@ -5827,9 +6007,9 @@ function createFlightAudio(document, window) {
 
   function getBuffer(kind) {
     if (!buffers.has(kind)) {
-      const samples = synthFlightSound(kind, SAMPLE_RATE);
-      const buffer = context.createBuffer(1, samples.length, SAMPLE_RATE);
-      buffer.getChannelData(0).set(samples);
+      const channels = synthFlightChannels(kind, SAMPLE_RATE);
+      const buffer = context.createBuffer(channels.length, channels[0].length, SAMPLE_RATE);
+      channels.forEach((samples, i) => buffer.getChannelData(i).set(samples));
       buffers.set(kind, buffer);
     }
     return buffers.get(kind);
