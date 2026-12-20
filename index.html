@@ -5640,7 +5640,10 @@ return {isRightControl, createFlightControls};
 
 const gameSoundSamples = (() => {
 const TAU = 2 * Math.PI;
-const durations = { turbine: 1.8, missile: 1.12, laser: 0.34, missileHit: 1.28, laserHit: 0.48, hullAlarm: 1.45 };
+const durations = {
+  turbine: 1.8, missile: 1.12, laser: 0.34, missileHit: 1.28, laserHit: 0.48, hullAlarm: 1.45,
+  repair: 0.46, shield: 0.54, overdrive: 0.32, nitro: 0.39, mine: 0.28,
+};
 
 // Seeded air noise split into a low rumble, a broad body and a bright hiss.
 function airFilter(rate) {
@@ -5733,6 +5736,56 @@ function hullAlarm(t) {
   return envelope * (0.61 * Math.sin(phase) + 0.12 * Math.sin(2 * phase));
 }
 
+function bell(age, hz) {
+  if (age <= 0) return 0;
+  const phase = TAU * hz * age;
+  const body = Math.sin(phase) + 0.19 * Math.sin(2 * phase) * Math.exp(-24 * age);
+  return body * Math.min(1, age / 0.005) * Math.exp(-13 * age);
+}
+
+// A soft D-major arpeggio. Let the earlier notes ring through the last one.
+function repair(t) {
+  return 0.48 * (bell(t, 587.33) + bell(t - 0.078, 739.99) + bell(t - 0.156, 880));
+}
+
+// One expanding, shimmering fifth that settles into tune as the field forms.
+function shield(t) {
+  const phase = sweep(t, 251, 293.66, 19);
+  const field = Math.sin(phase) + 0.73 * Math.sin(1.5 * phase)
+    + 0.32 * Math.sin(3 * phase + 0.45 * Math.sin(TAU * 8 * t));
+  return 0.48 * (1 - Math.exp(-42 * t)) * Math.exp(-5.5 * t) * field;
+}
+
+// A gated four-pulse charge with a brighter octave on the last pulse.
+function overdrive(t) {
+  const pulse = Math.min(3, Math.floor(t / 0.058));
+  const age = t - pulse * 0.058;
+  const phase = TAU * (pulse === 3 ? 880 : 440) * age;
+  const body = Math.sin(phase + 0.78 * Math.sin(2 * phase) * Math.exp(-32 * age));
+  const gate = pulse === 3 ? Math.exp(-19 * age) : Math.min(1, Math.max(0, (0.047 - age) / 0.022));
+  return 0.36 * Math.min(1, age / 0.003) * gate * body;
+}
+
+// A single accelerating fly-up, with a soft rush of air under the whistle.
+function nitro(t, noise) {
+  const phase = TAU * (220 * t + 3100 * t ** 3);
+  const air = 0.16 * noise.mid + 0.09 * noise.high;
+  const shape = (1 - Math.exp(-35 * t)) * Math.max(0, 1 - (t / durations.nitro) ** 2);
+  return shape * (0.34 * Math.sin(phase) + 0.11 * Math.sin(2 * phase) + air);
+}
+
+// Two descending latch clicks, then a short low confirmation. This plays
+// for the pilot who sets the trap, independently of the later explosion.
+function mine(t, noise) {
+  const second = t >= 0.088;
+  const age = second ? t - 0.088 : t;
+  const click = (0.27 * noise.high + 0.51 * Math.sin(TAU * (second ? 988 : 1480) * age))
+    * Math.min(1, age / 0.001) * Math.exp(-72 * age);
+  if (!second) return click;
+  const phase = sweep(age, 348, 185, 38);
+  return click + 0.49 * (Math.sin(phase) + 0.31 * Math.sin(2 * phase)) * Math.exp(-16 * age);
+}
+
 function synthFlightSound(kind, sampleRate = 24000) {
   if (!Object.hasOwn(durations, kind)) throw new RangeError('Unknown flight sound');
   const samples = new Float32Array(Math.round(sampleRate * durations[kind]));
@@ -5740,7 +5793,7 @@ function synthFlightSound(kind, sampleRate = 24000) {
   if (kind === 'turbine') {
     turbine(samples, noise);
   } else {
-    const voice = { laser, missile, laserHit, missileHit, hullAlarm }[kind];
+    const voice = { laser, missile, laserHit, missileHit, hullAlarm, repair, shield, overdrive, nitro, mine }[kind];
     for (let i = 0; i < samples.length; i++) {
       noise.step();
       const t = i / sampleRate;
@@ -5758,6 +5811,7 @@ const gameAudio = (() => {
 const { synthFlightSound } = gameSoundSamples;
 const SAMPLE_RATE = 24000;
 const VOLUME = 0.34;
+const PICKUPS = ['repair', 'shield', 'overdrive', 'nitro', 'mine'];
 
 function createFlightAudio(document, window) {
   const toggle = document.querySelector('#flight-sound');
@@ -5791,7 +5845,7 @@ function createFlightAudio(document, window) {
         master.connect(context.destination);
         // Prepare one short clip per idle slot instead of stalling the first volley.
         if (window.requestIdleCallback) {
-          const queue = ['turbine', 'laser', 'missile', 'laserHit', 'missileHit', 'hullAlarm'];
+          const queue = ['turbine', 'laser', 'missile', 'laserHit', 'missileHit', 'hullAlarm', ...PICKUPS];
           const prepare = () => {
             if (!toggle.checked || document.hidden) return;
             getBuffer(queue.shift());
@@ -5909,6 +5963,10 @@ function createFlightAudio(document, window) {
     if (kind !== 'mine') play(kind === 'missile' ? 'missileHit' : 'laserHit');
   }
 
+  function pickup(kind) {
+    if (PICKUPS.includes(kind)) play(kind);
+  }
+
   function weapons(combat, pilotId, race) {
     if (race !== scope) {
       seen.clear();
@@ -5925,7 +5983,7 @@ function createFlightAudio(document, window) {
     }
     while (seen.size > 64) seen.delete(seen.keys().next().value);
   }
-  return { thrust, stopEngine, hit, weapons };
+  return { thrust, stopEngine, hit, weapons, pickup };
 }
 
 return {createFlightAudio};
@@ -6441,7 +6499,7 @@ return {standardCraftModel, normalizeCraftModelId, craftModelFor};
 })();
 
 const gameRenderer = (() => {
-const { AI_GATE_COUNT, AI_LAP_LENGTH, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight, trackX } = gameFlight;
+const { AI_GATE_COUNT, AI_LAP_LENGTH, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight, trackX } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
 const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
@@ -6982,8 +7040,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     if (rearRenderer) {
       const portalIds = !trackDetailReduced && multiplayer && racePortals.length ? racePortals.map(portal => `${portal.id}:${portal.opensAt}`).join(',') : '';
-      const powerupIds = !trackDetailReduced && racePowerups.length
-        ? racePowerups.map(({ id }) => id).join(',') + '/' + armedMines.join(',') : '';
+      // Passed pickups leave the cockpit view. Only live traps matter behind us.
+      const rearMines = !trackDetailReduced && armedMines.length
+        ? racePowerups.filter(p => p.kind === 'mine' && armedMines.includes(p.id)) : NO_RACE_OBJECTS;
+      const powerupIds = rearMines.length ? rearMines.map(p => p.id).join(',') : '';
       const rearInterval = trackDetailReduced ? REAR_REDUCED_FRAME_INTERVAL
         : resolutionScale < 1 ? REAR_LOW_FRAME_INTERVAL : REAR_FRAME_INTERVAL;
       const rearTargetIds = trackDetailReduced ? '' : rearTargets?.map(target => target.id).join(',') ?? '';
@@ -7004,7 +7064,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         lastRearTargetIds = rearTargetIds;
         rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
           bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer,
-        { laserShots, mineBlasts, armedMines, serverTime, racePortals, racePowerups, portalRoomId, portalReveal: reveal, course: activeCourse,
+        { laserShots, mineBlasts, armedMines, serverTime, racePortals, racePowerups: rearMines, portalRoomId, portalReveal: reveal, course: activeCourse,
           craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets, trackDetailReduced, localCombat });
         visibleRearLockId = rearRenderer.rearLockId;
       }
@@ -7661,34 +7721,12 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillText('FINISH', x, y);
     }
 
-    function runeMarkerRadius(gate, centre, armed = false) {
-      const size = gate.radius * focal / centre.depth;
-      if (rearView) return clamp(size, 3, 18);
-      const radius = clamp(size, 5, 42);
-      if (armed || centre.depth > 1400) return radius;
-      // Near misses slide out along their actual perspective line. Stop the
-      // icon growing on a missed approach, including a sideways dodge.
-      const lift = localShip.verticalSpeed || 0;
-      const forward = localShip.speed + lift * sinPitch;
-      if (forward <= 0) return radius;
-      const seconds = centre.depth / forward;
-      const gap = Math.hypot(centre.side - (localShip.lateralSpeed || 0) * seconds,
-        centre.up - lift * cosPitch * seconds);
-      const reach = runeCaptureRadius(gate);
-      const miss = clamp((gap - reach) / (reach * 0.45), 0, 1);
-      return radius * (1 - 0.55 * miss * clamp((1400 - centre.depth) / 1000, 0, 1));
-    }
-
-    function drawRepairRune(gate, screen) {
-      const centre = cameraPoint(gate.x, gate.y, gate.z);
-      const { x, y } = rolledPoint(centre.side, centre.up, centre.depth);
-      const radius = runeMarkerRadius(gate, centre);
-      const opacity = clamp((gateDrawRange - screen.depth) / Math.min(2200, gateDrawRange * 0.24), 0, 1);
+    function drawRepairRune({ x, y, radius, opacity }) {
       const arm = radius * 0.41;
       context.save();
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.globalAlpha = opacity;
-      context.lineWidth = rearView ? 1 : 1.5;
+      context.lineWidth = 1.5;
       context.lineJoin = 'round';
       context.fillStyle = '#132a24';
       context.strokeStyle = RUNE_TINT;
@@ -7710,9 +7748,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.restore();
     }
 
-    function drawPowerupRune(gate, screen, centre) {
-      const armed = gate.kind === 'mine' && armedMines.includes(gate.id);
-      const radius = runeMarkerRadius(gate, centre, armed) * screen.depth / focal;
+    function drawPowerupRune(gate, screen, centre, armed) {
+      const radius = screen.radius * screen.depth / focal;
       const { tint, edge, shapes } = POWERUP_STYLE[gate.kind];
       const angle = armed ? now * TAU / (reducedMotion?.matches ? 2400 : 650) : 0;
       const c = radius * Math.cos(angle), s = radius * Math.sin(angle);
@@ -7729,7 +7766,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         }
       }
       if (drawn) {
-        context.globalAlpha = clamp((gateDrawRange - screen.depth) / Math.min(2200, gateDrawRange * 0.24), 0, 1);
+        context.globalAlpha = screen.opacity;
         context.lineCap = 'round';
         context.lineJoin = 'round';
         if (gate.kind === 'mine') {
@@ -7757,7 +7794,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const firstGate = showFinishGate ? Math.max(ringWindow.from, 0) : ringWindow.from;
     const lastGate = showFinishGate ? Math.min(ringWindow.to, MULTIPLAYER_FINISH_INDEX) : ringWindow.to;
     const denseRunes = activeCourse?.repairCount || activeCourse?.version >= 3;
-    function addGate(gate, index, isRune) {
+    function addGate(gate, index) {
       if (!isCourseObjectInBounds(gate, multiplayer)) return;
       const screen = project(gate.x, gate.y, gate.z);
       if (!screen || screen.depth > gateDrawRange) return;
@@ -7765,8 +7802,38 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) return;
       // Without a wall mesh, test each ring centre once instead of ray marching
       // every projected edge. Ship visibility and missile locks stay independent.
-      if ((!multiplayer || isRune || lightMirror) && !visible(gate, screen, multiplayer && isRune)) return;
-      gates.push({ gate, index, isRune, screen });
+      if ((!multiplayer || lightMirror) && !visible(gate, screen)) return;
+      gates.push({ gate, index, screen });
+    }
+    function addPickup(gate, repair) {
+      if (repair && !isCourseObjectInBounds(gate, multiplayer)) return;
+      const armed = gate.kind === 'mine' && armedMines.includes(gate.id);
+      const centre = cameraPoint(gate.x, gate.y, gate.z);
+      const { depth } = centre;
+      if (depth < NEAR_PLANE || depth > gateDrawRange) return;
+      const { x, y } = rolledPoint(centre.side, centre.up, depth);
+      const size = gate.radius * focal / depth;
+      // A soft limit keeps the symbol growing through the close pass. Use
+      // the actual projection even when changing direction at the last moment.
+      const limit = clamp(Math.min(width, height) * 0.12, 38, 86);
+      const radius = rearView ? clamp(size, 3, 18) : Math.hypot(5, size / (1 + size / limit));
+      const inset = Math.min(x, width - x, y, height - y);
+      if (inset < -radius - 4) return;
+      let opacity = clamp((gateDrawRange - depth) / Math.min(2200, gateDrawRange * 0.24), 0, 1);
+      if (!armed) {
+        // Fade out at the viewport edge and on passing the cockpit, including
+        // the short wait for a server reply. A full hull cannot take a repair.
+        const full = repair && localShip.hull >= MAX_HULL;
+        const edgeX = (Math.min(x, width - x) + radius) / (radius + 0.16 * width);
+        const edgeY = (Math.min(y, height - y) + radius) / (radius + 0.16 * height);
+        opacity *= clamp(Math.min(edgeX, edgeY), 0, 1);
+        opacity *= (full ? 0.5 : 1) * clamp((depth - NEAR_PLANE) / (full ? 450 : runeCaptureRadius(gate)), 0, 1);
+      }
+      if (opacity <= 0) return;
+      const screen = { x, y, depth, radius, opacity };
+      const clear = multiplayer || repair
+        ? visible(gate, screen, multiplayer) : visibleScenePoint(gate.x, gate.y, gate.z);
+      if (clear) gates.push({ gate, screen, centre, armed, isPickup: true, repair });
     }
     function addRune(index) {
       if (ship.collectedRunes.has(index)) return;
@@ -7775,25 +7842,25 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         rune = runeAt(index, multiplayer, activeCourse);
         runeCache.set(index, rune);
       }
-      addGate(rune, index, true);
+      addPickup(rune, true);
     }
     for (let index = firstGate; index <= lastGate; index += 1) {
       if (racingAI) {
-        addGate(aiRingAt(index), (index % AI_GATE_COUNT + AI_GATE_COUNT) % AI_GATE_COUNT, false);
+        addGate(aiRingAt(index), (index % AI_GATE_COUNT + AI_GATE_COUNT) % AI_GATE_COUNT);
       } else {
-        addGate(ringAt(index, multiplayer, activeCourse), index, false);
-        if (!lightMirror && !denseRunes && index % 2 === 0) addRune(index / 2);
+        addGate(ringAt(index, multiplayer, activeCourse), index);
+        if (!rearView && !denseRunes && index % 2 === 0) addRune(index / 2);
       }
     }
-    if (racingAI && !lightMirror) {
+    if (racingAI && !rearView) {
       const runes = aiRepairRunes(ship.repairCount);
       const distance = ship.aiProgress % AI_LAP_LENGTH;
       for (let i = 0; i < runes.length; i++) {
         const gap = Math.abs(distance - runes[i].distance);
-        if (Math.min(gap, AI_LAP_LENGTH - gap) <= gateDrawRange && !ship.collectedRunes.has(i)) addGate(runes[i], i, true);
+        if (Math.min(gap, AI_LAP_LENGTH - gap) <= gateDrawRange && !ship.collectedRunes.has(i)) addPickup(runes[i], true);
       }
     }
-    if (!lightMirror && denseRunes) {
+    if (!rearView && denseRunes) {
       const { from, to } = multiplayerRuneWindow(ship.z - gateDrawRange, ship.z + gateDrawRange, activeCourse);
       for (let index = from; index <= to; index += 1) addRune(index);
     }
@@ -7802,14 +7869,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       for (const powerup of racePowerups) {
         if (!Object.hasOwn(POWERUP_STYLE, powerup.kind) || ![powerup.x, powerup.y, powerup.z, powerup.radius].every(Number.isFinite)
           || powerup.radius <= 0) continue;
-        const centre = cameraPoint(powerup.x, powerup.y, powerup.z);
-        const { depth } = centre;
-        if (depth < NEAR_PLANE || depth > gateDrawRange) continue;
-        const screen = { ...rolledPoint(centre.side, centre.up, depth), depth };
-        const margin = rearView ? 21 : 45;
-        if (screen.x < -margin || screen.x > width + margin || screen.y < -margin || screen.y > height + margin) continue;
-        if (multiplayer ? !visible(powerup, screen, true) : !visibleScenePoint(powerup.x, powerup.y, powerup.z)) continue;
-        gates.push({ gate: powerup, screen, centre, isPowerup: true });
+        addPickup(powerup, false);
       }
     }
     if (!lightMirror && multiplayer) {
@@ -8042,13 +8102,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         drawCraft(object.craft, object.model, object.centre, object.screen, object.label, object.human, object.locked);
         continue;
       }
-      const { gate, index, isRune, isPortal, screen } = object;
-      if (object.isPowerup) {
-        drawPowerupRune(gate, screen, object.centre);
-        continue;
-      }
-      if (isRune) {
-        drawRepairRune(gate, screen);
+      const { gate, index, isPortal, screen } = object;
+      if (object.isPickup) {
+        if (object.repair) drawRepairRune(screen);
+        else drawPowerupRune(gate, screen, object.centre, object.armed);
         continue;
       }
       const scale = focal / screen.depth;
@@ -11790,6 +11847,7 @@ function updateText(element, value) {
 
 function confirmRune(kind, repair) {
   if (flight.crashState || finishView || !trainingFinish.hidden || document.hidden) return;
+  flightAudio.pickup(kind);
   const note = document.createElement('span');
   note.dataset.kind = kind;
   note.textContent = kind === 'repair' ? '+' + Number(repair.toFixed(2)) + '% hull'
