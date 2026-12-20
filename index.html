@@ -689,6 +689,15 @@ input {
   white-space: nowrap;
 }
 
+.race-roster-list span[data-hull]::after {
+  content: "";
+  display: block;
+  width: min(52px, 100%);
+  height: 3px;
+  border-radius: 1px;
+  background: linear-gradient(to right, var(--hull-color) max(1px, var(--hull-fill)), #32434e 0);
+}
+
 .race-roster-list li[data-own="true"] {
   font-weight: 700;
 }
@@ -6885,6 +6894,10 @@ function clipStrokeSegment(x1, y1, x2, y2, left, top, right, bottom, result) {
   return false;
 }
 
+function hullColor(hull) {
+  return hull < 20 ? '#ff5967' : hull < 70 ? '#ffd559' : '#56e38c';
+}
+
 function pilotLabel(name) {
   const cleaned = typeof name === 'string'
     ? name.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
@@ -8109,13 +8122,21 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const localRight = viewAxis(right);
       const localUp = viewAxis(up);
       const localForward = viewAxis(forward);
+      const showHull = !rearView && label && !craft.crashState && craft.hull > 0
+        && Number.isFinite(craft.hull) && screen.depth < 10000;
+      let bottom = -Infinity;
       function craftPoint([side, vertical, ahead]) {
         const camera = {
           side: centre.side + localRight.side * side + localUp.side * vertical + localForward.side * ahead,
           up: centre.up + localRight.up * side + localUp.up * vertical + localForward.up * ahead,
           depth: centre.depth + localRight.depth * side + localUp.depth * vertical + localForward.depth * ahead,
         };
-        return { camera, screen: camera.depth >= NEAR_PLANE ? perspective(camera) : null, frame: frameNumber };
+        const point = camera.depth >= NEAR_PLANE ? perspective(camera) : null;
+        if (showHull && point) {
+          // Reuse the projected vertices so the bar clears the wings during a bank.
+          bottom = Math.max(bottom, middleY + (point.x - width / 2) * sinRoll + (point.y - middleY) * cosRoll);
+        }
+        return { camera, screen: point, frame: frameNumber };
       }
       const classicMesh = model === standardCraftModel;
       let mesh = model;
@@ -8242,6 +8263,20 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
             context.textAlign = 'left';
             context.fillText(amount, left + 22, top + 9);
           }
+        }
+      }
+      if (showHull) {
+        const { x, y } = rolledPoint(centre.side, centre.up, centre.depth);
+        const barWidth = Math.round(clamp(28 + focal * 18 / screen.depth, 30, 46));
+        const left = Math.round(x - barWidth / 2);
+        const clearance = locked ? clamp(focal * 80 / screen.depth + 8, 16, 100) : 6;
+        const top = Math.round(Math.max(bottom, y + clearance)) + 5;
+        if (left >= 1 && left + barWidth < width && top >= 1 && top + 4 < height) {
+          context.setTransform(ratio, 0, 0, ratio, 0, 0);
+          context.fillStyle = '#06111eee';
+          context.fillRect(left - 1, top - 1, barWidth + 2, 5);
+          context.fillStyle = hullColor(craft.hull);
+          context.fillRect(left, top, Math.max(1, Math.round(barWidth * Math.min(1, craft.hull / MAX_HULL))), 3);
         }
       }
       context.restore();
@@ -8852,7 +8887,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     get rearLockId() { return visibleRearLockId; } };
 }
 
-return {createRenderer};
+return {hullColor, createRenderer};
 })();
 
 const gamePilot = (() => {
@@ -10672,7 +10707,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       const resetPose = player && (sourceTimed ? !player.sourceTimed || jumped || restarted || discontinuity
         : (ship.tubeContact && !previous.tubeContact) || (ship.boundaryContact && !previous.boundaryContact)
         || ship.damageFlash > (previous?.damageFlash || 0) + 0.01
-        || ship.hull < previous.hull || ship.crashState !== previous.crashState || jumped);
+        || (!session.poseRelay && ship.hull < previous.hull) || ship.crashState !== previous.crashState || jumped);
       if (!player || resetPose) {
         const arrivalOffset = receivedAt - poseTime;
         // A seed is drawn before the first time-stamped update arrives. Keep
@@ -10784,6 +10819,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           lateralSpeed: document.hidden ? 0 : lateralSpeed,
           ...(current.directionalDodge && !document.hidden && verticalSpeed && { verticalSpeed }),
         };
+        if (current.hullRelay && Number.isFinite(ship.hull)) body.hull = ship.hull;
         if (current.combat?.actionPoints != null) {
           const repair = ship.repairPickup;
           if (repair && !current.combat.repairedRunes?.includes(repair.id)) body.repair = repair;
@@ -10852,28 +10888,29 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     }
   }
 
-  function recoveryProgress(current, bots, frozenAt, transferMines) {
+  function recoveryProgress(current, bots, frozenAt, health, local) {
     const { latest, combat } = current;
     const crown = latest.match?.crown;
     const crownIndex = crown?.id === current.playerId ? -1 : bots.findIndex(bot => bot.id === crown?.id);
     const elapsed = Math.max(0, frozenAt - current.measuredAt);
     const remaining = ms => Math.max(0, (ms ?? 0) - elapsed);
-    const totals = (stats, effects, ownedMines) => ({
+    const totals = (stats, effects, ownedMines, hull) => ({
       kills: stats?.kills ?? 0, killPoints: stats?.killPoints ?? 0, killsThisLife: stats?.killsThisLife ?? 0,
       shotsFired: stats?.shotsFired ?? 0, hitsDealt: stats?.hitsDealt ?? 0, hitsReceived: stats?.hitsReceived ?? 0,
       ...(stats?.actionPoints != null && { actionPoints: stats.actionPoints }),
       ...(stats?.repairedRunes?.length && { repairedRunes: stats.repairedRunes }),
       shieldMs: remaining(effects?.shieldMs), overdriveMs: remaining(effects?.overdriveMs),
       ...(effects?.nitroMs > 0 && { nitroMs: remaining(effects.nitroMs) }),
-      ...(transferMines && ownedMines?.length && { ownedMines }),
+      ...(health.armedMines && ownedMines?.length && { ownedMines }),
+      ...(health.hullRelay && Number.isFinite(hull) && { hull }),
     });
     return {
       revision: latest.revision,
       ...(crown && (crown.id === current.playerId || crownIndex >= 0) && { crown: [crownIndex, crown.heldMs] }),
-      pilot: totals(combat ?? latest.combat, latest.racePowerups, latest.racePowerups?.ownedMines),
+      pilot: totals(combat ?? latest.combat, latest.racePowerups, latest.racePowerups?.ownedMines, local.hull),
       bots: bots.map(bot => {
         const stats = latest.match?.pilots.find(p => p.id === bot.id);
-        return { ...totals(stats, bot, stats?.ownedMines), collected: stats?.collected ?? [],
+        return { ...totals(stats, bot, stats?.ownedMines, bot.ship.hull), collected: stats?.collected ?? [],
           score: stats?.actionPoints != null ? 0 : (stats?.score ?? 0) - (stats?.killPoints ?? 0) };
       }),
       cooldowns: (latest.racePowerups?.cooldowns ?? []).map(([id, ms]) => [id, remaining(ms)]).filter(([, ms]) => ms > 0),
@@ -10902,7 +10939,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         pose: recoveryPose(local), score: current.combat?.actionPoints != null ? 0 : local.score ?? 0,
         collected: racePowerups?.collected ?? [],
         bots: bots.map(p => recoveryPose(p.ship)),
-        ...(health.resumeStats && { progress: recoveryProgress(current, bots, frozenAt, health.armedMines) }),
+        ...(health.resumeStats && { progress: recoveryProgress(current, bots, frozenAt, health, local) }),
       },
     };
   }
@@ -11106,6 +11143,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
       lastRevision: snapshot.revision || 0,
       poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
+      hullRelay: poseRelay && snapshot.hullRelay === true,
       directionalDodge: snapshot.directionalDodge === true,
       finishSegment: snapshot.finishSegment === true,
       raceScore: poseRelay && snapshot.raceScore === true,
@@ -11280,6 +11318,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         if (progress === 1) player.correction = null;
       }
       if (player.sourceTimed && player.motionTime > displayTime) changing = true;
+      // Hull changes are discrete HUD events. Redraw even when both pilots
+      // hover, without resetting the buffered flight trajectory.
+      if (peer && player.ship.hull !== player.target.hull) {
+        player.ship.hull = player.target.hull;
+        changing = true;
+      }
       for (const key of transforms) {
         const from = player.ship[key];
         const to = desired[key];
@@ -11341,7 +11385,7 @@ return {MULTIPLAYER_API_ORIGIN, MULTIPLAYER_FALLBACK_ORIGIN, MISSILE_IMPACT_MS, 
 const { createFlightControls, isRightControl } = gameControls;
 const { createFlightAudio } = gameAudio;
 const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMineHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, flightSpeedLimit, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, terrainHeight, updateFlight, MAX_SPEED, MINE_BLAST_MS, TUBE_COURSE_VERSION } = gameFlight;
-const { createRenderer } = gameRenderer;
+const { createRenderer, hullColor } = gameRenderer;
 const { createAIRivals, normalizeAISkill, setAIRivalSkill, updateAIPilot } = gamePilot;
 const { createAICombat } = aiCombatModule;
 const { createAIRunes } = aiRunesModule;
@@ -12227,7 +12271,9 @@ function showRoomMatch(match, players = []) {
     const rank = isOwn && racing && pilot.place ? `#${pilot.place} ` : '';
     const name = isOwn ? `${rank}${pilot.name} · You` : pilot.name;
     const crown = phase === 'racing' && match.crown?.id === pilot.id ? match.crown : null;
+    const ship = pilot.ship ?? players.find(player => player.id === pilot.id)?.ship;
     return { name, isOwn, status: pilot.status ?? 'active', color: roomPilotColors.get(pilot.id),
+      hull: !isOwn && !ship?.crashState ? ship?.hull : undefined,
       ...(crown && { bounty: crown.points, crownSeconds: Math.floor(crown.heldMs / 1000) % 10 }) };
   });
   const signature = standings.length ? JSON.stringify(standings) : '';
@@ -12255,9 +12301,21 @@ function renderPilotRoster(list, standings) {
       else delete row.dataset.own;
     }
     const [name] = row.children;
-    if (name.title !== pilot.name) {
-      name.textContent = pilot.name;
+    updateText(name, pilot.name);
+    const hull = pilot.hull;
+    if (!pilot.isOwn && pilot.status === 'active' && Number.isFinite(hull) && hull > 0) {
+      const title = `${pilot.name} · ${hull}% hull`;
+      if (name.title !== title) {
+        name.title = title;
+        name.dataset.hull = String(hull);
+        name.style.setProperty('--hull-fill', hull + '%');
+        name.style.setProperty('--hull-color', hullColor(hull));
+        name.setAttribute('aria-label', title);
+      }
+    } else if (name.title !== pilot.name || name.dataset.hull !== undefined) {
       name.title = pilot.name;
+      delete name.dataset.hull;
+      name.removeAttribute('aria-label');
     }
     let badge = row.children[1];
     if (pilot.bounty != null) {
@@ -12563,7 +12621,7 @@ function showCockpitSparks(impactX, impactY) {
 
 function aiStandings() {
   const standings = aiRivals.map(pilot => ({
-    id: pilot.id, ship: pilot.ship, finishMs: pilot.finishMs,
+    id: pilot.id, ship: pilot.ship, hull: pilot.ship.hull, finishMs: pilot.finishMs,
     name: pilot.name, color: aiColors.get(pilot.id), progress: pilot.ship.aiProgress, status: pilot.ship.crashState ? 'eliminated' : 'active',
   }));
   standings.push({ id: 'player', ship: flight, name: 'You', color: aiColors.get('player'), progress: flight.aiProgress,
@@ -12577,7 +12635,7 @@ function updateAIRoster() {
   const standings = aiStandings();
   const playerRank = standings.findIndex(pilot => pilot.isOwn) + 1;
   standings[playerRank - 1].name = `#${playerRank} You`;
-  const signature = JSON.stringify(standings.map(({ name, status }) => [name, status]));
+  const signature = JSON.stringify(standings.map(({ name, status, hull }) => [name, status, hull]));
   if (aiRosterSignature === signature) return;
   aiRosterSignature = signature;
   renderPilotRoster(aiRosterList, standings);

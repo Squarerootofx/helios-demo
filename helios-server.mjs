@@ -1575,6 +1575,10 @@ function validRingScore(score) {
   return Number.isSafeInteger(score) && score >= 0 && score <= MAX_RACE_SCORE && score % 10 === 0;
 }
 
+function validHull(hull) {
+  return Number.isFinite(hull) && hull >= 0 && hull <= MAX_HULL;
+}
+
 function isRoomIdentifier(value) {
   return typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 }
@@ -1611,6 +1615,10 @@ function recoveryProgress(progress, recovery, capabilities) {
   function validateLife(value, bot) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
     const fields = ['kills', 'killPoints', 'shotsFired', 'hitsDealt', 'hitsReceived', 'killsThisLife', 'shieldMs', 'overdriveMs'];
+    if (Object.hasOwn(value, 'hull')) {
+      if (!validHull(value.hull)) invalid();
+      fields.push('hull');
+    }
     if (Object.hasOwn(value, 'actionPoints')) fields.push('actionPoints');
     if (Object.hasOwn(value, 'repairedRunes')) fields.push('repairedRunes');
     const { actionPoints = 0, repairedRunes = [] } = value;
@@ -1644,7 +1652,7 @@ function recoveryProgress(progress, recovery, capabilities) {
         || (ms > 0 && (!effectsAllowed || !collected.some(id => pickups[id].kind === kind)))) invalid();
     }
     return { stats: { kills, killPoints, shotsFired, hitsDealt, hitsReceived, actionPoints, repairedRunes }, killsThisLife, shieldMs, overdriveMs, ownedMines,
-      nitroMs, ...(bot && { score: value.score, collected }) };
+      nitroMs, hull: value.hull, ...(bot && { score: value.score, collected }) };
   }
   // Only the returning ship or one of the restored bots can own this clock.
   // The amount is always computed here and never accepted from the browser.
@@ -3127,6 +3135,7 @@ function createMultiplayerService({
 
   function resetRaceShip(player, ship, kind, now) {
     player.ship = ship;
+    if (player.reportedHull !== undefined) player.reportedHull = ship.hull;
     player.portalJumpId += 1;
     player.portalJump = player.bot ? null : { id: player.portalJumpId, kind, pose: publicPose(ship) };
     player.portalCooldownUntil = now;
@@ -3330,6 +3339,9 @@ function createMultiplayerService({
         if (entering || player !== viewer) summary.modelId = player.modelId;
         if (player !== viewer) {
           summary.ship = publicPose(player.ship);
+          // A relayed pilot's health is display-only. Never substitute the
+          // undamaged server seed for a client that hasn't reported it.
+          summary.ship.hull = player.poseRelay ? player.reportedHull : player.ship.hull;
           if (player.poseSample) summary.sample = player.poseSample;
           const impactChangedMotion = player.ship.damageFlash > 0 && player.ship.hullWarning !== 'LASER HIT'
             && player.ship.hullWarning !== 'MINE HIT';
@@ -3352,9 +3364,12 @@ function createMultiplayerService({
       viewer.historyRevision = revision;
     }
     const omitHistory = allowCompact && ack >= viewer.historyRevision;
-    const players = [...room.players.values()].map(player => ({ id: player.id, name: player.name, slot: player.slot, modelId: player.modelId,
-      ...(player.bot && { bot: true }),
-      ship: publicShip(player.ship, omitHistory, multiplayerScore(combatLife(room, player))) }));
+    const players = [...room.players.values()].map(player => {
+      const ship = publicShip(player.ship, omitHistory, multiplayerScore(combatLife(room, player)));
+      if (player.poseRelay) ship.hull = player.reportedHull;
+      return { id: player.id, name: player.name, slot: player.slot, modelId: player.modelId,
+        ...(player.bot && { bot: true }), ship };
+    });
     return snapshot(room, revision, players, viewer, now);
   }
 
@@ -3556,6 +3571,8 @@ function createMultiplayerService({
 
   function restorePilot(room, player, pose, now, score = 0, collected = [], progress) {
     if (player.bot) recordSkippedMultiplayerRings(player.ship, pose.z);
+    if (player.poseRelay) player.reportedHull = progress?.hull;
+    else if (progress?.hull !== undefined) player.ship.hull = progress.hull;
     Object.assign(player.ship, pose, { score: 0,
       clearance: multiplayerTubeClearance(pose.x, pose.altitude, pose.z, room.course) });
     if (progress) {
@@ -3688,7 +3705,7 @@ function createMultiplayerService({
       token: player.token, playerId: player.id, directionalDodge: true,
       ...(player.resumeId && { resumeKey: room.resumeKey, resumeId: player.resumeId }),
       ...(room.botCount && { botSkill: room.botSkill, botAggression: room.botAggression }),
-      ...(player.poseRelay && { poseRelay: true, poseTimeline: true }),
+      ...(player.poseRelay && { poseRelay: true, poseTimeline: true, hullRelay: true }),
       ...(player.poseRelay && (room.quick || player.privateRace) && { finishSegment: true, raceScore: true }),
       ...(player.privateRace && room.activationId && { privateRace: true }),
       ...(player.raceRecovery && { raceRecovery: true }),
@@ -3741,7 +3758,7 @@ function createMultiplayerService({
     if (action === 'status' && request.method === 'GET') {
       sendJson(response, 200, {
         available: true, flightBounds: true, quickMultiplayer: true, flightTube: true,
-        poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
+        poseRelay: true, poseTimeline: true, hullRelay: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
         smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true,
         roomResume: true, resumeStats: true, armedMines: true, nitro: true, crown: true, crownTransfer: true,
@@ -3906,6 +3923,11 @@ function createMultiplayerService({
         if (hasFinish) keys.push('finishFrom');
         const hasScore = relay && Object.hasOwn(body, 'score');
         if (hasScore) keys.push('score');
+        const hasHull = relay && Object.hasOwn(body, 'hull');
+        if (hasHull) {
+          if (!validHull(body.hull)) throw new RequestError(400, 'Invalid ship hull.');
+          keys.push('hull');
+        }
         const hasRepair = relay && Object.hasOwn(body, 'repair');
         if (hasRepair) keys.push('repair');
         const hasLaserAck = Object.hasOwn(body, 'laserAck');
@@ -3985,6 +4007,7 @@ function createMultiplayerService({
               // An early reset ack must not move a pilot before GO or score.
               player.portalJump = null;
             } else if (canFly && portalCurrent && (!player.portalJump || resuming)) {
+              if (hasHull) player.reportedHull = body.hull;
               if (resuming) {
                 if (!resetsShip) player.weaponsBlockedUntil = now + PORTAL_WEAPON_RELOAD_MS;
                 player.portalJump = null;
