@@ -4044,7 +4044,7 @@ const MAX_STEERING_LOSS = 0.45;
 const GROUND_IMPACT_DAMAGE = 15;
 const DAMAGE_REDUCTION_PER_PILOT = 12;
 const IMPACT_SPEED_FACTOR = 0.8;
-const REPAIR_AMOUNT = 5;
+const BASE_REPAIR = 5;
 const SLIPSTREAM_GAIN = 30;
 const LASER_DAMAGE = 5;
 const MISSILE_DAMAGE = 20;
@@ -5142,11 +5142,16 @@ function updateRunes(state, previous, multiplayer, course) {
     const z = rune.z - previous.z;
     const t = lengthSquared ? clamp((x * dx + y * dy + z * dz) / lengthSquared, 0, 1) : 0;
     if (Math.hypot(x - dx * t, y - dy * t, z - dz * t) > reach) continue;
-    state.repaired = Math.min(REPAIR_AMOUNT, MAX_HULL - state.hull);
+    // Count the same connected pilots (including bots) as damage scaling.
+    // Training has no race grid. Work in hundredths to match hull damage.
+    const pilots = multiplayer || repairs ? clamp(state.damageParticipants ?? 1, 1, 6) : 0;
+    const hullBefore = Math.round(state.hull * 100);
+    const restored = Math.min((BASE_REPAIR + pilots) * 100, MAX_HULL * 100 - hullBefore);
+    state.repaired = restored / 100;
     // Keep the latest heal until the next network sample, even if several
     // physics steps run between polls. A full-hull flyby never reaches here.
     if (multiplayer) state.repairPickup = { id: index, hullBefore: state.hull };
-    state.hull += state.repaired;
+    state.hull = (hullBefore + restored) / 100;
     state.collectedRunes.add(index);
     break;
   }
