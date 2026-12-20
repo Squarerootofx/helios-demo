@@ -333,7 +333,7 @@ input {
 .records-table :is(th, td):nth-child(2) { text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .records-table :is(th, td):nth-child(3) { width: 20%; }
 .records-table :is(th, td):nth-child(4) { width: 25%; }
-.records-table :is(th, td):last-child { width: 13%; padding-right: 12px; }
+.records-table :is(th, td):last-child { width: 72px; padding-right: 12px; }
 .records-table tbody tr + tr > * { border-top: 1px solid #284051a6; }
 .records-table tbody td { color: #b4c8d6; }
 .records-table tbody td:nth-child(3) { color: #8dedd0; font-weight: 700; }
@@ -369,7 +369,7 @@ input {
   .records-table { font-size: 11px; }
   .records-table thead th { font-size: 9px; }
   .records-table :is(th, td) { padding: 10px 2px; }
-  .records-table :is(th, td):last-child { padding-right: 5px; }
+  .records-table :is(th, td):last-child { width: 55px; padding-right: 5px; }
   .records-table :is(th, td):nth-child(4) { width: 26%; }
 }
 
@@ -2527,41 +2527,6 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
-.ai-remaining {
-  padding: 4px 5px;
-  border: 1px solid #80eeff73;
-  border-radius: 5px;
-  background: #0a1d28df;
-  color: #97edff;
-  font-size: 10px;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-
-.ai-remaining[data-finish="true"] {
-  border-color: #ffd27599;
-  color: #ffd275;
-}
-
-.ai-remaining > * {
-  display: block;
-  white-space: pre;
-}
-
-@media (max-width: 700px), (max-height: 520px) {
-  .ai-remaining { font-size: 9px; }
-}
-
-@media (max-width: 500px), (max-width: 700px) and (min-height: 521px) {
-  .game-shell:has(#ai-remaining:not([hidden])) .course-map {
-    margin-top: 36px;
-  }
-}
-
-@media (min-width: 501px) and (max-width: 550px) and (max-height: 520px) {
-  .ai-remaining { font-size: 7.5px; padding-inline: 3px; }
-}
-
 .score-number {
   font-size: clamp(23px, 2.3vw, 34px);
   font-weight: 500;
@@ -4010,10 +3975,6 @@ input {
           <span class="score-caption"><span class="score-label">YOUR SCORE</span><span class="ring-progress">RINGS <span id="ai-ring-count"></span></span></span>
           <strong class="score-number" id="score-value">000000</strong>
           <span class="streak-readout">STREAK <strong id="streak-value">0</strong></span>
-          <div class="ai-remaining" id="ai-remaining" role="status" hidden>
-            <strong id="ai-remaining-label"></strong>
-            <span id="ai-remaining-list"></span>
-          </div>
         </section>
         <section class="course-map" id="course-map" aria-label="Tunnel map" hidden>
           <canvas id="course-map-canvas" aria-hidden="true"></canvas>
@@ -4166,7 +4127,7 @@ input {
         <p class="multiplayer-description" id="multiplayer-description">Best score per pilot · Faster time wins a tie</p>
         <div class="records-scroll" tabindex="0" role="region" aria-label="Pilot records">
           <table class="records-table">
-            <thead><tr><th scope="col">#</th><th scope="col">Pilot</th><th scope="col">Score</th><th scope="col">Time</th><th scope="col">Kills</th></tr></thead>
+            <thead><tr><th scope="col">#</th><th scope="col">Pilot</th><th scope="col">Score</th><th scope="col">Time</th><th scope="col" aria-label="Ships downed">Downed</th></tr></thead>
             <tbody id="records-body"></tbody>
           </table>
           <p class="records-message" id="records-message" role="status">Loading records…</p>
@@ -6991,7 +6952,6 @@ const CANYON_NEAR_PLANE = 0.5;
 const TUBE_CAMERA_CLEARANCE = 48;
 const SHIP_MODEL_SCALE = 4;
 const FINISH_TINT = '#ffd275';
-const NEXT_RING_TINT = '#d8ff7a';
 const RUNE_TINT = '#adf86a';
 const RUNE_DIAMOND = [[0, 1], [1, 0], [0, -1], [-1, 0], [0, 1]];
 const SHIELD_MARK = [[-0.38, 0.3], [0, 0.44], [0.38, 0.3], [0.34, -0.1],
@@ -7479,7 +7439,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   }
 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
-    finishGate = false, nextAIRing = null, ownCraft = null, laserShots = [], lockedTargetId = null, serverTime, crown = null,
+    finishGate = false, ownCraft = null, laserShots = [], lockedTargetId = null, serverTime, crown = null,
     racePortals = NO_RACE_OBJECTS, racePowerups = NO_RACE_OBJECTS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
     rearTargets, trackDetailReduced = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS, armedMines = NO_RACE_OBJECTS,
   } = {}) {
@@ -8241,20 +8201,18 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       return project(gate.x + side * gate.rightX, gate.y + up, gate.z + side * gate.rightZ);
     }
 
-    function drawGateSign(gate, screen, radius, finish, number) {
-      const tint = finish ? FINISH_TINT : NEXT_RING_TINT;
+    function drawFinishSign(gate, screen, radius) {
       const anchorHeight = radius * (multiplayer ? 0.84 : 1.13);
       const anchor = gatePoint(gate, 0, anchorHeight);
       if (!anchor || (multiplayer && !visibleTubePoint(gate.x, gate.y + anchorHeight, gate.z))) return;
       const dx = anchor.x - width / 2;
       const dy = anchor.y - middleY;
-      const anchorX = width / 2 + dx * cosRoll - dy * sinRoll;
+      const x = width / 2 + dx * cosRoll - dy * sinRoll;
       const anchorY = middleY + dx * sinRoll + dy * cosRoll;
       const fontSize = clamp(radius * focal / anchor.depth * 0.27, 11, 25);
-      const halfWidth = fontSize * (finish && number ? 4.55 : 3.3);
+      const halfWidth = fontSize * 3.3;
       const panelHeight = fontSize * 2.05;
-      if (anchorX + halfWidth < 0 || anchorX - halfWidth > width || screen.y < -panelHeight || screen.y > height + panelHeight) return;
-      const x = number ? clamp(anchorX, halfWidth + 4, width - halfWidth - 4) : anchorX;
+      if (x + halfWidth < 0 || x - halfWidth > width || screen.y < -panelHeight || screen.y > height + panelHeight) return;
       // Leave the rear-view display clear when the last ring fills the screen.
       const topMargin = racingAI ? clamp(height * 0.14, 70, 104) : 8;
       const y = clamp(anchorY, panelHeight / 2 + topMargin, height - panelHeight / 2 - 8);
@@ -8262,11 +8220,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.shadowBlur = 0;
       context.fillStyle = '#151c26';
       context.fillRect(x - halfWidth, top, halfWidth * 2, panelHeight);
-      context.strokeStyle = tint;
+      context.strokeStyle = FINISH_TINT;
       context.lineWidth = 1.5;
       context.strokeRect(x - halfWidth, top, halfWidth * 2, panelHeight);
       const checkSize = fontSize * 0.32;
-      if (finish) for (const edge of [-1, 1]) {
+      for (const edge of [-1, 1]) {
         const edgeX = x + edge * (halfWidth - checkSize * 3) - checkSize;
         for (let row = 0; row < 2; row += 1) {
           for (let column = 0; column < 2; column += 1) {
@@ -8278,11 +8236,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.font = `700 ${fontSize}px ui-monospace, monospace`;
       context.textAlign = 'center';
       context.textBaseline = 'middle';
-      context.fillStyle = tint;
-      if (finish) {
-        context.fillText('FINISH', number ? x - fontSize * 1.2 : x, y);
-        if (number) context.fillText('#' + number, x + fontSize * 2.1, y);
-      } else context.fillText('NEXT #' + number, x, y);
+      context.fillStyle = FINISH_TINT;
+      context.fillText('FINISH', x, y);
     }
 
     function drawRepairRune({ x, y, radius, opacity }) {
@@ -8700,20 +8655,18 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const clipRing = !lightMirror && (multiplayer || (racingAI && canyonClipsRing(gate)));
       const passed = isCourseRing && ship.clearedRings.has(index);
       const isFinish = isCourseRing && ((showFinishGate && index === MULTIPLAYER_FINISH_INDEX) || (lastAIGate && !passed));
-      const next = racingAI && !rearView && isCourseRing && !passed && index === nextAIRing;
       const struck = isCourseRing && ship.touchingRings.has(index);
       const radius = multiplayer && isCourseRing ? gate.radius - gate.tube - 26 : gate.radius;
       if (multiplayer && !lightMirror && !isFinish && occludedTubeObject(gate.x, gate.y, gate.z, radius)) continue;
       const projectedRadius = radius * scale;
-      const reduceRing = trackDetailReduced && isCourseRing && !isFinish && !next;
+      const reduceRing = trackDetailReduced && isCourseRing && !isFinish;
       const regularSides = clamp(Math.ceil(projectedRadius * 0.7), quality.ringMin, quality.ringMax);
       const sides = reduceRing ? Math.min(regularSides, clamp(Math.ceil(projectedRadius * 0.2), 8, 24)) : regularSides;
-      const tint = isPortal ? PORTAL_CORE : isFinish ? FINISH_TINT : struck ? '#ff635f'
-        : next ? NEXT_RING_TINT : passed ? '#677f9f' : '#62ffe2';
+      const tint = isPortal ? PORTAL_CORE : isFinish ? FINISH_TINT : struck ? '#ff635f' : passed ? '#677f9f' : '#62ffe2';
       const normalWidth = isPortal ? clamp(radius * scale * 0.07, 1.6, 8)
         : Math.max(1.5, Math.min(24, gate.tube * 2 * scale));
       const lineWidth = isCourseRing ? normalWidth / 3 : normalWidth;
-      const glow = (isFinish || next) && racingAI ? Math.max(4, quality.glow * 0.65)
+      const glow = isFinish && racingAI ? Math.max(4, quality.glow * 0.65)
         : reduceRing || (passed && !isFinish) ? 0 : quality.glow * (isPortal ? 0.9 : isFinish ? 0.65 : 0.45);
       const pad = Math.ceil(lineWidth * (isPortal ? 1.2 : 0.5) + glow * 3 + 3);
       // Other pilots can move while our camera is still. Keep the exact clipped
@@ -8901,7 +8854,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         }
         context.stroke();
       }
-      if (isFinish || next) drawGateSign(gate, screen, radius, isFinish, next ? index + 1 : null);
+      if (isFinish) drawFinishSign(gate, screen, radius);
       context.restore();
     }
 
@@ -10357,7 +10310,7 @@ function createCourseMap(canvas, requestRedraw) {
     paintMarkers(markers);
   }
 
-  function drawAI(ownShip, rivals = [], colors, nextAIRing = null) {
+  function drawAI(ownShip, rivals = [], colors) {
     if (!Number.isFinite(ownShip?.aiProgress) || !prepare(AI_MAP)) return;
     const markers = [];
     function addMarker(ship, id, slot) {
@@ -10375,14 +10328,11 @@ function createCourseMap(canvas, requestRedraw) {
     addMarker(ownShip, 'player', 0);
     const completed = ownShip.aiLap ?? Math.floor(ownShip.aiProgress / AI_LAP_LENGTH);
     const lastRing = ownShip.clearedRings?.size === AI_GATE_COUNT - 1;
-    const cleared = completed || lastRing ? ownShip.clearedRings : undefined;
-    const target = cleared && Number.isInteger(nextAIRing) && nextAIRing >= 0 && nextAIRing < AI_GATE_COUNT
-      && !cleared.has(nextAIRing) ? nextAIRing : null;
-    paintMarkers(markers, Math.max(1, completed + 1), cleared, target);
+    paintMarkers(markers, Math.max(1, completed + 1), completed || lastRing ? ownShip.clearedRings : undefined);
   }
 
-  function paintMarkers(markers, lap = 0, cleared, target = null) {
-    const key = JSON.stringify([lap, markers, cleared?.size, target]);
+  function paintMarkers(markers, lap = 0, cleared) {
+    const key = JSON.stringify([lap, markers, cleared?.size]);
     if (key === markerKey) return;
     markerKey = key;
     separateMarkers(markers, width, currentCourse === AI_MAP);
@@ -10396,14 +10346,12 @@ function createCourseMap(canvas, requestRedraw) {
       context.fillStyle = '#cefff3';
       context.fillText('LAP ' + String(lap).padStart(2, '0'), width / 2, 9);
     }
-    const finalGate = cleared?.size === AI_GATE_COUNT - 1;
-    const targetTint = finalGate ? '#ffd275' : '#d8ff7a';
     if (cleared) {
+      const finalGate = cleared.size === AI_GATE_COUNT - 1;
+      context.fillStyle = finalGate ? '#ffd275' : '#62ffe2';
+      const size = finalGate ? 5 : 3.2;
       for (let index = 0; index < AI_GATE_COUNT; index++) {
         if (cleared.has(index)) continue;
-        const highlight = finalGate || index === target;
-        context.fillStyle = highlight ? targetTint : '#62ffe2';
-        const size = highlight ? 5 : 3.2;
         const { x, y } = layout.route[2 * index + 1];
         context.fillRect(x - size / 2, y - size / 2, size, size);
       }
@@ -10426,28 +10374,6 @@ function createCourseMap(canvas, requestRedraw) {
         context.lineWidth = 1.5;
         context.stroke();
       }
-    }
-    if (target !== null) {
-      // Keep a halo visible around the player's dot as it reaches the gate.
-      const { x, y } = layout.route[2 * target + 1];
-      context.beginPath();
-      context.arc(x, y, 6, 0, Math.PI * 2);
-      context.strokeStyle = '#091821';
-      context.lineWidth = 3;
-      context.stroke();
-      context.strokeStyle = targetTint;
-      context.lineWidth = 1.5;
-      context.stroke();
-      if (width < 26 || height < 58) return;
-      const label = '#' + (target + 1);
-      const labelX = clamp(x, 12, width - 12);
-      const labelY = y > height / 2 ? y - 14 : y + 14;
-      context.font = '800 10px ui-monospace, monospace';
-      context.strokeStyle = '#091821';
-      context.lineWidth = 3;
-      context.strokeText(label, labelX, labelY);
-      context.fillStyle = targetTint;
-      context.fillText(label, labelX, labelY);
     }
   }
 
@@ -11883,9 +11809,6 @@ const crashMessage = document.querySelector('#crash-message');
 const recoverFlight = document.querySelector('#recover-flight');
 const aiPanel = document.querySelector('#ai-panel');
 const aiRingCount = document.querySelector('#ai-ring-count');
-const aiRemaining = document.querySelector('#ai-remaining');
-const aiRemainingLabel = document.querySelector('#ai-remaining-label');
-const aiRemainingList = document.querySelector('#ai-remaining-list');
 const aiRosterList = document.querySelector('#ai-roster-list');
 const slipstreamIndicator = document.querySelector('#slipstream-indicator');
 const slipstreamGain = document.querySelector('#slipstream-gain');
@@ -12021,9 +11944,6 @@ let aiColors;
 let aiCombat = null;
 let aiRunes = null;
 let aiRosterSignature = '';
-let nextAIRing = null;
-let aiRingStep;
-let aiClearedCount;
 let remotePilots = [];
 let courseMapPilots = [];
 let roomPilotColors = new Map();
@@ -12949,33 +12869,6 @@ function updateScore() {
   updateText(streakValue, room.poseRelay ? room.combat?.killsThisLife ?? 0 : flight.streak);
 }
 
-function updateAIRingProgress() {
-  const count = flight.clearedRings.size;
-  const left = AI_GATE_COUNT - count;
-  // Each ring is halfway along its segment. Start with the next plane in flight order.
-  const step = left > 0 && (flight.aiLap >= 1 || left === 1)
-    ? Math.ceil(flight.aiProgress / (AI_LAP_LENGTH / AI_GATE_COUNT) - 0.5) : null;
-  if (count === aiClearedCount && step === aiRingStep) return;
-  aiClearedCount = count;
-  aiRingStep = step;
-  updateText(aiRingCount, count + '/' + AI_GATE_COUNT);
-  nextAIRing = null;
-  setHidden(aiRemaining, step === null);
-  if (step === null) return;
-  const first = (step % AI_GATE_COUNT + AI_GATE_COUNT) % AI_GATE_COUNT;
-  const labels = [];
-  for (let offset = 0; offset < AI_GATE_COUNT; offset++) {
-    const index = (first + offset) % AI_GATE_COUNT;
-    if (flight.clearedRings.has(index)) continue;
-    nextAIRing ??= index;
-    labels.push('#' + (index + 1));
-  }
-  aiRemaining.dataset.finish = String(left === 1);
-  aiRemaining.title = 'Remaining rings in flight order · ' + labels.join(', ');
-  updateText(aiRemainingLabel, left === 1 ? 'FINISH ' + labels[0] : 'NEXT ' + labels[0] + ' · ' + left + ' LEFT');
-  updateText(aiRemainingList, labels.slice(1, 4).join('  ') + (left > 4 ? ' +' + (left - 4) : ''));
-}
-
 function updateReadouts() {
   setHidden(courseMapPanel, (!room.active && !aiCombat) || Boolean(finishView));
   updateText(clearanceLabel, room.active ? 'WALL CLEARANCE' : 'ALTITUDE');
@@ -12997,7 +12890,7 @@ function updateReadouts() {
   if (hullMeter.value !== flight.hull) hullMeter.value = flight.hull;
   updateText(hullValue, Math.ceil(flight.hull * 10 - 1e-8) / 10);
   updateScore();
-  if (aiCombat) updateAIRingProgress();
+  if (aiCombat) updateText(aiRingCount, flight.clearedRings.size + '/' + AI_GATE_COUNT);
   const boost = Math.round(flight.slipstreamBoost);
   setHidden(slipstreamIndicator, boost === 0);
   if (boost > 0) updateText(slipstreamGain, `+${boost} m/s`);
@@ -13309,7 +13202,6 @@ function simulate(input, relay = false) {
     return;
   }
   const leader = findSlipstreamLeader(flight, relay ? remotePilots : aiRivals);
-  const previousLap = flight.aiLap;
   const beforePlayer = aiRunes && { x: flight.x, altitude: flight.altitude, z: flight.z, crashState: flight.crashState };
   flight.damageParticipants = relay ? roomPilotCount : aiCombat ? aiRivals.length + 1 : 0;
   const now = relay ? performance.now() : 0;
@@ -13318,7 +13210,6 @@ function simulate(input, relay = false) {
   if (relay && roomMatch?.phase === 'racing' && Number.isFinite(roomPilot()?.progress)
     && crossesMultiplayerFinish(cameraBeforeStep, flight, roomCourse)) startFinishView(cameraBeforeStep);
   if (aiCombat) {
-    updateAIRingProgress();
     if (flight.clearedRings.size === AI_GATE_COUNT) {
       finishSolo(aiCombat.combat.time + FLIGHT_STEP * 1000);
       return;
@@ -13343,11 +13234,7 @@ function simulate(input, relay = false) {
   }
   updateDamageDisplay(previousCrashState);
   if (flight.repaired) confirmRune('repair', flight.repaired);
-  if (aiCombat && flight.aiLap > previousLap && !flight.crashState) {
-    const left = AI_GATE_COUNT - flight.clearedRings.size;
-    showToast(left === 1 ? '1 ring left · Fly through the gold ring #' + (nextAIRing + 1) + ' to finish'
-      : left + ' rings left · Next #' + (nextAIRing + 1));
-  } else if (killPoints) showToast('Ship down · +' + killPoints + ' points');
+  if (killPoints) showToast('Ship down · +' + killPoints + ' points');
   else if (flight.pointsAwarded) showToast('Ring cleared · +' + flight.pointsAwarded + ' points');
 }
 
@@ -13413,7 +13300,6 @@ function drawFrame(time, moving) {
   renderer.render(viewShip, null, aiCombat ? aiRivals : remotePilots, room.active, {
     course: roomCourse,
     localCombat: Boolean(aiCombat),
-    nextAIRing,
     craftQuality: graphics.craftQuality,
     standardCraftOnly: graphics.standardCraftOnly,
     trackDetailReduced: graphics.trackDetailReduced,
@@ -13431,7 +13317,7 @@ function drawFrame(time, moving) {
     portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
   });
   if (!courseMapPanel.hidden) {
-    if (aiCombat) courseMap.drawAI(viewShip, aiRivals, aiColors, nextAIRing);
+    if (aiCombat) courseMap.drawAI(viewShip, aiRivals, aiColors);
     else courseMap.draw(roomCourse, viewShip, courseMapPilots, roomMatch, room.playerId, roomPilotColors);
   }
   updateRearMissileReadout();
@@ -13653,9 +13539,6 @@ function stopAIRace() {
   aiCombat = null;
   aiRunes = null;
   aiRosterSignature = '';
-  aiClearedCount = undefined;
-  nextAIRing = null;
-  setHidden(aiRemaining, true);
   resetWeaponControls();
   shell.classList.toggle('is-targeted', false);
 }
