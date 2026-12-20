@@ -1789,13 +1789,21 @@ function ownedMines(match, pilotId) {
   return ids;
 }
 
+// Progress is rounded to metres. A tie is not a pass, even when the
+// challenger started in an earlier slot.
+function compareRaceProgress(first, second, crown) {
+  return second.progress - first.progress
+    || Number(second.id === crown?.id) - Number(first.id === crown?.id)
+    || first.slot - second.slot;
+}
+
 function raceStandings(room) {
   const match = room.quick;
   const groups = { finished: 0, active: 1, eliminated: 2, disconnected: 2 };
   const pilots = [...match.pilots.values()];
   const ordered = [...pilots].sort((first, second) => groups[first.status] - groups[second.status]
     || (first.finishPlace ?? 0) - (second.finishPlace ?? 0)
-    || second.progress - first.progress || first.slot - second.slot);
+    || compareRaceProgress(first, second, match.crown));
   return pilots.map(({ id, name, slot, status, progress, finishMs, elapsedMs, life, bot, powerups }) => ({
     id, name, slot, status, progress, finishMs, score: multiplayerScore(life), ...life.stats,
     place: ordered.findIndex(pilot => pilot.id === id) + 1,
@@ -2665,7 +2673,7 @@ function racePortalLeader(room) {
   for (const player of room.players.values()) {
     const pilot = pilots.get(player.id);
     if (pilot?.status !== 'active' || player.ship.crashState) continue;
-    if (!leader || pilot.progress > leader.progress || (pilot.progress === leader.progress && pilot.slot < leader.slot)) leader = pilot;
+    if (!leader || compareRaceProgress(pilot, leader, room.quick.crown) < 0) leader = pilot;
   }
   return leader;
 }
@@ -2676,8 +2684,8 @@ function crownSnapshot({ id, heldMs }) {
   return { id, heldMs: Math.floor(heldMs), points: 10 * multiplier * seconds };
 }
 
-// Only uninterrupted time in first place counts. Bank completed intervals
-// exactly once, regardless of frame rate or the number of clients polling.
+// The timer belongs to the crown. Settle elapsed flight for its holder before
+// handing the remaining bounty and multiplier to a pilot who passes them.
 function updateCrown(room, now) {
   const match = room.quick;
   const leader = match.finishCount ? null : racePortalLeader(room);
@@ -2685,21 +2693,23 @@ function updateCrown(room, now) {
     match.crown = null;
     return;
   }
-  const flying = room.players.get(leader.id).ship.speed > 0;
-  if (match.crown?.id !== leader.id) {
-    match.crown = { id: leader.id, heldMs: 0, lastAt: now, flying };
+  const crown = match.crown;
+  const holder = crown && match.pilots.get(crown.id);
+  const ship = holder && room.players.get(holder.id)?.ship;
+  if (!ship || holder.status !== 'active' || ship.crashState) {
+    match.crown = { id: leader.id, heldMs: 0, lastAt: now, flying: room.players.get(leader.id).ship.speed > 0 };
     return;
   }
-  const crown = match.crown;
   const previous = Math.floor(crown.heldMs / CROWN_INTERVAL);
   if (crown.flying) crown.heldMs += Math.max(0, now - crown.lastAt);
   crown.lastAt = now;
-  crown.flying = flying;
   const completed = Math.floor(crown.heldMs / CROWN_INTERVAL);
   if (completed > previous) {
-    const stats = leader.life.stats;
+    const stats = holder.life.stats;
     stats.actionPoints = (stats.actionPoints ?? 0) + 50 * (completed - previous) * (completed + previous + 1);
   }
+  crown.id = leader.id;
+  crown.flying = room.players.get(leader.id).ship.speed > 0;
 }
 
 function addPortalTrail(player, pose, now, discontinuity = false, gap = false) {
@@ -3692,7 +3702,8 @@ function createMultiplayerService({
         poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
         smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true,
-        roomResume: true, resumeStats: true, armedMines: true, nitro: true, crown: true, rematch: true, botRematchCountdown: true, actionPoints: true,
+        roomResume: true, resumeStats: true, armedMines: true, nitro: true, crown: true, crownTransfer: true,
+        rematch: true, botRematchCountdown: true, actionPoints: true,
       });
       return true;
     }
