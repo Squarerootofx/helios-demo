@@ -6815,6 +6815,88 @@ const models = new Map([
   [Y_WING_ID, yWing], [TIE_INTERCEPTOR_ID, tieInterceptor], [B_WING_ID, bWing],
 ]);
 
+// Build the smallest level once, sharing coordinates with the distant model.
+// Each recipe follows its builder's face order. Keep the outline panels, weld
+// shared corners, and span the end sections of long components in one step.
+function compactMesh(id, source) {
+  const points = [], faces = [], indices = new Map();
+  const corners = index => source.faces[index].points.map(i => source.points[i]);
+  function add(vertices, material) {
+    const polygon = vertices.map(point => {
+      const key = point.join(',');
+      if (!indices.has(key)) {
+        indices.set(key, points.length);
+        points.push(point);
+      }
+      return indices.get(key);
+    });
+    faces.push({ points: polygon, tint: material.tint, emission: material.emission });
+  }
+  const keep = (...ids) => ids.forEach(i => add(corners(i), source.faces[i]));
+  const shell = count => { for (let i = 0; i < count; i++) keep(i); };
+  function panel(i, back) {
+    const vertices = corners(i);
+    add(vertices, source.faces[i]);
+    add(vertices.reverse(), source.faces[back]);
+  }
+  function span(a, b, color) {
+    const midpoint = centre([...a, ...b]);
+    for (let i = 0; i < a.length; i++) {
+      const next = (i + 1) % a.length;
+      const side = [a[i], a[next], b[next], b[i]];
+      const normal = cross(subtract(side[1], side[0]), subtract(side[2], side[0]));
+      if (dot(normal, subtract(centre(side), midpoint)) < 0) side.reverse();
+      add(side, source.faces[color + i]);
+    }
+  }
+  const beam = (left, right, color) => span(corners(left), corners(right).reverse(), color);
+  if (id === X_WING_ID) {
+    shell(10); // fuselage and cockpit
+    for (const wing of [10, 16, 22, 28]) keep(wing, wing + 1, wing + 4);
+  } else if (id === TIE_FIGHTER_ID || id === TIE_INTERCEPTOR_ID) {
+    const forked = id === TIE_INTERCEPTOR_ID;
+    if (forked) {
+      keep(0, 1);
+      beam(0, 1, 7); // collapse pod to its two end sections
+      beam(20, 38, 21);
+      for (const wing of [26, 30, 34, 44, 48, 52]) panel(wing, wing + 1);
+    } else {
+      shell(12); // central pod
+      beam(14, 24, 15);
+      panel(19, 21);
+      panel(29, 31);
+      keep(12); // window
+    }
+  } else if (id === A_WING_ID) {
+    shell(10);
+    keep(12, 16, 21, 38); // canopy and exhausts
+    for (const fin of [33, 35, 50, 52]) keep(fin, fin + 1);
+  } else if (id === Y_WING_ID) {
+    keep(0, 1, 10, 11, 12, 13);
+    span(corners(0), [12, 13, 14, 15].map(i => source.points[i]), 2);
+    beam(25, 56, 26); // cross spar
+    for (const engine of [31, 62]) {
+      const front = corners(engine);
+      const exhaust = source.faces[engine + 9];
+      const aft = source.points[exhaust.points[0]][2];
+      const back = front.map(([x, y]) => [x, y, aft]);
+      keep(engine);
+      span(back, front, engine + 5);
+      add(back.reverse(), exhaust);
+    }
+  } else if (id === B_WING_ID) {
+    const waist = [...corners(6).slice(0, 2), ...corners(8).slice(0, 2)];
+    keep(0, 1);
+    span(corners(0), waist, 6);
+    span(waist, corners(1).reverse(), 14);
+    keep(18, 19, 47, 62, 59, 60, 74, 75);
+    beam(18, 19, 20);
+  }
+  return { points, faces };
+}
+
+for (const [id, model] of models) model.compact = compactMesh(id, model.distant);
+
 function normalizeCraftModelId(modelId) {
   return models.has(modelId) ? modelId : X_WING_ID;
 }
@@ -7022,6 +7104,25 @@ function clipStrokeSegment(x1, y1, x2, y2, left, top, right, bottom, result) {
     else { x2 = x; y2 = y; to = code(x2, y2); }
   }
   return false;
+}
+
+// Keep the visible portion of a tube face when a corner projects far beyond
+// the canvas. Clamping individual vertices would distort the edge on screen.
+function clipTubeEdge(points, axis, limit, keepAbove) {
+  const clipped = [];
+  let a = points[points.length - 1];
+  let insideA = keepAbove ? a[axis] >= limit : a[axis] <= limit;
+  for (const b of points) {
+    const insideB = keepAbove ? b[axis] >= limit : b[axis] <= limit;
+    if (insideA !== insideB) {
+      const t = (limit - a[axis]) / (b[axis] - a[axis]);
+      clipped.push({ x: mix(a.x, b.x, t), y: mix(a.y, b.y, t) });
+    }
+    if (insideB) clipped.push(b);
+    insideA = insideB;
+    a = b;
+  }
+  return clipped;
 }
 
 function hullColor(hull) {
@@ -7484,7 +7585,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       };
     }
 
-    function polygon(points, fill, testBounds = true) {
+    function polygon(points, fill) {
       let left = true;
       let right = true;
       let above = true;
@@ -7496,7 +7597,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         above &&= point.y < -height * 0.4;
         below &&= point.y > height * 1.4;
       }
-      if (testBounds && (left || right || above || below)) return false;
+      if (left || right || above || below) return false;
+      return fillPolygon(points, fill);
+    }
+
+    function fillPolygon(points, fill) {
       context.beginPath();
       context.moveTo(points[0].x, points[0].y);
       for (let i = 1; i < points.length; i += 1) context.lineTo(points[i].x, points[i].y);
@@ -7763,13 +7868,35 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         if (z < first - step || z > last + step) tubeSlices.delete(z);
       }
       faces.sort((firstFace, secondFace) => secondFace.depth - firstFace.depth);
+      // The canvas rolls about (width / 2, middleY). Clip only outside the
+      // rotated viewport plus a guard band, before issuing GPU path commands.
+      const halfX = width / 2;
+      const halfY = Math.max(middleY, height - middleY);
+      const spanX = halfX * Math.abs(cosRoll) + halfY * Math.abs(sinRoll) + 8;
+      const spanY = halfY * Math.abs(cosRoll) + halfX * Math.abs(sinRoll) + 8;
+      const left = halfX - spanX, right = halfX + spanX;
+      const top = middleY - spanY, bottom = middleY + spanY;
       for (const face of faces) {
-        const points = projectTerrain(face.corners, TUBE_NEAR_PLANE);
+        let points = projectTerrain(face.corners, TUBE_NEAR_PLANE);
+        if (points.length < 3) continue;
+        let outside = 0;
+        let shared = 15;
+        for (const point of points) {
+          const code = (point.x < left ? 1 : point.x > right ? 2 : 0)
+            | (point.y < top ? 4 : point.y > bottom ? 8 : 0);
+          outside |= code;
+          shared &= code;
+        }
+        if (shared) continue;
+        if (outside & 1) points = clipTubeEdge(points, 'x', left, true);
+        if (outside & 2 && points.length) points = clipTubeEdge(points, 'x', right, false);
+        if (outside & 4 && points.length) points = clipTubeEdge(points, 'y', top, true);
+        if (outside & 8 && points.length) points = clipTubeEdge(points, 'y', bottom, false);
         if (points.length < 3) continue;
         const fog = clamp((face.depth + 350) / distance, 0, 1) ** 0.72;
         const [r, g, b] = face.tint;
         const fill = `rgb(${Math.round(mix(r, TUBE_FOG[0], fog))},${Math.round(mix(g, TUBE_FOG[1], fog))},${Math.round(mix(b, TUBE_FOG[2], fog))})`;
-        polygon(points, fill, false);
+        fillPolygon(points, fill);
       }
     }
 
@@ -7906,17 +8033,39 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       return false;
     }
+    function position(c, t) {
+      return ((c[3] * t + c[2]) * t + c[1]) * t + c[0];
+    }
     function tubeRayClearance(x, y, z) {
       if (activeCourse) {
-        // The ball at this station is contained by the same curved tube as
-        // the full projection. It supplies a safe march distance in open
-        // space; near the wall we solve for the exact signed clearance.
-        const centre = multiplayerTubeCenterline(z, activeCourse);
-        const dx = x - centre.x;
-        const dy = y - centre.y;
-        const clearance = Math.min(centre.radius - Math.sqrt(dx * dx + dy * dy),
-          z - MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z - z);
+        const cap = Math.min(z - MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z - z);
+        if (cap < 6) return cap;
+        // Every station's sphere lies inside the tube. Test the local one
+        // without allocating a full pose and two unused slope values.
+        const station = z / MULTIPLAYER_GATE_SPACING;
+        const index = Math.floor(station);
+        const t = station - index;
+        const span = activeCourse.spans[index + 1];
+        const dx = x - position(span.x, t);
+        const dy = y - position(span.y, t);
+        const clearance = Math.min(position(span.radius, t) - Math.sqrt(dx * dx + dy * dy), cap);
         if (clearance > 40) return clearance;
+        // At a bend the nearest station can be hundreds of metres away in Z.
+        // A tangent projection chooses a second real sphere. Walk only within
+        // that sphere and keep the exact wall test for uncertain points.
+        const sx = ((3 * span.x[3] * t + 2 * span.x[2]) * t + span.x[1]) / MULTIPLAYER_GATE_SPACING;
+        const sy = ((3 * span.y[3] * t + 2 * span.y[2]) * t + span.y[1]) / MULTIPLAYER_GATE_SPACING;
+        const dz = (dx * sx + dy * sy) / (1 + sx * sx + sy * sy);
+        const projected = (z + dz) / MULTIPLAYER_GATE_SPACING;
+        const nextIndex = Math.floor(projected);
+        const next = activeCourse.spans[nextIndex + 1];
+        if (next) {
+          const u = projected - nextIndex;
+          const px = x - position(next.x, u);
+          const py = y - position(next.y, u);
+          const inset = position(next.radius, u) - Math.sqrt(px * px + py * py + dz * dz);
+          if (inset > 7) return Math.min(inset, cap);
+        }
       }
       return multiplayerTubeClearance(x, y, z, activeCourse);
     }
@@ -8278,10 +8427,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (!classicMesh) {
         const projectedRadius = model.bounds * focal * SHIP_MODEL_SCALE / screen.depth;
         // Use projected size to preserve the silhouette without drawing subpixel detail.
-        const far = lightMirror || (projectedRadius < (modelQuality === 0 ? 32 : 18)
-          && (!rearView || screen.depth > 500));
-        const close = modelQuality === 2 && projectedRadius >= 44;
-        mesh = far ? model.distant ?? model.simplified ?? model : close ? model : model.simplified ?? model;
+        const compact = lightMirror || (modelQuality === 0 && (trackDetailReduced || projectedRadius < 32));
+        if (compact) mesh = model.compact;
+        else if (projectedRadius < 18 && (!rearView || screen.depth > 500)) mesh = model.distant;
+        else if (modelQuality < 2 || projectedRadius < 44) mesh = model.simplified;
       }
       const outlineFaces = !standardCraftOnly && !rearView && modelQuality === 2 && qualityLevel > 0;
       const points = (mesh.points ?? model.points).map(craftPoint);
