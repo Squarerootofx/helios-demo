@@ -1340,6 +1340,150 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
+// Global race records:
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { rename, writeFile } from 'node:fs/promises';
+
+
+function compareRecords(a, b) {
+  return b.score - a.score || a.time - b.time || b.kills - a.kills || a.id.localeCompare(b.id);
+}
+
+// The browser owns a random guest key. Only a mode-specific hash is public.
+// Matching on display names would conflate all pilots still named Player 1.
+function createRaceRecords({ peer = '', file = '', request = globalThis.fetch } = {}) {
+  const boards = { multiplayer: new Map(), ai: new Map() };
+  const pending = new Map();
+  const nextCheck = new Map();
+  const nextNotify = new Map();
+  const digest = text => createHash('sha256').update(text).digest('hex').slice(0, 32);
+  let dirty = false;
+  let writing;
+
+  function checkpoint() {
+    if (!file) return;
+    dirty = true;
+    if (writing) return;
+    writing = Promise.resolve().then(async () => {
+      while (dirty) {
+        dirty = false;
+        const payload = Object.fromEntries(Object.entries(boards).map(([mode, board]) => [mode, [...board.values()]]));
+        await writeFile(file + '.new', JSON.stringify(payload), { mode: 0o600 });
+        await rename(file + '.new', file);
+      }
+    }).catch(() => console.warn('Leaderboard checkpoint unavailable. Keeping the live copy.'))
+      .finally(() => { writing = undefined; });
+  }
+
+  function insert(mode, { id, name, score, time, kills }) {
+    const board = boards[mode];
+    const entry = { id, name, score, time, kills };
+    if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) || typeof name !== 'string' || !name || name.length > 24
+      || !Number.isSafeInteger(score) || score < 0 || !Number.isSafeInteger(time) || time < 0
+      || !Number.isSafeInteger(kills) || kills < 0) return false;
+    const old = board.get(id);
+    if (old && compareRecords(entry, old) >= 0) return false;
+    board.set(id, entry);
+    return true;
+  }
+
+  function trim(mode) {
+    // Trim once after merging a batch, even if two full regions reconnect.
+    const board = boards[mode];
+    if (board.size > 5000) {
+      for (const row of [...board.values()].sort(compareRecords).slice(5000)) board.delete(row.id);
+    }
+  }
+
+  if (file) {
+    try {
+      const saved = JSON.parse(readFileSync(file, 'utf8'));
+      for (const mode of Object.keys(boards)) for (const row of saved[mode] || []) insert(mode, row);
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn('Could not read the previous leaderboard. Recovering from the other region.');
+    }
+  }
+
+  async function exchange(mode, notifyPeer) {
+    // A normal read requests only the remote copy. After a finish, ask the
+    // other region to fetch ours as well. No posted data is trusted here.
+    const query = (notifyPeer ? '' : 'local=1&') + 'mode=' + mode;
+    const response = await request(peer + '/api/multiplayer/records?' + query,
+      { signal: AbortSignal.timeout(notifyPeer ? 45000 : 1800), redirect: 'error' });
+    if (!response.ok) throw new Error('Region unavailable.');
+    const data = await response.json();
+    if (data.mode !== mode || !Array.isArray(data.rows)) return;
+    let changed = false;
+    for (const row of data.rows) if (insert(mode, row)) changed = true;
+    if (changed) {
+      trim(mode);
+      checkpoint();
+    }
+  }
+
+  // Pull only from the configured sibling. Never accept a client upload of
+  // multiplayer scores. Local reads cannot trigger another peer request.
+  async function refresh(mode) {
+    if (!peer) return;
+    if (pending.has(mode)) return pending.get(mode);
+    if (Date.now() < nextCheck.get(mode)) return;
+    const task = (async () => {
+      try {
+        await exchange(mode, false);
+      } catch { /* A cold or unavailable region should never block a start. */ }
+      finally {
+        nextCheck.set(mode, Date.now() + 1500);
+        pending.delete(mode);
+      }
+    })();
+    pending.set(mode, task);
+    return task;
+  }
+
+  function save(mode, row) {
+    const entry = { ...row, id: digest(mode + ':' + row.id) };
+    if (!insert(mode, entry)) return;
+    trim(mode);
+    if (!boards[mode].has(entry.id)) return;
+    checkpoint();
+    notify(mode);
+  }
+
+  function notify(mode, retry = false) {
+    if (!peer || nextNotify.has(mode)) return;
+    // Coalesce near-simultaneous finishes. The peer retrieves the board
+    // directly from this server, including when no one is viewing its UI.
+    const timer = setTimeout(async () => {
+      nextNotify.delete(mode);
+      try { await exchange(mode, true); }
+      catch { if (!retry) notify(mode, true); }
+    }, retry ? 15000 : 2000);
+    timer.unref?.();
+    nextNotify.set(mode, timer);
+  }
+
+  return {
+    flush: () => writing,
+    restore: () => Promise.all(Object.keys(boards).map(refresh)),
+    identify: key => digest('helios-pilot:' + key),
+    finish: row => save('multiplayer', row),
+    finishAI({ mode, id, name, rings, score, time, kills }) {
+      // AI physics run locally. Reject malformed or impossible totals.
+      if (mode !== 'ai' || rings !== AI_GATE_COUNT || !Number.isInteger(time) || time < 20000 || time > 86400000
+        || !Number.isInteger(kills) || kills < 0 || kills > 5 * (1 + Math.floor(time / 3000))
+        || !Number.isInteger(score) || score % 10 || score < rings * 10 + kills * 100
+        || score > rings * (rings + 1) * 5 + kills * (kills + 1) * 50) return false;
+      save('ai', { id, name, score, time, kills });
+      return true;
+    },
+    async list(mode, local = false) {
+      if (!local) await refresh(mode);
+      return { mode, rows: [...boards[mode].values()].sort(compareRecords) };
+    },
+  };
+}
+
 // Multiplayer service:
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -1356,7 +1500,7 @@ const PLAYER_TIMEOUT = 45 * 1000;
 const INPUT_TIMEOUT = 500;
 const RESPAWN_DELAY = 3000;
 const QUICK_COUNTDOWN_MS = 3000;
-const PRIVATE_RACE_WAIT_MS = 5000;
+const RACE_WAIT_MS = 5000;
 const QUICK_RECOVERY_MS = 20000;
 const CROWN_INTERVAL = 10000;
 const MAX_BODY_BYTES = 4096;
@@ -1370,7 +1514,7 @@ const PICKUP_POINTS = 25;
 const RACE_RING_COUNT = MULTIPLAYER_FINISH_INDEX + 1;
 const MAX_RACE_SCORE = 5 * RACE_RING_COUNT * (RACE_RING_COUNT + 1);
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const WRITE_ACTIONS = new Set(['create', 'join', 'resume', 'quick-start', 'quick-join', 'start-race', 'sync', 'fire', 'respawn', 'leave']);
+const WRITE_ACTIONS = new Set(['create', 'join', 'resume', 'quick-start', 'quick-join', 'start-race', 'sync', 'fire', 'respawn', 'leave', 'records']);
 const LOCK_RANGE = 7000;
 const LOCK_FACING = Math.cos(Math.PI / 4);
 const LASER_SPEED = 39000;
@@ -1714,6 +1858,11 @@ function finishPosition(value, destination, course, motionBlocked, player) {
   throw new RequestError(400, 'Finish segment exceeds one flight step.');
 }
 
+function recordPilotKey(value) {
+  if (typeof value !== 'string' || !/^[a-f0-9]{32}$/.test(value)) throw new RequestError(400, 'Invalid pilot key.');
+  return value;
+}
+
 function entryCapabilities(body, fields) {
   const poseRelay = body.poseRelay === true;
   const laserCombat = body.laserCombat === true;
@@ -1738,6 +1887,11 @@ function entryCapabilities(body, fields) {
   const versionedTube = smoothTube && Object.hasOwn(body, 'tubeCourseVersion');
   if (versionedTube) fields.push('tubeCourseVersion');
   const bots = {};
+  let pilotKey;
+  if (Object.hasOwn(body, 'pilotKey')) {
+    fields.push('pilotKey');
+    pilotKey = recordPilotKey(body.pilotKey);
+  }
   for (const [key, min, max, fallback] of [
     ['botCount', 0, ROOM_CAPACITY - 1, 0],
     ['botAggression', 1, 5, DEFAULT_BOT_LEVEL],
@@ -1758,7 +1912,7 @@ function entryCapabilities(body, fields) {
     throw new RequestError(400, 'Unsupported tube course version.');
   }
   const tubeCourseVersion = smoothTube ? (body.tubeCourseVersion ?? 1) : 0;
-  return { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, privateRace, racePowerups, raceMines, tubeCourseVersion, modelId, ...bots };
+  return { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, privateRace, racePowerups, raceMines, tubeCourseVersion, modelId, pilotKey, ...bots };
 }
 
 function parseOrigin(value, name, protocols = ['http:', 'https:']) {
@@ -1863,6 +2017,12 @@ function privateRaceGridReady(room) {
   return room.players.size >= ROOM_CAPACITY || room.players.size - room.botCount >= 2;
 }
 
+function matchRemainingMs(match, now) {
+  const deadline = match.phase === 'countdown' ? match.startsAt : match.waitEndsAt;
+  if (deadline !== null) return Math.max(0, Math.ceil(deadline - now));
+  return match.matchmaking && match.phase === 'waiting' ? null : 0;
+}
+
 function snapshot(room, revision, players, viewer, now) {
   const racePilot = room.quick?.phase === 'racing' && room.quick.pilots.get(viewer.id);
   const rematch = rematchStatus(room, viewer);
@@ -1874,9 +2034,9 @@ function snapshot(room, revision, players, viewer, now) {
     ...(room.botCount > 0 && { botCount: room.botCount }),
     match: room.quick ? {
       phase: room.quick.phase,
+      ...(room.quick.matchmaking && { matchmaking: true, requestedBots: room.quick.requestedBots }),
       ...(room.quick.phase === 'racing' && { elapsedMs: Math.max(0, Math.round(now - room.quick.startedAt)) }),
-      remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - now))
-        : room.quick.waitEndsAt !== null ? Math.max(0, Math.ceil(room.quick.waitEndsAt - now)) : 0,
+      remainingMs: matchRemainingMs(room.quick, now),
       ...(room.quick.privateRace && { privateRace: true, raceId: room.quick.raceId }),
       ...(rematch && { rematch }),
       ...(room.quick.recoveryEndsAt !== null && { recoveryRemainingMs: Math.max(0, Math.ceil(room.quick.recoveryEndsAt - now)) }),
@@ -2960,6 +3120,7 @@ function applyPortalJump(room, player, pilot, jump, now) {
 }
 
 function createMultiplayerService({
+  records,
   publicOrigin = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL,
   webOrigin = process.env.MULTIPLAYER_WEB_ORIGIN,
 } = {}) {
@@ -2987,12 +3148,31 @@ function createMultiplayerService({
   function advanceQuick(room, now) {
     const match = room.quick;
     if (!match) return;
+    if (match.matchmaking && match.phase === 'waiting') {
+      if (match.waitEndsAt !== null && now < match.waitEndsAt && room.players.size < ROOM_CAPACITY) return;
+      match.waitEndsAt = null;
+      // No bots means a real opponent is required, even after the window
+      // expires. The next human starts the countdown without a new wait.
+      if (match.requestedBots === 0 && room.players.size < 2) {
+        match.transferred = false;
+        return;
+      }
+      match.phase = 'countdown';
+      match.startsAt = now + QUICK_COUNTDOWN_MS;
+    }
     if (match.phase === 'waiting' && match.waitEndsAt !== null && now >= match.waitEndsAt) {
       if (room.botCount > 0 && room.players.size >= 2) beginPrivateCountdown(room, now);
       else room.quick = match.previousMatch;
       return;
     }
     if (match.phase === 'countdown') {
+      // Humans have priority until the roster closes. Before GO a departure
+      // can also free a seat for one of the originally requested bots.
+      if (match.matchmaking && room.botCount < match.requestedBots && room.players.size < ROOM_CAPACITY) {
+        const first = room.botCount;
+        room.botCount += Math.min(match.requestedBots - first, ROOM_CAPACITY - room.players.size);
+        populateBots(room, now, room.players.get(match.hostId), first);
+      }
       if (room.players.size < 2) {
         if (match.privateRace) {
           room.quick = null;
@@ -3000,6 +3180,7 @@ function createMultiplayerService({
         }
         match.phase = 'waiting';
         match.startsAt = null;
+        if (match.matchmaking) match.transferred = false;
       } else if (now >= match.startsAt) {
         match.phase = 'racing';
         room.rematchLobby = false;
@@ -3030,9 +3211,18 @@ function createMultiplayerService({
       if (now < match.recoveryEndsAt) return;
     }
     match.phase = 'finished';
+    // A final hit can still be credited after its shooter has crossed the line.
+    for (const pilot of pilots) if (pilot.status === 'finished') recordFinish(pilot);
     match.recoveryEndsAt = null;
     room.combatLocks.clear();
     room.shots = [];
+  }
+
+  function recordFinish(pilot) {
+    if (!pilot.bot && pilot.recordId) records?.finish({
+      id: pilot.recordId, name: pilot.name, score: multiplayerScore(pilot.life),
+      kills: pilot.life.stats.kills, time: pilot.finishMs,
+    });
   }
 
   function completeQuickPilot(match, pilot, status, now) {
@@ -3041,6 +3231,7 @@ function createMultiplayerService({
     if (status === 'finished') {
       pilot.finishMs = pilot.elapsedMs;
       pilot.finishPlace = ++match.finishCount;
+      recordFinish(pilot);
     }
   }
 
@@ -3176,15 +3367,27 @@ function createMultiplayerService({
     return room;
   }
 
+  function pendingMatch(now) {
+    // Leave the older Quick Play invitation intact while a timed room is
+    // collecting pilots. A transfer also keeps its slots for returning pilots.
+    for (const room of rooms.values()) {
+      const match = room.quick;
+      if (!match?.matchmaking || match.phase !== 'waiting') continue;
+      advanceQuick(room, now);
+      if (match.phase === 'waiting' && !match.transferred) return room;
+    }
+  }
+
   function quickInvitation(now) {
-    const room = advertisedQuickRoom(now);
+    const room = pendingMatch(now) ?? advertisedQuickRoom(now);
     if (!room) return null;
     const host = room.players.get(room.quick.hostId)
       || [...room.players.values()].find(player => !player.bot && room.quick.pilots.get(player.id)?.status === 'active');
     return {
       code: room.code, hostName: host?.name || room.quick.hostName,
       playerCount: room.players.size, phase: room.quick.phase,
-      remainingMs: room.quick.phase === 'countdown' ? Math.max(0, Math.ceil(room.quick.startsAt - now)) : 0,
+      ...(room.quick.matchmaking && { matchmaking: true }),
+      remainingMs: matchRemainingMs(room.quick, now),
     };
   }
 
@@ -3210,7 +3413,7 @@ function createMultiplayerService({
   function addRacePilot(match, player) {
     if (player.racePortals) match.portalRace.enabled = true;
     match.pilots.set(player.id, { id: player.id, resumeId: player.resumeId, name: player.name, status: 'active', slot: player.slot, progress: 0, finishMs: null,
-      life: newCombatLife(), powerups: new Set(), bot: Boolean(player.bot) });
+      life: newCombatLife(), powerups: new Set(), bot: Boolean(player.bot), recordId: player.recordId });
     if (!match.hostId) { match.hostId = player.id; match.hostName = player.name; }
   }
 
@@ -3272,10 +3475,10 @@ function createMultiplayerService({
     room.quick = match;
     for (const player of room.players.values()) addRacePilot(match, player);
     if (privateRaceGridReady(room) || (room.rematchLobby && room.players.size >= 2)) beginPrivateCountdown(room, now);
-    else match.waitEndsAt = now + PRIVATE_RACE_WAIT_MS;
+    else match.waitEndsAt = now + RACE_WAIT_MS;
   }
 
-  function newRoom(now, { code, quick = false, tubeCourseVersion = 0, botCount = 0,
+  function newRoom(now, { code, quick = false, matchmaking = false, tubeCourseVersion = 0, botCount = 0,
     botAggression = DEFAULT_BOT_LEVEL, botSkill = DEFAULT_BOT_LEVEL, recovery } = {}) {
     if (rooms.size >= MAX_ROOMS) throw new RequestError(503, 'All rooms are occupied. Try again shortly.');
     if (!code) {
@@ -3288,7 +3491,16 @@ function createMultiplayerService({
       botCount, botAggression, botSkill };
     if (quick) {
       room.quick = newRace();
-      if (!recovery || !advertisedQuickCode) advertisedQuickCode = code;
+      if (matchmaking) {
+        room.quick.matchmaking = true;
+        room.quick.requestedBots = botCount;
+        room.quick.transferred = Boolean(recovery);
+        if (recovery?.phase !== 'racing') {
+          room.botCount = 0;
+          const skipWait = botCount === ROOM_CAPACITY - 1 || recovery?.phase === 'countdown';
+          room.quick.waitEndsAt = now + (skipWait ? 0 : RACE_WAIT_MS);
+        }
+      } else if (!recovery || !advertisedQuickCode) advertisedQuickCode = code;
     } else {
       room.activationId = randomUUID();
       room.raceId = 0;
@@ -3312,6 +3524,9 @@ function createMultiplayerService({
     if (!room && !quickOnly) return newRoom(now, { ...capabilities, code });
     if (!room || (quickOnly && (!room.quick || room.quick.privateRace))) throw new RequestError(404, 'Room not found or expired.');
     if (reservedForRematch(room)) throw new RequestError(409, 'This room is reserved for a rematch.');
+    if (room.quick?.matchmaking && (room.quick.phase !== 'waiting' || room.quick.transferred)) {
+      throw new RequestError(409, 'The race lineup is closed. Start another session.');
+    }
     checkRoomCourse(room, tubeCourseVersion);
     if (room.quick?.privateRace) {
       if (room.quick.phase === 'racing') throw new RequestError(409, 'This room is racing. Join after the race finishes.');
@@ -3501,18 +3716,19 @@ function createMultiplayerService({
   timer.unref();
 
   function newPlayer(room, name, now, { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, privateRace,
-    racePowerups, raceMines, tubeCourseVersion, modelId, bot = null, resumeId, previousPilot }) {
+    racePowerups, raceMines, tubeCourseVersion, modelId, bot = null, resumeId, previousPilot, pilotKey }) {
     const slots = room.quick && room.quick.phase !== 'finished' ? room.quick.pilots : room.players;
     const usedSlots = new Set([...slots.values()].map(player => player.slot));
     let slot = previousPilot?.slot ?? 0;
     if (!previousPilot) while (usedSlots.has(slot)) slot += 1;
     const player = {
       id: previousPilot?.id ?? randomUUID(), token: bot ? null : randomBytes(32).toString('base64url'), name, slot, poseRelay, laserCombat, missileCombat,
+      recordId: previousPilot?.recordId ?? (pilotKey && records?.identify(pilotKey)),
       resumeId: poseRelay && room.course ? (resumeId ?? randomUUID()) : null,
       modelId,
       racePortals: Boolean((room.quick || privateRace) && racePortals), raceRecovery: Boolean((room.quick || privateRace) && raceRecovery),
       privateRace, racePowerups, raceMines, tubeCourseVersion, bot,
-      ship: bot ? botSpawn(room, bot) : createFlightState(true, room.course), input: NEUTRAL_INPUT,
+      ship: bot ? botSpawn(room, bot) : humanGridSpawn(room, room.quick?.matchmaking ? slot : 0), input: NEUTRAL_INPUT,
       lastSeen: now, lastInput: now, wreckedAt: null, rateStart: now, rateCount: 0,
       lastSequence: 0, poseSequence: 0, poseSequenceBase: 0, poseSample: null, poseBlocked: false, poseReceivedAt: now,
       lastFireSequence: { laser: 0, missile: 0, 'rear-missile': 0 },
@@ -3532,7 +3748,7 @@ function createMultiplayerService({
         previousPilot.status = 'active';
         delete previousPilot.elapsedMs;
       } else addRacePilot(match, player);
-      if (match.phase === 'waiting') {
+      if (match.phase === 'waiting' && !match.matchmaking) {
         if (match.privateRace && privateRaceGridReady(room)) beginPrivateCountdown(room, now);
         else if (!match.privateRace && room.players.size >= 2) {
           match.phase = 'countdown';
@@ -3549,24 +3765,26 @@ function createMultiplayerService({
   function enterRoom(room, name, now, capabilities) {
     const populate = room.players.size === 0 && room.botCount > 0;
     const human = newPlayer(room, name, now, capabilities);
-    if (populate) {
-      const availableModels = [...SHIP_MODEL_IDS].filter(id => id !== human.modelId);
-      const finishZ = ringAt(MULTIPLAYER_FINISH_INDEX, true, room.course).z;
-      for (let index = 0; index < room.botCount; index += 1) {
-        const angle = index * 2.4 + 0.5;
-        const bot = {
-          index, finishZ, phase: randomInt(6284) / 1000, nextAttack: Infinity, targetId: null,
-          lane: 120 * Math.cos(angle), height: 95 * Math.sin(angle),
-          aggression: room.botAggression, skill: room.botSkill,
-        };
-        newPlayer(room, BOT_NAMES[index], now, {
-          bot, modelId: availableModels[index], poseRelay: false, laserCombat: true, missileCombat: true,
-          privateRace: true, racePortals: capabilities.racePortals, racePowerups: capabilities.racePowerups,
-          raceMines: capabilities.raceMines,
-        });
-      }
-    }
+    if (populate) populateBots(room, now, human);
     return human;
+  }
+
+  function populateBots(room, now, host, first = 0) {
+    const usedModels = new Set([...room.players.values()].map(player => player.modelId));
+    const availableModels = [...SHIP_MODEL_IDS].filter(id => !usedModels.has(id));
+    const finishZ = ringAt(MULTIPLAYER_FINISH_INDEX, true, room.course).z;
+    for (let index = first; index < room.botCount; index += 1) {
+      const angle = index * 2.4 + 0.5;
+      const bot = {
+        index, finishZ, phase: randomInt(6284) / 1000, nextAttack: Infinity, targetId: null,
+        lane: 120 * Math.cos(angle), height: 95 * Math.sin(angle),
+        aggression: room.botAggression, skill: room.botSkill,
+      };
+      newPlayer(room, BOT_NAMES[index], now, {
+        bot, modelId: availableModels[index - first], poseRelay: false, laserCombat: true, missileCombat: true,
+        privateRace: true, racePortals: host.racePortals, racePowerups: host.racePowerups, raceMines: host.raceMines,
+      });
+    }
   }
 
   function restorePilot(room, player, pose, now, score = 0, collected = [], progress) {
@@ -3629,11 +3847,13 @@ function createMultiplayerService({
   }
 
   function resumeRoom(body, now) {
-    const capabilities = entryCapabilities(body, ['name', 'code', 'recovery']);
+    const matchmaking = body.matchmaking === true;
+    const capabilities = entryCapabilities(body, ['name', 'code', 'recovery', ...(matchmaking ? ['matchmaking'] : [])]);
     const code = roomCode(body.code);
     const name = playerName(body.name);
     const recovery = recoveryState(body.recovery, capabilities);
     const { phase, quick, elapsedMs, pose, score, collected, bots, progress } = recovery;
+    if (matchmaking && !quick) throw new RequestError(400, 'Only quick races support matchmaking.');
     const existing = rooms.get(code);
     let returning, previousPilot;
     if (existing) {
@@ -3661,7 +3881,7 @@ function createMultiplayerService({
     }
     // Only the first arrival reconstructs the track and bots. Later pilots
     // resume their own ship without rolling back the room clock or other ships.
-    const room = existing ?? newRoom(now, { ...capabilities, code, quick, recovery });
+    const room = existing ?? newRoom(now, { ...capabilities, code, quick, matchmaking, recovery });
     if (!existing && phase === 'racing') {
       if (!quick) {
         room.quick = newRace(true, ++room.raceId);
@@ -3704,7 +3924,7 @@ function createMultiplayerService({
     sendJson(response, 200, {
       token: player.token, playerId: player.id, directionalDodge: true,
       ...(player.resumeId && { resumeKey: room.resumeKey, resumeId: player.resumeId }),
-      ...(room.botCount && { botSkill: room.botSkill, botAggression: room.botAggression }),
+      ...((room.botCount || room.quick?.matchmaking) && { botSkill: room.botSkill, botAggression: room.botAggression }),
       ...(player.poseRelay && { poseRelay: true, poseTimeline: true, hullRelay: true }),
       ...(player.poseRelay && (room.quick || player.privateRace) && { finishSegment: true, raceScore: true }),
       ...(player.privateRace && room.activationId && { privateRace: true }),
@@ -3757,7 +3977,8 @@ function createMultiplayerService({
     }
     if (action === 'status' && request.method === 'GET') {
       sendJson(response, 200, {
-        available: true, flightBounds: true, quickMultiplayer: true, flightTube: true,
+        available: true, flightBounds: true, quickMultiplayer: true, matchmaking: true, flightTube: true,
+        pilotKey: true, leaderboards: Boolean(records),
         poseRelay: true, poseTimeline: true, hullRelay: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
         smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true,
@@ -3765,6 +3986,18 @@ function createMultiplayerService({
         rematch: true, botRematchCountdown: true, rematchGrid: true, actionPoints: true,
         nitroDurationMs: NITRO_DURATION_MS, nitroMaxSpeed: NITRO_MAX_SPEED,
       });
+      return true;
+    }
+    if (action === 'records' && request.method === 'GET') {
+      request.resume();
+      const params = new URL(request.url, 'http://localhost').searchParams;
+      const mode = params.get('mode');
+      if (!records) sendJson(response, 503, { error: 'Leaderboard unavailable.' });
+      else if (mode !== 'ai' && mode !== 'multiplayer') sendJson(response, 400, { error: 'Unknown race mode.' });
+      else {
+        try { sendJson(response, 200, await records.list(mode, params.has('local'))); }
+        catch { sendJson(response, 503, { error: 'Leaderboard unavailable.' }); }
+      }
       return true;
     }
     if (action === 'quick' || action === 'room-status') {
@@ -3813,7 +4046,14 @@ function createMultiplayerService({
       const body = await readJson(request, action === 'resume' ? 8192 : MAX_BODY_BYTES);
       const now = performance.now();
       expire(now);
-      if (action === 'create') {
+      if (action === 'records') {
+        if (!records) throw new RequestError(503, 'Leaderboard unavailable.');
+        checkKeys(body, ['mode', 'pilotKey', 'name', 'score', 'time', 'kills', 'rings']);
+        const id = records.identify(recordPilotKey(body.pilotKey));
+        const name = playerName(body.name);
+        if (!records.finishAI({ ...body, id, name })) throw new RequestError(400, 'Invalid Race AI result.');
+        sendJson(response, 200, { accepted: true });
+      } else if (action === 'create') {
         const capabilities = entryCapabilities(body, ['name']);
         const name = playerName(body.name);
         const room = newRoom(now, capabilities);
@@ -3831,12 +4071,20 @@ function createMultiplayerService({
         }
         const room = joinableRoom(roomCode(body.code), capabilities, now, false, hasRaceInvite ? invitation : null);
         sendRoomEntry(response, room, enterRoom(room, name, now, capabilities));
+      } else if (action === 'quick-start' && body.matchmaking === true) {
+        const capabilities = entryCapabilities(body, ['name', 'matchmaking']);
+        const name = playerName(body.name);
+        const pending = capabilities.botCount < ROOM_CAPACITY - 1 && pendingMatch(now);
+        const room = pending || newRoom(now, { ...capabilities, quick: true, matchmaking: true });
+        checkRoomCourse(room, capabilities.tubeCourseVersion);
+        sendRoomEntry(response, room, enterRoom(room, name, now, capabilities));
       } else if (action === 'quick-start') {
         const expectsRoom = Object.hasOwn(body, 'code');
         const capabilities = entryCapabilities(body, expectsRoom ? ['name', 'code'] : ['name']);
         const name = playerName(body.name);
         const expectedCode = expectsRoom ? roomCode(body.code) : null;
-        let room = advertisedQuickRoom(now);
+        const pending = expectsRoom && pendingMatch(now);
+        let room = pending?.code === expectedCode ? pending : advertisedQuickRoom(now);
         if (expectsRoom && (!room || room.code !== expectedCode || room.players.size !== 1)) {
           throw new RequestError(409, 'This quick game invitation has changed. Check for a new invitation.');
         }
@@ -4093,9 +4341,11 @@ function createMultiplayerService({
 
 // Original HTTP runner, with only its public file allowlist adapted:
 import { createServer } from "node:http";
+import { tmpdir } from 'node:os';
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
 
 
 const projectDir = path.dirname(fileURLToPath(import.meta.url));
@@ -4116,7 +4366,12 @@ const contentTypes = {
 };
 
 export function createGameServer() {
-  const multiplayer = createMultiplayerService();
+  const regions = ['https://helios-multiplayer-eu.onrender.com', 'https://helios-multiplayer.onrender.com'];
+  const origin = (process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+  const peer = regions.includes(origin) ? regions.find(region => region !== origin) : '';
+  const file = process.env.HELIOS_RECORDS_FILE || (peer && path.join(tmpdir(), 'helios-records-v1.json'));
+  const records = createRaceRecords({ peer, file });
+  const multiplayer = createMultiplayerService({ records });
   const server = createServer(async (request, response) => {
     let pathname;
     try {
@@ -4158,6 +4413,7 @@ export function createGameServer() {
     }
   });
   server.requestTimeout = 10000;
+  if (peer) server.once('listening', () => void records.restore());
   server.headersTimeout = 10000;
   server.timeout = 10000;
   server.maxRequestsPerSocket = 1000;

@@ -239,7 +239,7 @@ input {
 }
 
 .multiplayer-dialog {
-  width: min(390px, calc(100vw - 32px));
+  width: min(520px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
   margin: auto;
   overflow-y: auto;
@@ -247,7 +247,7 @@ input {
   padding: 22px;
   border: 1px solid #60958c;
   border-radius: 13px;
-  background: var(--panel);
+  background: linear-gradient(145deg, #183340, #101e2b 50%, #121d2b);
   box-shadow: 0 18px 70px #0008;
   color: var(--text);
 }
@@ -271,6 +271,115 @@ input {
   margin: 0;
   font-size: 22px;
   font-weight: 600;
+}
+
+.records-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-right: auto;
+}
+
+.records-heading svg,
+.records-heading span { color: #ffda84; }
+.records-heading span {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .15em;
+}
+
+.multiplayer-dialog [hidden] { display: none; }
+.records-scroll {
+  max-height: clamp(130px, 33dvh, 330px);
+  min-height: 120px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  background: #071420a6;
+  border: 1px solid #2b4555;
+  border-radius: 9px;
+}
+
+.records-table {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.records-table :is(th, td) {
+  padding: 10px 6px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.records-table thead th {
+  position: sticky;
+  top: 0;
+  background: #20394a;
+  color: #c0d1dc;
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .055em;
+}
+
+.records-table :is(th, td):first-child { width: 10%; text-align: center; }
+.records-table :is(th, td):nth-child(2) { text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.records-table :is(th, td):nth-child(3) { width: 20%; }
+.records-table :is(th, td):nth-child(4) { width: 25%; }
+.records-table :is(th, td):last-child { width: 13%; padding-right: 12px; }
+.records-table tbody tr + tr > * { border-top: 1px solid #284051a6; }
+.records-table tbody td { color: #b4c8d6; }
+.records-table tbody td:nth-child(3) { color: #8dedd0; font-weight: 700; }
+.records-table tbody tr:first-child td:first-child { color: #ffda84; font-weight: 700; }
+.records-table tbody tr:nth-child(2) td:first-child { color: #dee7f5; font-weight: 700; }
+.records-table tbody tr:nth-child(3) td:first-child { color: #eba17c; font-weight: 700; }
+.records-table tr[data-own] { background: #224846; }
+.records-message { margin: 26px 8px; font-size: 13px; text-align: center; color: #bad0de; }
+.records-pilot { margin: 12px 0; color: #a4bbca; font-size: 12px; overflow-wrap: anywhere; }
+.records-pilot strong { color: #effbff; margin-left: 5px; }
+.records-private { margin-top: 13px; font-size: 13px; color: #afc7d7; }
+.records-private summary { text-align: center; cursor: pointer; padding: 5px; }
+.records-private summary:hover { color: #fff; }
+.multiplayer-dialog .multiplayer-quick { font-size: 15px; min-height: 46px; }
+.multiplayer-dialog .multiplayer-bot-setting .multiplayer-label { font-size: 14px; }
+.multiplayer-dialog :is(.multiplayer-description, .multiplayer-bot-help) { color: #b1c4d1; font-size: 12px; margin: 9px 0; }
+.multiplayer-dialog .multiplayer-close { border-color: #355067; color: #cae1eb; }
+
+@media (max-width: 450px) {
+  .multiplayer-dialog .multiplayer-dialog-heading { gap: 5px; }
+  .records-heading { gap: 7px; }
+  .records-heading span { font-size: 9px; letter-spacing: .07em; }
+  .records-heading svg { width: 26px; }
+  .records-table { font-size: 11px; }
+  .records-table thead th { font-size: 9px; }
+  .records-table :is(th, td) { padding: 10px 2px; }
+  .records-table :is(th, td):last-child { padding-right: 5px; }
+  .records-table :is(th, td):nth-child(4) { width: 26%; }
+}
+
+@media (max-height: 510px) and (min-width: 620px) {
+  .multiplayer-dialog[open] {
+    display: grid;
+    width: min(820px, 97vw);
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    column-gap: 17px;
+    padding: 12px 16px;
+  }
+  .multiplayer-dialog-heading { grid-column: 1 / -1; }
+  .multiplayer-description { grid-column: 1; }
+  .records-scroll { grid-area: 3 / 1 / 5 / 2; max-height: 47dvh; }
+  .records-pilot { grid-area: 2 / 2; }
+  #records-multiplayer, #records-start-ai { grid-area: 3 / 2; align-self: start; }
+  .multiplayer-dialog .multiplayer-status { grid-column: 2; }
+  .records-private { margin-top: 5px; }
+  .multiplayer-dialog .multiplayer-quick { margin-top: 2px; }
 }
 
 .multiplayer-close {
@@ -3651,7 +3760,7 @@ input {
             <span class="plus-icon" aria-hidden="true">+</span>
             <span>Training</span>
           </button>
-          <button class="menu-button ai-start-button" id="ai-start" type="button" title="Race and fight five AI pilots">
+          <button class="menu-button ai-start-button" id="ai-start" type="button" title="Race and fight five AI pilots" aria-haspopup="dialog" aria-controls="multiplayer-dialog">
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m10 2 6 15-6-3-6 3 6-15Z"/><path d="M10 7v7"/></svg>
             <span>Race AI</span>
           </button>
@@ -3968,10 +4077,29 @@ input {
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
       <dialog class="multiplayer-dialog" id="multiplayer-dialog" aria-labelledby="multiplayer-title" aria-describedby="multiplayer-description">
         <div class="multiplayer-dialog-heading">
-          <h2 id="multiplayer-title">Multiplayer</h2>
-          <button class="multiplayer-close" id="multiplayer-close" type="button" aria-label="Close multiplayer" autofocus>&times;</button>
+          <div class="records-heading">
+            <svg width="34" height="36" viewBox="0 0 36 38" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 4h20l-1 10c-.5 6-4 10-9 10S9.5 20 9 14L8 4Zm1 4H3c0 7 3 10 7 10M27 8h6c0 7-3 10-7 10m-8 6v5m-7 5h14l-2-4H13Z"/>
+              <path d="m18 7 1.6 3.6 4 .5-3 2.7.8 4-3.4-2-3.4 2 .8-4-3-2.7 4-.5Z" fill="currentColor" stroke="none"/>
+            </svg>
+            <div><span>Global leaderboard</span><h2 id="multiplayer-title">Multiplayer</h2></div>
+          </div>
+          <button class="multiplayer-close records-refresh" id="records-refresh" type="button" title="Refresh leaderboard" aria-label="Refresh leaderboard">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/></svg>
+          </button>
+          <button class="multiplayer-close" id="multiplayer-close" type="button" aria-label="Close" autofocus>&times;</button>
         </div>
-        <p class="multiplayer-description" id="multiplayer-description">Shared free flight: fly your own ship alongside other pilots in the same room.</p>
+        <p class="multiplayer-description" id="multiplayer-description">Best score per pilot · Faster time wins a tie</p>
+        <div class="records-scroll" tabindex="0" role="region" aria-label="Pilot records">
+          <table class="records-table">
+            <thead><tr><th scope="col">#</th><th scope="col">Pilot</th><th scope="col">Score</th><th scope="col">Time</th><th scope="col">Kills</th></tr></thead>
+            <tbody id="records-body"></tbody>
+          </table>
+          <p class="records-message" id="records-message" role="status">Loading records…</p>
+        </div>
+        <p class="records-pilot">Public pilot name <strong id="records-name" dir="auto"></strong></p>
+        <button class="multiplayer-quick" id="records-start-ai" type="button" hidden>Start Race AI</button>
+        <div id="records-multiplayer">
         <div class="multiplayer-bot-setting" role="group" aria-labelledby="multiplayer-bot-label" aria-describedby="multiplayer-bot-help">
           <span class="multiplayer-label" id="multiplayer-bot-label">AI opponents</span>
           <div class="multiplayer-bot-stepper">
@@ -3980,10 +4108,10 @@ input {
             <button type="button" id="multiplayer-more-bots" aria-label="More bots">+</button>
           </div>
         </div>
-        <p class="multiplayer-quick-help multiplayer-bot-help" id="multiplayer-bot-help">Set the number of bots for a new room.</p>
-        <button class="multiplayer-quick" id="multiplayer-quick" type="button">Quick play</button>
-        <p class="multiplayer-quick-help">Quick play starts with at least two pilots, including bots.</p>
-        <div class="multiplayer-divider" aria-hidden="true"><span>or use a private room</span></div>
+        <p class="multiplayer-quick-help multiplayer-bot-help" id="multiplayer-bot-help">Wait up to 5 seconds for pilots. Six seats per race.</p>
+        <button class="multiplayer-quick" id="multiplayer-quick" type="button">Start session</button>
+        <details class="records-private" id="records-private">
+        <summary>Private room</summary>
         <button class="multiplayer-create" id="multiplayer-create" type="button">Create a room</button>
         <div class="multiplayer-divider" aria-hidden="true"><span>or join a room</span></div>
         <form class="multiplayer-join-form" id="multiplayer-join-form" method="post" aria-describedby="multiplayer-status">
@@ -3993,7 +4121,9 @@ input {
             <button class="multiplayer-join" type="submit">Join room</button>
           </div>
         </form>
-        <p class="multiplayer-status" id="multiplayer-status" role="status" aria-live="polite" aria-atomic="true"></p>
+        </details>
+        </div>
+        <p class="multiplayer-status" id="multiplayer-status" role="status" aria-atomic="true"></p>
       </dialog>
     </div>
   <script type="module">
@@ -10516,7 +10646,7 @@ function recordPeerTiming(player, time, receivedAt, interval) {
   player.targetOffset = player.arrivalOffset + PEER_BUFFER_MS + Math.min(MAX_PEER_JITTER_MS, player.jitter);
 }
 
-function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, onSnapshot, onCombat, onPortalJump, onDisconnect, onServerChange, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, enablePrivateRace = false, enableRacePowerups = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN,
+function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, readPilotKey, onSnapshot, onCombat, onPortalJump, onDisconnect, onServerChange, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, enablePrivateRace = false, enableRacePowerups = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN,
   fallbackOrigin = apiOrigin === MULTIPLAYER_API_ORIGIN ? MULTIPLAYER_FALLBACK_ORIGIN : '' } = {}) {
   const primary = apiOrigin ? new URL(apiOrigin).origin : '';
   const secondary = primary && fallbackOrigin ? new URL(fallbackOrigin).origin : '';
@@ -10574,7 +10704,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     return data;
   }
 
-  async function discover(action, { signal, timeout = DISCOVERY_TIMEOUT_MS, search = false } = {}) {
+  async function discover(action, { signal, timeout = DISCOVERY_TIMEOUT_MS, search, preferPrimary = false } = {}) {
     const first = session?.origin ?? preferred;
     const deadline = performance.now() + timeout;
     let empty, lastError;
@@ -10589,8 +10719,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         lastError = error;
         continue;
       }
-      if (!search || data.exists || data.invitation) return { origin, data };
-      empty ??= { origin, data };
+      if (!search || search(data)) return { origin, data };
+      if (!empty || (preferPrimary && origin === primary)) empty = { origin, data };
     }
     if (empty) return empty;
     throw lastError;
@@ -10696,6 +10826,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     // ticks do not need to wake a still canvas on every server response.
     const match = snapshot.match;
     session.latest = snapshot;
+    // The server seats bots only after the public invitation closes.
+    session.botCount = snapshot.botCount ?? 0;
     // Quick play becomes a private room when the same crew opts in again.
     if (enablePrivateRace && session.poseRelay && snapshot.privateRace) session.privateRace = true;
     if (!match?.rematch || match.rematch.accepted) session.rematchId = null;
@@ -10969,6 +11101,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     const bots = latest.players.filter(p => p.bot && p.ship);
     return {
       code: current.code, name: current.name, modelId: current.modelId,
+      ...(health.pilotKey && current.pilotKey && { pilotKey: current.pilotKey }),
+      ...(match?.matchmaking && health.matchmaking && { matchmaking: true }),
       poseRelay: true, smoothTube: true, tubeCourseVersion: tubeCourse.version,
       ...(current.laserCombat && { laserCombat: true }),
       ...(current.missileCombat && { missileCombat: true }),
@@ -10976,7 +11110,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       ...(current.raceRecovery && { raceRecovery: true }),
       ...(current.privateRace && !quick && { privateRace: true }),
       ...(enableRacePowerups && current.missileCombat && { racePowerups: true, raceMines: true }),
-      botCount: current.botCount, botSkill: current.botSkill, botAggression: current.botAggression,
+      botCount: match?.matchmaking && match.phase === 'waiting' ? match.requestedBots : current.botCount,
+      botSkill: current.botSkill, botAggression: current.botAggression,
       recovery: {
         key: current.resumeKey, id: current.resumeId, seed: tubeCourse.seed,
         phase: match?.phase ?? 'open', quick, elapsedMs: match?.elapsedMs ?? 0,
@@ -11032,7 +11167,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         }
         reset();
         try {
-          installEntry(entry, destination, began);
+          installEntry(entry, destination, began, current.pilotKey);
         } catch {
           onDisconnect?.('Could not restore the room. Please reconnect.');
           return;
@@ -11051,9 +11186,13 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
 
   async function entryOrigin(action, body, signal) {
     if (!dual) return primary;
-    if (body.code || action === 'quick-start') {
+    if (body.code || (action === 'quick-start' && !(body.matchmaking && body.botCount === 5))) {
       const lookup = action === 'join' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
-      const found = await discover(lookup, { signal, search: true, timeout: 2 * DISCOVERY_TIMEOUT_MS });
+      // A fresh pilot should find a waiting group on the fallback region.
+      // If both pools are empty, simultaneous starts should pick the same host.
+      const search = body.matchmaking ? data => data.invitation?.matchmaking && data.invitation.phase === 'waiting'
+        : data => data.exists || (body.code ? data.invitation?.code === body.code : data.invitation);
+      const found = await discover(lookup, { signal, search, preferPrimary: body.matchmaking, timeout: 2 * DISCOVERY_TIMEOUT_MS });
       return found.origin;
     }
     if (performance.now() - verifiedAt > 1500) await status({ signal });
@@ -11105,6 +11244,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
         }
       }
       const selectedModelId = readModelId?.();
+      const pilotKey = readPilotKey?.();
       // Retry capability negotiation only on an explicit rejection.
       const entryOptions = { origin, signal, timeoutMs: origin ? PUBLIC_ENTRY_TIMEOUT_MS : REQUEST_TIMEOUT_MS };
       let switched = false;
@@ -11138,34 +11278,39 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
           return call(action, payload, entryOptions);
         }
       }
+      let sendPilotKey = Boolean(pilotKey);
       for (const candidate of candidates) {
-        try {
+        const payload = selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate;
+        const variants = sendPilotKey ? [{ ...payload, pilotKey }, payload] : [payload];
+        if (selectedModelId && !body.matchmaking) variants.push(candidate);
+        for (const variant of variants) {
           try {
-            entry = await requestEntry(selectedModelId ? { ...candidate, modelId: selectedModelId } : candidate);
+            entry = await requestEntry(variant);
+            break;
           } catch (error) {
-            // Servers released before ship selection still accept the same capabilities.
-            if (!selectedModelId || error.status !== 400 || error.message !== 'Unexpected or missing request fields.') throw error;
-            entry = await requestEntry(candidate);
+            // Older deployments reject new capability fields before entering a room.
+            if (error.status !== 400) throw error;
+            if (candidate.tubeCourseVersion && error.message === 'Unsupported tube course version.') break;
+            if (error.message !== 'Unexpected or missing request fields.') throw error;
+            if (variant.pilotKey) sendPilotKey = false;
+            else if (body.matchmaking) {
+              throw Object.assign(new Error('Matchmaking is being updated. Try again shortly.'), { status: 409 });
+            } else if (variant === body) throw error;
           }
-          break;
-        } catch (error) {
-          // Older deployments reject capability fields before starting or joining a room.
-          const unsupportedCapability = error.message === 'Unexpected or missing request fields.'
-            || (candidate.tubeCourseVersion && error.message === 'Unsupported tube course version.');
-          if (candidate === body || error.status !== 400 || !unsupportedCapability) throw error;
         }
+        if (entry) break;
       }
       if (signal?.aborted || session !== previous) {
         void call('leave', { token: entry.token }, { origin }).catch(() => {});
         throw signal?.reason ?? new DOMException('Cancelled room entry.', 'AbortError');
       }
-      installEntry(entry, origin, began);
+      installEntry(entry, origin, began, pilotKey);
     } finally {
       opening = false;
     }
   }
 
-  function installEntry(entry, origin, began) {
+  function installEntry(entry, origin, began, pilotKey) {
     const { token, playerId, resumeKey, resumeId, ...snapshot } = entry;
     const tubeCourse = snapshot.tubeCourse ?? null;
     if (tubeCourse && (!enableSmoothTube || !Number.isInteger(tubeCourse.version) || tubeCourse.version < 1
@@ -11181,7 +11326,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     verifiedAt = performance.now();
     const now = performance.now();
     session = {
-      origin, name: ownPilot?.name, resumeKey, resumeId, botSkill: snapshot.botSkill, botAggression: snapshot.botAggression,
+      origin, name: ownPilot?.name, pilotKey, resumeKey, resumeId, botSkill: snapshot.botSkill, botAggression: snapshot.botAggression,
       token, playerId, code: snapshot.code, modelId: ownPilot?.modelId, tubeCourse, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
       pending: 0, sequence: 0, lastSuccessfulPoll: 0, failedPolls: 0, controller: new AbortController(),
       transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
@@ -11193,7 +11338,6 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
       raceScore: poseRelay && snapshot.raceScore === true,
       raceRecovery: poseRelay && enableRaceRecovery && snapshot.raceRecovery === true,
       privateRace: poseRelay && enablePrivateRace && snapshot.privateRace === true,
-      botCount: snapshot.botCount || 0,
       privateRaceReady: false, isRace: false, raceSequence: 0, startingRace: false,
       recoverySequence: 0, recovering: false,
       laserCombat: poseRelay && Boolean(onCombat) && snapshot.laserCombat === true,
@@ -11410,9 +11554,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, o
     status,
     quickStatus: options => invitationStatus('quick', options),
     roomStatus: (code, options) => invitationStatus(`room-status?code=${encodeURIComponent(code)}`, options),
-    quickStart: (name, expectedCode = null, bots, { signal } = {}) => enter('quick-start', {
-      name, ...(expectedCode === null ? bots : { code: expectedCode }),
-    }, { signal }),
+    quickStart: (name, expectedCode = null, bots, { signal, matchmaking = false } = {}) => enter('quick-start',
+      matchmaking ? { name, matchmaking: true, botCount: 0, ...bots }
+        : { name, ...(expectedCode === null ? bots : { code: expectedCode }) }, { signal }),
     quickJoin: (code, name, { signal } = {}) => enter('quick-join', { name, code }, { signal }),
     create: (name, bots, { signal } = {}) => enter('create', { name, ...bots }, { signal }),
     join: (code, name, options) => enter('join', {
@@ -11437,7 +11581,7 @@ const { createCourseMap, pilotColorsFor } = courseMapModule;
 const { FRAME_INTERVAL, QUALITY_NAMES, createAdaptiveGraphics } = adaptiveGraphics;
 const { normalizeCraftModelId } = craftModels;
 const { createAccountMenu } = accounts;
-const { createMultiplayer, MISSILE_IMPACT_MS } = multiplayer;
+const { createMultiplayer, MISSILE_IMPACT_MS, MULTIPLAYER_API_ORIGIN, MULTIPLAYER_FALLBACK_ORIGIN } = multiplayer;
 const canvas = document.querySelector('#game');
 const gameSurface = document.querySelector('.game-shell');
 const rearCanvas = document.querySelector('#rear-view');
@@ -11660,7 +11804,7 @@ let defaultRoomInviteDeadline = 0;
 let defaultRoomInviteTimer;
 let defaultRoomSwitch = false;
 let selectedRaceInviteId;
-let autoJoinWaiting = false;
+let aiPilotName;
 let toastTimer;
 let trainingTimer;
 let trainingDeadline = null;
@@ -11845,6 +11989,7 @@ function readRoomInput() {
 }
 
 const room = createMultiplayer({
+  readPilotKey: () => guestPilotKey(),
   readInput: readRoomInput,
   readPose: () => flight,
   readModelId: () => selectedShipModel,
@@ -12298,10 +12443,11 @@ function updateRoomCountdown() {
   countdownTimer = undefined;
   let label = '';
   if (roomMatch?.phase === 'waiting') {
-    if (roomMatch.privateRace) {
+    if (roomMatch.privateRace || roomMatch.matchmaking) {
       const remaining = countdownDeadline - performance.now();
       const seconds = Math.max(0, Math.ceil(remaining / 1000));
-      label = seconds ? `Waiting for pilots · ${seconds}s` : 'Waiting for pilots';
+      label = seconds ? `Waiting for pilots · ${seconds}s`
+        : roomMatch.matchmaking && !roomMatch.requestedBots ? 'Waiting for a second pilot' : 'Waiting for pilots';
       if (seconds > 0) countdownTimer = window.setTimeout(updateRoomCountdown, Math.max(1, remaining - (seconds - 1) * 1000));
     } else label = 'Waiting for a second pilot';
   }
@@ -12335,7 +12481,7 @@ function showRoomMatch(match, players = []) {
   if (previousRaceId !== match?.raceId || (previousPhase === 'racing' && phase !== 'racing')) resetWeaponControls();
   if (flight.crashState === 'wrecked') updateRecoveryControls();
   if (previousPhase !== phase || previousRaceId !== match?.raceId) {
-    countdownDeadline = phase === 'countdown' || (phase === 'waiting' && match.privateRace)
+    countdownDeadline = phase === 'countdown' || (phase === 'waiting' && (match.privateRace || match.matchmaking))
       ? performance.now() + match.remainingMs : 0;
     goUntil = previousPhase === 'countdown' && phase === 'racing' ? performance.now() + 650 : 0;
     updateRoomCountdown();
@@ -12445,6 +12591,7 @@ function showAIStandings(elapsedMs) {
     ...aiCombat.statsFor(isOwn ? undefined : id),
   }));
   const own = pilots.find(pilot => pilot.isOwn);
+  if (own.rings === AI_GATE_COUNT) saveAIRace(own);
   resultPlacement.hidden = false;
   updateText(resultPlacement, 'Place #' + own.place);
   updateText(resultRaceSummary, 'Standings at your finish · Time to clear ' + AI_GATE_COUNT + ' rings');
@@ -13179,6 +13326,7 @@ function startTraining() {
 }
 
 function launchAI() {
+  aiPilotName = multiplayerPilotName();
   startSoloFlight(true);
 }
 
@@ -13235,7 +13383,12 @@ trainingRestart.addEventListener('click', () => {
   canvas.focus({ preventScroll: true });
   redraw();
 });
-document.querySelector('#ai-start').addEventListener('click', launchAI);
+document.querySelector('#ai-start').addEventListener('click', () => openRoomDialog('ai'));
+document.querySelector('#records-start-ai').addEventListener('click', () => {
+  if (!roomDialog.open || roomDialog.dataset.mode !== 'ai') return;
+  roomDialog.close();
+  launchAI();
+});
 document.querySelector('#ai-dismiss').addEventListener('click', () => {
   stopAIRace();
   delete flight.aiProgress;
@@ -13418,6 +13571,137 @@ function roomRequestIsCurrent(version) {
   return roomDialog.open && version === roomRequestVersion;
 }
 
+let recordsController;
+let guestKey;
+let pendingAI;
+let sendingAI;
+const AI_PENDING_KEY = 'helios-pending-ai-record-v1';
+const PILOT_KEY = 'helios-record-key-v1';
+
+function guestPilotKey() {
+  if (guestKey) return guestKey;
+  try { guestKey = localStorage.getItem(PILOT_KEY); } catch { /* Session only. */ }
+  if (/^[a-f0-9]{32}$/.test(guestKey)) return guestKey;
+  if (!globalThis.crypto?.getRandomValues) return null;
+  guestKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+  try { localStorage.setItem(PILOT_KEY, guestKey); } catch { /* Session only. */ }
+  return guestKey;
+}
+
+async function publicRecordId(mode) {
+  if (!globalThis.crypto?.subtle) return null;
+  const hash = async text => {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(bytes, 0, 16), n => n.toString(16).padStart(2, '0')).join('');
+  };
+  return hash(mode + ':' + await hash('helios-pilot:' + guestPilotKey()));
+}
+
+async function requestRecords(mode, body, signal) {
+  const origins = [room.apiOrigin || ''];
+  if (room.hasFallback) origins.push(origins[0] === MULTIPLAYER_API_ORIGIN ? MULTIPLAYER_FALLBACK_ORIGIN : MULTIPLAYER_API_ORIGIN);
+  for (const origin of origins) {
+    if (signal?.aborted) return null;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
+    const timer = window.setTimeout(cancel, 8500);
+    try {
+      const result = await fetch(origin + '/api/multiplayer/records?mode=' + mode, {
+        signal: controller.signal, cache: 'no-store', credentials: 'omit', redirect: 'error',
+        ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }),
+      });
+      if (result.ok) return await result.json();
+      if (result.status === 400) return { invalid: true };
+    } catch { /* The other game server may still be online. */ }
+    finally {
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+    }
+  }
+  return null;
+}
+
+function flushAIRecord() {
+  if (sendingAI) return sendingAI;
+  if (!pendingAI) {
+    try { pendingAI = JSON.parse(localStorage.getItem(AI_PENDING_KEY)); } catch { /* No saved race. */ }
+  }
+  if (!pendingAI || isStaticRoomPage() || !globalThis.fetch) return;
+  const record = pendingAI;
+  sendingAI = requestRecords('ai', { ...record, pilotKey: guestPilotKey() }).then(reply => {
+    if ((reply?.accepted || reply?.invalid) && pendingAI === record) {
+      pendingAI = null;
+      try {
+        if (localStorage.getItem(AI_PENDING_KEY) === JSON.stringify(record)) localStorage.removeItem(AI_PENDING_KEY);
+      } catch { /* Session only. */ }
+    }
+  }).finally(() => {
+    sendingAI = null;
+    if (pendingAI && pendingAI !== record) void flushAIRecord();
+  });
+  return sendingAI;
+}
+
+function saveAIRace(own) {
+  if (isStaticRoomPage() || !guestPilotKey()) return;
+  const record = { mode: 'ai', name: aiPilotName, rings: own.rings, score: own.score, time: Math.round(own.finishMs), kills: own.kills };
+  if (pendingAI && (pendingAI.score > record.score || (pendingAI.score === record.score && pendingAI.time < record.time))) return;
+  pendingAI = record;
+  try { localStorage.setItem(AI_PENDING_KEY, JSON.stringify(record)); } catch { /* Send now. */ }
+  void flushAIRecord();
+}
+
+function renderRecords(rows, ownId) {
+  const body = document.querySelector('#records-body');
+  const records = rows.map((record, index) => {
+    const row = document.createElement('tr');
+    if (record.id === ownId) row.dataset.own = 'true';
+    const values = [index + 1, record.name, record.score, formatResultTime(record.time), record.kills];
+    row.append(...values.map((value, column) => {
+      const cell = document.createElement(column === 1 ? 'th' : 'td');
+      cell.textContent = String(value);
+      if (column === 1) {
+        cell.scope = 'row';
+        cell.dir = 'auto';
+        cell.title = record.name;
+      }
+      return cell;
+    }));
+    return row;
+  });
+  body.replaceChildren(...records);
+}
+
+async function refreshRecords() {
+  recordsController?.abort();
+  recordsController = new AbortController();
+  const { signal } = recordsController;
+  const mode = roomDialog.dataset.mode;
+  const message = document.querySelector('#records-message');
+  const panel = document.querySelector('.records-scroll');
+  panel.scrollTop = 0;
+  renderRecords([], null);
+  message.hidden = false;
+  message.textContent = 'Loading records…';
+  if (isStaticRoomPage() || !globalThis.fetch) {
+    message.textContent = 'Open the live game to see global records.';
+    return;
+  }
+  if (mode === 'ai') await flushAIRecord();
+  const [data, ownId] = await Promise.all([requestRecords(mode, null, signal), publicRecordId(mode).catch(() => null)]);
+  if (signal.aborted || !roomDialog.open) return;
+  if (data?.mode !== mode || !Array.isArray(data.rows)) {
+    message.textContent = 'Leaderboard offline. Try refreshing in a moment.';
+    return;
+  }
+  renderRecords(data.rows, ownId);
+  message.hidden = data.rows.length > 0;
+  message.textContent = data.rows.length ? '' : 'Finish a race to set the first record.';
+}
+
+document.querySelector('#records-refresh').addEventListener('click', () => void refreshRecords());
+
 function isStaticRoomPage() {
   const pageLocation = globalThis.location;
   return pageLocation?.protocol === 'file:'
@@ -13555,13 +13839,6 @@ function setQuickInvitation(invitation) {
   if (roomDialog.open) setRoomControls();
 }
 
-function tryJoinWaitingPilot(invitation) {
-  if (!autoJoinWaiting || !roomDialog.open || roomBusy || roomPendingEntry || room.active
-    || invitation?.phase !== 'waiting' || invitation.code === dismissedInvitationCode) return;
-  autoJoinWaiting = false;
-  return enterRoom(null, 'start', invitation.code);
-}
-
 function scheduleInvitationCheck(delay = 2200) {
   window.clearTimeout(invitationTimer);
   if (document.hidden || room.active || isStaticRoomPage()) return;
@@ -13578,7 +13855,6 @@ async function checkQuickInvitation() {
       invitationFailures = 0;
       roomServerReadyUntil = performance.now() + 15000;
       setQuickInvitation(invitation);
-      void tryJoinWaitingPilot(invitation);
     }
   } catch {
     if (!controller.signal.aborted) {
@@ -13605,13 +13881,24 @@ function setRoomControls() {
   roomJoinButton.disabled = busy || (room.active && !defaultRoomSwitch);
   roomDialog.dataset.busy = String(busy);
   roomJoin.setAttribute('aria-busy', String(busy));
-  roomQuick.textContent = busy && roomEntryKind === 'quick' ? 'Connecting…'
-    : quickInvitation ? 'Join quick game' : 'Quick play';
+  roomQuick.textContent = busy && roomEntryKind === 'quick' ? 'Connecting…' : 'Start session';
+  updateText(document.querySelector('#multiplayer-bot-help'), botCount === MAX_ROOM_BOTS
+    ? 'Fly against five bots. No wait for other pilots.'
+    : botCount === 0 ? 'Wait 5 seconds for pilots. If you’re alone, the lobby stays open.'
+    : 'Wait up to 5 seconds. Pilots fill open seats first, then replace bots.');
   roomCreate.textContent = busy && roomEntryKind === 'create' ? 'Creating…' : 'Create a room';
   roomJoinButton.textContent = busy && roomEntryKind === 'join' ? 'Joining…' : 'Join room';
 }
 
-function showMultiplayerDialog() {
+function showMultiplayerDialog(mode = 'multiplayer') {
+  const ai = mode === 'ai';
+  roomDialog.dataset.mode = mode;
+  roomDialog.scrollTop = 0;
+  updateText(document.querySelector('#multiplayer-title'), ai ? 'Race AI' : 'Multiplayer');
+  updateText(document.querySelector('#records-name'), multiplayerPilotName());
+  document.querySelector('#records-multiplayer').hidden = ai;
+  document.querySelector('#records-start-ai').hidden = !ai;
+  document.querySelector('#records-private').open = false;
   // Exclude the room code from initial focus, including on Samsung Internet.
   roomCode.disabled = true;
   roomCode.readOnly = true;
@@ -13619,6 +13906,7 @@ function showMultiplayerDialog() {
   try {
     roomDialog.showModal();
     roomCloseButton.focus({ preventScroll: true });
+    void refreshRecords();
   } finally {
     setRoomControls();
   }
@@ -13640,7 +13928,7 @@ roomCode.addEventListener('click', () => {
   roomCode.focus({ preventScroll: true });
 });
 
-function openRoomDialog(autoJoin = false) {
+function openRoomDialog(mode = 'multiplayer') {
   if (roomDialog.open) return;
   closeMenus();
   controls.reset();
@@ -13648,12 +13936,11 @@ function openRoomDialog(autoJoin = false) {
   roomCheckController?.abort();
   ++roomRequestVersion;
   roomBusy = false;
-  autoJoinWaiting = autoJoin;
   setRoomMessage(roomPendingEntry ? 'Finishing the previous room request…' : '', 'ready');
-  showMultiplayerDialog();
+  showMultiplayerDialog(mode);
   showQuickInvitation();
   showDefaultRoomInvitation();
-  if (autoJoin) scheduleInvitationCheck(0);
+  if (mode === 'multiplayer') scheduleInvitationCheck(0);
 }
 
 async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom = false) {
@@ -13662,7 +13949,6 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     showStaticRoomHelp();
     return;
   }
-  autoJoinWaiting = false;
   const bots = botCount ? { botCount, botAggression, botSkill } : undefined;
   const joinCode = code?.trim().toUpperCase();
   const version = ++roomRequestVersion;
@@ -13689,7 +13975,7 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
     setRoomControls();
     const name = multiplayerPilotName();
     if (quickAction === 'join') await room.quickJoin(inviteCode, name, { signal });
-    else if (quickAction === 'start') await room.quickStart(name, inviteCode, bots, { signal });
+    else if (quickAction === 'start') await room.quickStart(name, null, bots, { signal, matchmaking: true });
     else if (joinCode) {
       const raceInviteId = selectedRaceInviteId;
       await room.join(joinCode, name, { switchRoom, signal, raceInviteId, bots });
@@ -13770,26 +14056,20 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
 
 roomToggle.addEventListener('click', () => {
   if (room.active) toggleMenu(roomMenu, roomToggle);
-  else openRoomDialog(true);
+  else openRoomDialog();
 });
 roomFewerBots.addEventListener('click', () => {
-  autoJoinWaiting = false;
   botCount = Math.max(0, botCount - 1);
   setRoomControls();
 });
 roomMoreBots.addEventListener('click', () => {
-  autoJoinWaiting = false;
   botCount = Math.min(MAX_ROOM_BOTS, botCount + 1);
   setRoomControls();
 });
 roomCode.addEventListener('input', () => {
-  autoJoinWaiting = false;
   selectedRaceInviteId = undefined;
 });
-roomQuick.addEventListener('click', () => {
-  const invitation = quickInvitation;
-  void enterRoom(null, invitation ? 'join' : 'start', invitation?.code);
-});
+roomQuick.addEventListener('click', () => void enterRoom(null, 'start'));
 roomInviteAccept.addEventListener('click', () => {
   const invitation = quickInvitation;
   if (!invitation || room.active || roomDialog.open) return;
@@ -13836,7 +14116,7 @@ roomDialog.addEventListener('close', () => {
   if (roomDialog.open) return;
   roomCheckController?.abort();
   roomEntryController?.abort();
-  autoJoinWaiting = false;
+  recordsController?.abort();
   defaultRoomSwitch = false;
   selectedRaceInviteId = undefined;
   ++roomRequestVersion;
