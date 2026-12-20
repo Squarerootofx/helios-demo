@@ -3170,7 +3170,9 @@ function createMultiplayerService({
     const votes = room.quick?.rematchVotes;
     // Finishing early cannot interrupt another human's race. Bots never
     // hold up the group, including a single player racing against bots.
-    if (!votes || !votes.size || [...room.players.values()].some(player => !player.bot && !votes.has(player.id))) return;
+    if (!votes?.size) return;
+    const humans = [...room.players.values()].filter(player => !player.bot);
+    if (!humans.length || !humans.every(player => votes.has(player.id))) return;
     retireQuickInvitation(room);
     room.quick = null;
     room.activationId ??= randomUUID();
@@ -3180,7 +3182,10 @@ function createMultiplayerService({
       player.privateRace = true;
       player.life = newCombatLife();
     }
-    resetGrid(room, now);
+    // A free-flight lobby moves human ships but has no bot simulation.
+    // With bots, start one shared countdown now and reset the grid only once.
+    if (room.botCount > 0) startPrivateRace(room, humans[0], now);
+    else resetGrid(room, now);
   }
 
   function beginPrivateCountdown(room, now) {
@@ -3682,7 +3687,7 @@ function createMultiplayerService({
         poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
         smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true,
-        roomResume: true, resumeStats: true, armedMines: true, nitro: true, crown: true, rematch: true, actionPoints: true,
+        roomResume: true, resumeStats: true, armedMines: true, nitro: true, crown: true, rematch: true, botRematchCountdown: true, actionPoints: true,
       });
       return true;
     }

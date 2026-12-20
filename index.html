@@ -3940,7 +3940,7 @@ input {
               </div>
             </section>
             <div class="result-actions">
-              <button class="training-restart" id="multiplayer-rematch" type="button" title="Return to this room with the same pilots" hidden>Rematch</button>
+              <button class="training-restart" id="multiplayer-rematch" type="button" title="Race again with the same pilots" hidden>Реванж</button>
               <button class="training-restart" id="multiplayer-new-crew" type="button" title="Leave this room and choose a new crew" hidden>New crew</button>
               <button class="training-restart" id="training-restart" type="button">Train again</button>
               <button class="training-restart" id="ai-finish-exit" type="button" hidden>Back to flight</button>
@@ -11971,9 +11971,9 @@ function showRaceStandings(match, own) {
   rematchButton.hidden = !rematch;
   if (rematch) {
     rematchButton.disabled = rematch.accepted;
-    updateText(rematchButton, rematch.accepted ? 'Ready · ' + rematch.ready + '/' + rematch.total : 'Rematch');
+    updateText(rematchButton, rematch.accepted ? 'Реванж · ' + rematch.ready + '/' + rematch.total : 'Реванж');
   }
-  const summary = rematch?.ready ? 'Rematch · ' + rematch.ready + ' of ' + rematch.total + ' pilots ready'
+  const summary = rematch?.ready ? 'Реванж · ' + rematch.ready + ' of ' + rematch.total + ' pilots ready'
     : complete ? 'Final standings'
     : `Waiting for ${active} ${active === 1 ? 'pilot' : 'pilots'} to finish…`;
   updateText(resultRaceSummary, summary);
