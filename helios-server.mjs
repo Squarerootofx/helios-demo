@@ -30,7 +30,6 @@ const MAX_HULL = 100;
 const POWERUP_DURATION_MS = 15000;
 const MINE_BLAST_MS = 900;
 const MINE_BLAST_RADIUS = 900;
-const MINE_REAR_OFFSET = 240;
 const MULTIPLAYER_RING_COUNT = 20;
 const MULTIPLAYER_RING_SCALE = 1.5;
 const MULTIPLAYER_RING_TUBE = 39;
@@ -150,6 +149,8 @@ const TUBE_COURSE_VERSION = 4;
 const TUBE_PROJECTION_REACH = 900;
 const TUBE_LATERAL_VARIATION = [1450, 1680, 2100];
 const REPAIR_RUNE_RADIUS = 65;
+const RUNE_CAPTURE_SCALE = 1.15;
+const REPAIR_CAPTURE_RADIUS = (REPAIR_RUNE_RADIUS + SHIP_RADIUS) * RUNE_CAPTURE_SCALE;
 const POWERUP_RADIUS = 88;
 const POWERUP_STATIONS = [
   [5, 'overdrive'], [12, 'shield'], [20, 'overdrive'], [28, 'shield'],
@@ -671,23 +672,37 @@ function multiplayerPowerups(course = null) {
   return powerups;
 }
 
-function crossesMultiplayerPowerup(from, to, powerup) {
-  if (from.crashState || to.crashState) return false;
+// The extra margin affects collisions only. The artwork stays at its fixed
+// world position and never moves toward a passing cockpit.
+function runeCaptureRadius(rune) {
+  return (rune.radius + SHIP_RADIUS) * RUNE_CAPTURE_SCALE;
+}
+
+// First entry into a pickup sphere, even when both network samples lie
+// outside it. Spawning, hovering or teleporting inside cannot trigger a mine.
+function runeContact(from, to, powerup) {
+  if (from.crashState || to.crashState) return null;
   const dx = to.x - from.x;
   const dy = to.altitude - from.altitude;
   const dz = to.z - from.z;
   const x = powerup.x - from.x;
   const y = powerup.y - from.altitude;
   const z = powerup.z - from.z;
-  const reach = powerup.radius + SHIP_RADIUS;
-  if (x * x + y * y + z * z <= reach * reach) return false;
+  const reach = runeCaptureRadius(powerup);
+  if (Math.abs(z) > Math.abs(dz) + reach) return null;
+  const outside = x * x + y * y + z * z - reach * reach;
+  const toward = dx * x + dy * y + dz * z;
+  if (outside <= 0 || toward <= 0) return null;
   const lengthSquared = dx * dx + dy * dy + dz * dz;
-  if (lengthSquared === 0) return false;
-  const fraction = clamp((dx * x + dy * y + dz * z) / lengthSquared, 0, 1);
-  const offsetX = x - dx * fraction;
-  const offsetY = y - dy * fraction;
-  const offsetZ = z - dz * fraction;
-  return offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ <= reach * reach;
+  const discriminant = toward * toward - lengthSquared * outside;
+  if (discriminant < 0) return null;
+  const t = outside / (toward + Math.sqrt(discriminant));
+  if (t > 1) return null;
+  return { x: from.x + dx * t, altitude: from.altitude + dy * t, z: from.z + dz * t };
+}
+
+function crossesMultiplayerPowerup(from, to, powerup) {
+  return runeContact(from, to, powerup) !== null;
 }
 
 function isCourseObjectInBounds(gate, multiplayer = false) {
@@ -745,15 +760,8 @@ function applyLaserHit(state, impactX, impactY, shielded) {
   if (!state.crashState) damage(state, LASER_DAMAGE, 'LASER HIT', impactX, impactY, false, shielded);
 }
 
-function mineBlast(ship) {
-  const { heading = 0, pitch = 0 } = ship;
-  const horizontal = MINE_REAR_OFFSET * Math.cos(pitch);
-  return {
-    x: ship.x - horizontal * Math.sin(heading),
-    altitude: ship.altitude - MINE_REAR_OFFSET * Math.sin(pitch),
-    z: ship.z - horizontal * Math.cos(heading),
-    heading, pitch,
-  };
+function mineBlast(rune) {
+  return { x: rune.x, altitude: rune.y, z: rune.z, stationary: true };
 }
 
 function mineImpact(blast, target) {
@@ -763,10 +771,6 @@ function mineImpact(blast, target) {
   const dz = target.z - blast.z;
   const distance = Math.hypot(dx, dy, dz);
   if (distance > MINE_BLAST_RADIUS) return null;
-  // Clip the sphere at the activating ship's wing plane, including on climbs and bends.
-  const forward = (dx * Math.sin(blast.heading) + dz * Math.cos(blast.heading)) * Math.cos(blast.pitch)
-    + dy * Math.sin(blast.pitch);
-  if (forward >= MINE_REAR_OFFSET - 1e-6) return null;
 
   const { heading = 0, pitch = 0, bank = 0 } = target;
   const side = -dx * Math.cos(heading) + dz * Math.sin(heading);
@@ -1112,7 +1116,7 @@ function updateRunes(state, previous, multiplayer, course) {
   const spacing = gateSpacing * 2;
   const minZ = Math.min(previous.z, state.z);
   const maxZ = Math.max(previous.z, state.z);
-  const reach = REPAIR_RUNE_RADIUS + SHIP_RADIUS;
+  const reach = REPAIR_CAPTURE_RADIUS;
   const repairs = Number.isFinite(state.aiProgress) ? aiRepairRunes(state.repairCount) : null;
   const near = repairs ? Math.floor(wrapDistance(state.aiProgress, AI_LAP_LENGTH) * repairs.length / AI_LAP_LENGTH) : 0;
   const { from, to } = repairs ? { from: Math.max(0, near - 1), to: Math.min(repairs.length - 1, near + 1) }
@@ -1135,7 +1139,7 @@ function updateRunes(state, previous, multiplayer, course) {
     const y = rune.y - previous.y;
     const z = rune.z - previous.z;
     const t = lengthSquared ? clamp((x * dx + y * dy + z * dz) / lengthSquared, 0, 1) : 0;
-    if (Math.hypot(x - dx * t, y - dy * t, z - dz * t) > rune.radius + SHIP_RADIUS) continue;
+    if (Math.hypot(x - dx * t, y - dy * t, z - dz * t) > reach) continue;
     state.repaired = Math.min(REPAIR_AMOUNT, MAX_HULL - state.hull);
     state.hull += state.repaired;
     state.collectedRunes.add(index);
@@ -1566,9 +1570,16 @@ function recoveryProgress(progress, recovery, capabilities) {
       validatePickups(value.collected);
       if (!validRingScore(value.score)) invalid();
     }
+    if (Object.hasOwn(value, 'ownedMines')) fields.push('ownedMines');
     checkKeys(value, fields);
     const { kills, killPoints, shotsFired, hitsDealt, hitsReceived, killsThisLife, shieldMs, overdriveMs } = value;
     const collected = bot ? value.collected : recovery.collected;
+    const ownedMines = value.ownedMines ?? [];
+    if (!Array.isArray(ownedMines) || ownedMines.length > pickups.length || value.ownedMines === null) invalid();
+    for (const id of ownedMines) {
+      if (!effectsAllowed || !capabilities.raceMines || !collected.includes(id) || pickups[id].kind !== 'mine' || seen.has(id)) invalid();
+      seen.add(id);
+    }
     if (![kills, shotsFired, hitsDealt, hitsReceived, killsThisLife].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 100000)
       || killsThisLife > kills || kills > hitsDealt || !Number.isSafeInteger(killPoints) || killPoints % 100
       || killPoints < 100 * kills + 50 * killsThisLife * (killsThisLife - 1) || killPoints > 50 * kills * (kills + 1)) invalid();
@@ -1576,7 +1587,7 @@ function recoveryProgress(progress, recovery, capabilities) {
       if (!Number.isFinite(ms) || ms < 0 || ms > POWERUP_DURATION_MS
         || (ms > 0 && (!effectsAllowed || !collected.some(id => pickups[id].kind === kind)))) invalid();
     }
-    return { stats: { kills, killPoints, shotsFired, hitsDealt, hitsReceived }, killsThisLife, shieldMs, overdriveMs,
+    return { stats: { kills, killPoints, shotsFired, hitsDealt, hitsReceived }, killsThisLife, shieldMs, overdriveMs, ownedMines,
       ...(bot && { score: value.score, collected }) };
   }
   return { revision, pilot: validateLife(pilot, false), bots: bots.map(bot => validateLife(bot, true)), cooldowns };
@@ -1724,6 +1735,12 @@ function pilotCanRecover(room, pilot) {
   return pilot?.status === 'eliminated' && room.players.get(pilot.id)?.raceRecovery === true;
 }
 
+function ownedMines(match, pilotId) {
+  const ids = [];
+  for (const [id, owner] of match.armedMines) if (owner.id === pilotId) ids.push(id);
+  return ids;
+}
+
 function raceStandings(room) {
   const match = room.quick;
   const groups = { finished: 0, active: 1, eliminated: 2, disconnected: 2 };
@@ -1735,7 +1752,8 @@ function raceStandings(room) {
     id, name, slot, status, progress, finishMs, score: score + life.stats.killPoints, ...life.stats,
     place: ordered.findIndex(pilot => pilot.id === id) + 1,
     ...(bot && { bot: true, ...(life.killsThisLife && { killsThisLife: life.killsThisLife }),
-      ...(powerups.size && { collected: [...powerups] }) }),
+      ...(powerups.size && { collected: [...powerups] }),
+      ...(match.armedMines.size && { ownedMines: ownedMines(match, id) }) }),
     ...(elapsedMs !== undefined && { elapsedMs }),
     ...(match.phase === 'racing' && pilotCanRecover(room, match.pilots.get(id)) && { recoverable: true }),
   }));
@@ -1770,7 +1788,7 @@ function snapshot(room, revision, players, viewer, now) {
     ...(viewer.privateRace && room.activationId && { finishSegment: true, raceScore: true, ...(viewer.raceRecovery && { raceRecovery: true }) }),
     ...(viewer.laserCombat && { combat: combatSnapshot(room, viewer, now) }),
     ...(racePilot && viewer.racePowerups && { racePowerups: {
-      ...(viewer.raceMines && { mines: true }),
+      ...(viewer.raceMines && { mines: true, armed: [...room.quick.armedMines.keys()], ownedMines: ownedMines(room.quick, viewer.id) }),
       collected: [...racePilot.powerups],
       ...(room.quick.powerupReadyAt.size && { cooldowns: [...room.quick.powerupReadyAt]
         .filter(([, until]) => until > now).map(([id, until]) => [id, Math.min(POWERUP_RESPAWN_MS, until - now)]) }),
@@ -2281,17 +2299,19 @@ function registerCombatHit(room, player, life, hit, time) {
   }
 }
 
-function detonateMine(room, player, ship, time) {
-  const blast = { id: ++room.nextSalvo, ...mineBlast(ship), time };
+function detonateMine(room, rune, owner, trigger, contact, time) {
+  const blast = { id: ++room.nextSalvo, ...mineBlast(rune), time };
   room.quick.mineBlasts.push(blast);
-  const life = combatLife(room, player);
   for (const target of room.players.values()) {
-    if (target === player || !target.raceMines || !playableCombatPilot(room, target)) continue;
-    const impact = mineImpact(blast, target.ship);
+    if (target.id === owner.id || !target.raceMines || !playableCombatPilot(room, target)) continue;
+    // A long network step may end well past the mine. Resolve the trigger
+    // at the instant it entered the sphere, just like a local physics step.
+    const pose = target === trigger ? { ...target.ship, ...contact } : target.ship;
+    const impact = mineImpact(blast, pose);
     if (!impact) continue;
-    const { x, altitude, z } = target.ship;
+    const { x, altitude, z } = pose;
     if (laserWallTime(blast.x, blast.altitude, blast.z, x - blast.x, altitude - blast.altitude, z - blast.z, room.course) !== Infinity) continue;
-    registerCombatHit(room, target, life, { kind: 'mine', ...impact }, time);
+    registerCombatHit(room, target, owner.life, { kind: 'mine', ...impact }, time);
   }
 }
 
@@ -2834,19 +2854,33 @@ function createMultiplayerService({
   function collectRacePowerups(room, player, pilot, previous, next, now, sourceGapMs) {
     if (!player.racePowerups || pilot?.status !== 'active') return;
     const coursePowerups = multiplayerPowerups(room.course);
-    if (pilot.powerups.size === coursePowerups.length) return;
+    const match = room.quick;
+    if (pilot.powerups.size === coursePowerups.length && !match.armedMines.size) return;
     const elapsed = now - player.poseReceivedAt;
     const gap = Math.max(elapsed, sourceGapMs ?? 0);
     if (gap > PORTAL_MAX_SAMPLE_GAP_MS || positionDistance(previous, next) > MAX_FLIGHT_SPEED * gap / 1000 + 25) return;
     for (const powerup of coursePowerups) {
       if (powerup.kind === 'mine' && !player.raceMines) continue;
-      const readyAt = room.quick.powerupReadyAt.get(powerup.id) ?? 0;
-      if (readyAt > now || pilot.powerups.has(powerup.id) || !crossesMultiplayerPowerup(previous, next, powerup)) continue;
-      room.quick.powerupReadyAt.set(powerup.id, now + POWERUP_RESPAWN_MS);
-      pilot.powerups.add(powerup.id);
+      const id = powerup.id;
+      const owner = match.armedMines.get(id);
+      if (owner ? owner.id === player.id : (match.powerupReadyAt.get(id) > now || pilot.powerups.has(id))) continue;
+      const contact = runeContact(previous, next, powerup);
+      if (!contact) continue;
       if (powerup.kind === 'mine') {
-        detonateMine(room, player, next, now);
-      } else if (powerup.kind === 'shield') {
+        if (!owner) {
+          pilot.powerups.add(id);
+          match.powerupReadyAt.delete(id);
+          match.armedMines.set(id, { id: player.id, life: pilot.life });
+        } else {
+          match.armedMines.delete(id);
+          match.powerupReadyAt.set(id, now + POWERUP_RESPAWN_MS);
+          detonateMine(room, powerup, owner, player, contact, now);
+        }
+        continue;
+      }
+      match.powerupReadyAt.set(id, now + POWERUP_RESPAWN_MS);
+      pilot.powerups.add(id);
+      if (powerup.kind === 'shield') {
         if (now >= player.shieldUntil) player.shieldSince = now;
         player.shieldUntil = now + POWERUP_DURATION_MS;
         player.ship.shieldRemainingMs = POWERUP_DURATION_MS;
@@ -2940,7 +2974,7 @@ function createMultiplayerService({
 
   function newRace(privateRace = false, raceId = 0) {
     return { phase: 'waiting', startsAt: null, startedAt: null, waitEndsAt: null, recoveryEndsAt: null,
-      pilots: new Map(), hostId: null, hostName: '', finishCount: 0, powerupReadyAt: new Map(), mineBlasts: [],
+      pilots: new Map(), hostId: null, hostName: '', finishCount: 0, powerupReadyAt: new Map(), armedMines: new Map(), mineBlasts: [],
       privateRace, raceId, portalRace: { enabled: false, winner: null, gates: [], lastGateZ: 0, lastGateAt: -Infinity,
         offsetAngle: randomInt(6284) / 1000 } };
   }
@@ -3280,6 +3314,13 @@ function createMultiplayerService({
       player.shieldUntil = now + progress.shieldMs;
       player.overdriveUntil = now + progress.overdriveMs;
       player.ship.shieldRemainingMs = progress.shieldMs;
+      // Rebind to the new room's player ID. Each pilot restores only their
+      // own traps, never another player's identity or credentials.
+      for (const id of progress.ownedMines) {
+        if (!room.quick.armedMines.has(id) && !(room.quick.powerupReadyAt.get(id) > now)) {
+          room.quick.armedMines.set(id, { id: player.id, life: pilot.life });
+        }
+      }
     }
     recordQuickProgress(room, pilot, player.ship, player.ship, now);
     if (room.quick.portalRace.enabled) addPortalTrail(player, player.ship, now);
@@ -3357,11 +3398,12 @@ function createMultiplayerService({
     player.resumeRevision = progress?.revision;
     if (!quick && !room.quick && (phase === 'waiting' || phase === 'countdown')) startPrivateRace(room, player, now);
     if (room.quick?.phase !== 'countdown') {
+      if (restoreBots && progress && room.quick?.phase === 'racing') {
+        room.quick.armedMines.clear();
+        room.quick.powerupReadyAt = new Map(progress.cooldowns.map(([id, ms]) => [id, now + ms]));
+      }
       restorePilot(room, player, pose, now, score, collected, progress?.pilot);
       if (restoreBots) {
-        if (progress && room.quick?.phase === 'racing') {
-          room.quick.powerupReadyAt = new Map(progress.cooldowns.map(([id, ms]) => [id, now + ms]));
-        }
         for (const other of room.players.values()) {
           if (!other.bot) continue;
           const saved = progress?.bots[other.bot.index];
@@ -3433,7 +3475,7 @@ function createMultiplayerService({
         poseRelay: true, poseTimeline: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
         smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true,
-        roomResume: true, resumeStats: true,
+        roomResume: true, resumeStats: true, armedMines: true,
       });
       return true;
     }
