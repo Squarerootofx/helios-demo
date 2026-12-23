@@ -1456,7 +1456,202 @@ function createNeonStore({ connectionString, driver = neon }) {
   };
 }
 
-// Shared flight.js:
+// Shared flight and combat:
+const { battleTrace, battleSpawn, BATTLE_CARRIERS, BATTLE_FIGHTER_RADIUS, BATTLE_DISTANCE, inBattleHangar } = (() => {
+// Both clients and the multiplayer server trace the same solid carrier sections.
+// Local depth points from each broadside towards the centre of the arena.
+const BATTLE_DISTANCE = 23400;
+const BATTLE_FIGHTER_RADIUS = 44;
+const BATTLE_CARRIERS = ['blue', 'red'].map((team, index) => {
+  const dir = index ? -1 : 1;
+  const z = -BATTLE_DISTANCE * 0.5 * dir;
+  const bays = [-2140, -1600, -1060, -280, 260, 800];
+  function node(i, x, y, depth, radius, internal = false) {
+    return { id: team + '-core-' + i, x, y, altitude: y, z: z + depth * dir, team, radius, internal,
+      heading: 0, pitch: 0, speed: 0 };
+  }
+  const targets = [-2210, -1160, -110, 940].map((x, i) => node(i, x, 210, 800, 142));
+  targets.push(node(4, 1430, 30, -225, 109, true), node(5, 1430, 30, 225, 109, true));
+  const guns = [-285,285].map((d, i) => ({
+    id: team + '-hangar-' + i, team, x:1560, y:222, altitude:222, z:z + dir*d, d,
+  }));
+  return { team, z, dir, bays, targets, guns };
+});
+
+function inBattleHangar(ship, carrier) {
+  const { x, altitude, z } = ship;
+  const roof = x < 2450 ? 530 - (x-1400)*165/1700 : 300;
+  return x > 1400 && x < 3100 && altitude > -300 && altitude < roof
+    && Math.abs(z-carrier.z) < 450;
+}
+
+// x range, altitude range, half-depth of each step above the main deck.
+const BATTLE_BRIDGE = [
+  [-1840,-390,530,619,355], [-1680,-490,619,674,294],
+  [-1580,-606,674,744,256], [-1640,-540,744,800,300],
+];
+
+function battleSpawn(team, slot) {
+  const carrier = BATTLE_CARRIERS.find(c => c.team === team);
+  return { battle: true, x: carrier.bays[slot], z: carrier.z + carrier.dir * 490,
+    altitude: -195, clearance: -195, heading: carrier.dir > 0 ? 0 : Math.PI, pitch: 0, speed: 390 };
+}
+
+// Each piece is a convex volume clipped against planes n·p <= distance.
+// Split the broadside around the six launch channels instead of masking a
+// solid slab. This lets a rocket follow a fighter right back into its bay.
+function carrierSolids() {
+  const solids = [];
+  function box(l, r, b, t, back, front, cuts = []) {
+    const planes = [[-1,0,0,-l], [1,0,0,r], [0,-1,0,-b], [0,1,0,t], [0,0,-1,-back], [0,0,1,front]];
+    for (const [u,v,w,d] of cuts) {
+      const length = Math.hypot(u,v,w);
+      planes.push([u/length,v/length,w/length,d/length]);
+    }
+    solids.push({ l, r, b, t, back, front, planes });
+  }
+  const bevels = [];
+  for (const y of [-1,1]) for (const d of [-1,1]) bevels.push([0,170*y,125*d,170*405 + 125*760]);
+  box(-2870,1400,-530,530,-760,430,bevels);
+  box(-2870,1400,-530,-340,430,760,bevels);
+  box(-2870,1400,-50,530,430,760,bevels);
+  let left = -2870;
+  for (const x of BATTLE_CARRIERS[0].bays) {
+    box(left,x-194,-340,-50,430,760);
+    left = x+194;
+    // The guides continue beyond the mouth, on either side of the launch line.
+    for (const rail of [x-82,x+82]) box(rail-34,rail+34,-337,-314,430,1006);
+  }
+  box(left,1400,-340,-50,430,760);
+  box(-3100,-2870,-465,465,-610,610);
+  for (const [l,r,b,t,depth] of BATTLE_BRIDGE) box(l,r,b,t,-depth,depth);
+  for (const x of [-1410,-1100,-835]) {
+    const h = x === -1100 ? 81 : 48;
+    box(x-130,x+115,800,800+h,-60,60,
+      [[-h,50,0,50*800-h*(x-130)], [h,44,0,44*800+h*(x+115)]]);
+    box(x-60,x+60,800+h,809+h,-60,60);
+  }
+  for (const x of [-2040,-1990,148,174]) {
+    for (const d of [-120,120]) box(x,x+10,530,x === -1990 ? 900 : 735,d-5,d+5);
+  }
+  // Forked prow. A tunnel open at +X, leading to a vertical shaft.
+  const upper = [165,1700,0,530*1700+165*1400];
+  const edges = [-1,1].map(d => [240,0,1700*d,760*1700+240*1400]);
+  box(1400,3100,-530,-300,-760,760,[[165,-1700,0,upper[3]],...edges]);
+  box(2450,3100,300,530,-760,760,[upper,...edges]);
+  for (const d of [-1,1]) {
+    box(1400,2450,300,530,d === 1 ? 450 : -760,d === 1 ? 760 : -450,[upper,...edges]);
+    box(1400,3100,-300,300,d === 1 ? 450 : -565,d === 1 ? 565 : -450,
+      [[75,0,1700*d,565*1700+75*1400]]);
+  }
+  // The two mounts project from the inner wall above the target rings.
+  // Leave each muzzle in free space so it clears its own barrel.
+  for (const {x,y,d} of BATTLE_CARRIERS[0].guns) {
+    box(1400,1480,y-57,y+57,d-62,d+62);
+    box(1480,x-6,y-30,y+30,d-30,d+30);
+  }
+  // Match the 24-sided rims of the amber nodes. Recess the front collision
+  // plane by one millimetre so the aiming ray can reach the face itself.
+  const base = BATTLE_CARRIERS[0];
+  for (const target of base.targets) {
+    const {x, y, internal} = target;
+    const d = (target.z-base.z)*base.dir;
+    const radius = 1.16*target.radius;
+    const rim = [];
+    for (let i=0; i<24; i++) {
+      const angle = Math.PI * (2*i+1)/24;
+      const u = Math.cos(angle), v = Math.sin(angle);
+      const offset = u*(internal ? d : x) + v*y + radius*Math.cos(Math.PI/24);
+      rim.push(internal ? [0,v,u,offset] : [u,v,0,offset]);
+    }
+    if (internal) box(1400,x-0.001,y-radius,y+radius,d-radius,d+radius,rim);
+    else box(x-radius,x+radius,y-radius,y+radius,760,d-0.001,rim);
+  }
+  return solids;
+}
+const battleSolids = carrierSolids();
+const solidBounds = Object.fromEntries(['l','r','b','t','back','front'].map((key, i) =>
+  [key, (i % 2 ? Math.max : Math.min)(...battleSolids.map(piece => piece[key]))]));
+
+// A restored or network-corrected pose can already overlap several sections.
+// Find the shortest way out along the three local axes. Merging intervals
+// avoids pushing a pilot through a seam into a neighbouring solid.
+function separateCarrierContact(carrier, x, y, depth, padding) {
+  let axis = 0, travel = Infinity;
+  for (let i=0; i<3; i++) {
+    const ranges = [];
+    pieces: for (const piece of battleSolids) {
+      let low = -Infinity, high = Infinity;
+      for (const p of piece.planes) {
+        const gap = p[3] + padding - p[0]*x - p[1]*y - p[2]*depth;
+        if (p[i] < 0) low = Math.max(low, gap/p[i]);
+        else if (p[i] > 0) high = Math.min(high, gap/p[i]);
+        else if (gap < 0) continue pieces;
+        if (low > high) continue pieces;
+      }
+      ranges.push([low,high]);
+    }
+    ranges.sort((a,b) => a[0]-b[0]);
+    let enter = -Infinity, leave = -Infinity;
+    for (const [low,high] of ranges) {
+      if (low > leave + 1) {
+        if (leave >= 0) break;
+        enter = low;
+      }
+      leave = Math.max(leave,high);
+    }
+    const distance = -enter < leave ? enter : leave;
+    if (Math.abs(distance) < Math.abs(travel)) { travel = distance; axis = i; }
+  }
+  const sign = travel < 0 || Object.is(travel,-0) ? -1 : 1;
+  return { t:0, x:x + (axis === 0 ? travel : 0), y:y + (axis === 1 ? travel : 0),
+    z:carrier.z + carrier.dir*(depth + (axis === 2 ? travel : 0)),
+    nx:axis === 0 ? sign : 0, ny:axis === 1 ? sign : 0, nz:axis === 2 ? sign*carrier.dir : 0 };
+}
+
+function battleTrace(from, to, padding = 0) {
+  const x = from.x, y = from.altitude ?? from.y, z = from.z;
+  const dx = to.x - x, dy = (to.altitude ?? to.y) - y, dz = to.z - z;
+  const left = Math.min(x,to.x) - padding, right = Math.max(x,to.x) + padding;
+  const low = Math.min(y,y+dy) - padding, high = Math.max(y,y+dy) + padding;
+  if (left > solidBounds.r || right < solidBounds.l || low > solidBounds.t || high < solidBounds.b) return null;
+  let hit = null;
+  for (const carrier of BATTLE_CARRIERS) {
+    const depth = (z-carrier.z)*carrier.dir, dd = dz*carrier.dir;
+    const far = Math.min(depth,depth+dd)-padding, near = Math.max(depth,depth+dd)+padding;
+    if (far > solidBounds.front || near < solidBounds.back) continue;
+    pieces: for (const piece of battleSolids) {
+      if (left > piece.r || right < piece.l || low > piece.t || high < piece.b
+        || far > piece.front || near < piece.back) continue;
+      let t = 0, last = hit?.t ?? 1, normal = null;
+      for (const plane of piece.planes) {
+        const a = plane[0], b = plane[1], c = plane[2];
+        const gap = plane[3]+padding - a*x - b*y - c*depth;
+        const velocity = a*dx + b*dy + c*dd;
+        if (velocity < 0) {
+          const entry = gap/velocity;
+          if (entry >= t) { t = entry; normal = plane; }
+        } else if (velocity > 0) last = Math.min(last,gap/velocity);
+        else if (gap < 0) continue pieces;
+        if (t > last) continue pieces;
+      }
+      if (t === 0 && padding > 0) {
+        // Even exact contact can touch two sections along a shared edge.
+        // Allow departure, otherwise clear the whole union of sections.
+        if (!normal && last === 0 && (dx || dy || dz)) continue;
+        return separateCarrierContact(carrier,x,y,depth,padding);
+      }
+      hit = { t, x:x+dx*t, y:y+dy*t, z:z+dz*t, nx:normal?.[0] ?? 0, ny:normal?.[1] ?? 0,
+        nz:(normal?.[2] ?? 0)*carrier.dir };
+    }
+  }
+  return hit;
+}
+
+return { battleTrace, battleSpawn, BATTLE_CARRIERS, BATTLE_FIGHTER_RADIUS, BATTLE_DISTANCE, inBattleHangar };
+})();
+
+
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
 const NITRO_MAX_SPEED = 3000;
@@ -1509,6 +1704,17 @@ const TUBE_PUSHBACK = 1;
 const TUBE_TURN = Math.PI / 90;
 const TUBE_RELEASE_CLEARANCE = TUBE_PUSHBACK + 0.5;
 const MAX_PITCH = 0.45;
+// A full loop at 2400 m/s needs about 20.8 km of vertical clearance.
+const BATTLE_EXTENT = 24000;
+
+// Battle can loop continuously. Keep equivalent angles close to zero for
+// stable trigonometry, without a stop at the vertical or at the half-turn.
+function flightPitch(pitch, battle) {
+  if (!battle) return clamp(pitch, -MAX_PITCH, MAX_PITCH);
+  if (pitch > Math.PI) return pitch - Math.PI * 2;
+  if (pitch < -Math.PI) return pitch + Math.PI * 2;
+  return pitch;
+}
 const STEERING_FADE_SPEED = 2000;
 const MAX_STEERING_LOSS = 0.45;
 const GROUND_IMPACT_DAMAGE = 15;
@@ -2266,7 +2472,7 @@ function applyMissileHit(state, impactX, impactY, rear = false, shielded) {
   const penetrated = damage(state, rear ? REAR_MISSILE_DAMAGE : MISSILE_DAMAGE, 'MISSILE HIT', impactX, impactY, false, shielded);
   if (!penetrated) return false;
   state.heading = (state.heading - impactX * Math.PI / 60 + Math.PI * 2) % (Math.PI * 2);
-  state.pitch = clamp(state.pitch - impactY * Math.PI / 90, -MAX_PITCH, MAX_PITCH);
+  state.pitch = flightPitch(state.pitch - impactY * Math.PI / 90, state.battle);
   return true;
 }
 
@@ -2275,8 +2481,9 @@ function moveHorizontally(state, forwardSpeed, dt, multiplayer = false) {
   const dz = (Math.cos(state.heading) * forwardSpeed - Math.sin(state.heading) * state.lateralSpeed) * dt;
   const targetX = state.x + dx;
   const targetZ = state.z + dz;
-  const nextX = clamp(targetX, -FLIGHT_EXTENT_X, FLIGHT_EXTENT_X);
-  const extentZ = multiplayer ? MULTIPLAYER_EXTENT_Z : FLIGHT_EXTENT_Z;
+  const extentX = state.battle ? BATTLE_EXTENT : FLIGHT_EXTENT_X;
+  const nextX = clamp(targetX, -extentX, extentX);
+  const extentZ = state.battle ? BATTLE_EXTENT : multiplayer ? MULTIPLAYER_EXTENT_Z : FLIGHT_EXTENT_Z;
   const nextZ = clamp(targetZ, -extentZ, extentZ);
   // Stop at the first wall the ship crosses, including diagonal approaches to corners.
   const fractionX = targetX === nextX ? 1 : (nextX - state.x) / dx;
@@ -2662,9 +2869,67 @@ function findSlipstreamLeader(ship, pilots) {
   return leader;
 }
 
+// In a carrier impact retain the velocity along the plating and rebound
+// away from it. Use a full 3D normal, including at the roof and keel.
+function carrierContact(state, previous, dt) {
+  const hit = battleTrace(previous, state, BATTLE_FIGHTER_RADIUS);
+  const wasTouching = state.tubeContact;
+  state.tubeContact = Boolean(hit);
+  if (hit) {
+    const { nx, ny, nz } = hit;
+    const vx = (state.x - previous.x) / dt;
+    const vy = (state.altitude - previous.y) / dt;
+    const vz = (state.z - previous.z) / dt;
+    const approach = Math.max(0, -(vx * nx + vy * ny + vz * nz));
+    const clearance = { x: hit.x + nx, y: hit.y + ny, z: hit.z + nz };
+    // A sloped bevel can meet a second solid at a corner. Back up along
+    // the incoming path if a normal offset would put the wings inside it.
+    if (hit.t > 0 && battleTrace(clearance, clearance, BATTLE_FIGHTER_RADIUS)) {
+      const time = Math.max(0, hit.t * dt - 1 / Math.max(1, Math.hypot(vx,vy,vz)));
+      clearance.x = previous.x + time * vx;
+      clearance.y = previous.y + time * vy;
+      clearance.z = previous.z + time * vz;
+    }
+    state.x = clearance.x;
+    state.altitude = clearance.y;
+    state.z = clearance.z;
+    if (!wasTouching && !(state.contactCooldown > 0)) {
+      const side = nx * Math.cos(state.heading) - nz * Math.sin(state.heading);
+      const along = nx * Math.sin(state.heading) + nz * Math.cos(state.heading);
+      const up = ny * Math.cos(state.pitch) - along * Math.sin(state.pitch);
+      const amount = 10 + 30 * Math.min(1, approach / MAX_SPEED);
+      damage(state, amount, 'HULL IMPACT', -side, -up, false);
+    }
+    state.contactCooldown = 0.25;
+    const impulse = approach * 1.42;
+    const dx = vx + impulse * nx, dy = vy + impulse * ny, dz = vz + impulse * nz;
+    const horizontal = Math.hypot(dx,dz);
+    const speed = Math.hypot(horizontal,dy);
+    if (speed > 0.01 && !state.crashState) {
+      const inverted = Math.cos(state.pitch) < 0;
+      if (horizontal > 0.01) {
+        state.heading = (Math.atan2(dx,dz) + (inverted ? 3 : 2) * Math.PI) % (Math.PI*2);
+      }
+      state.pitch = Math.atan2(dy, inverted ? -horizontal : horizontal);
+    }
+    state.speed = Math.min(flightSpeedLimit(state), speed * IMPACT_SPEED_FACTOR);
+    state.lateralSpeed = state.verticalSpeed = state.slipstreamBoost = 0;
+  }
+  state.boundaryContact = Math.abs(state.x) >= BATTLE_EXTENT || Math.abs(state.z) >= BATTLE_EXTENT
+    || Math.abs(state.altitude) >= BATTLE_EXTENT;
+  if (state.boundaryContact) {
+    state.x = clamp(state.x, 1-BATTLE_EXTENT, BATTLE_EXTENT-1);
+    state.z = clamp(state.z, 1-BATTLE_EXTENT, BATTLE_EXTENT-1);
+    state.altitude = clamp(state.altitude, 1-BATTLE_EXTENT, BATTLE_EXTENT-1);
+    state.speed = state.lateralSpeed = state.verticalSpeed = state.slipstreamBoost = 0;
+  }
+  state.clearance = state.altitude;
+}
+
 function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true, shieldMsAtStepEnd, nitroMsAtStepEnd) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
+  if (course?.battle) state.battle = true;
   // Online pilots and bots use the same absolute expiry as the hit events.
   if (shieldMsAtStepEnd != null) state.shieldRemainingMs = Math.max(0, shieldMsAtStepEnd);
   else if (state.shieldRemainingMs > 0) {
@@ -2708,8 +2973,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
   const steering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
-  state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
-  state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt * steering, -MAX_PITCH, MAX_PITCH);
+  const yaw = course?.battle && Math.cos(state.pitch) < 0 ? -input.yaw : input.yaw;
+  state.heading = (state.heading + yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
+  state.pitch = flightPitch(state.pitch + input.pitch * 0.42 * dt * steering, course?.battle);
   const quickDodge = directionalDodge || course?.version >= 3;
   const strafeResponse = quickDodge ? MULTIPLAYER_DODGE_RESPONSE : MULTIPLAYER_STRAFE_RESPONSE;
   const lateralLimit = directionalDodge ? DODGE_SPEED : quickDodge ? PRIOR_DODGE_SPEED : LATERAL_SPEED;
@@ -2719,7 +2985,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.lateralSpeed += (input.strafe * lateralLimit - state.lateralSpeed) * dodgeBlend;
   state.verticalSpeed = previousLift + (lift * lateralLimit - previousLift) * dodgeBlend;
   if (lift === 0 && Math.abs(state.verticalSpeed) < 0.01) state.verticalSpeed = 0;
-  if (multiplayer && state.tubeContact) {
+  if (multiplayer && !course?.battle && state.tubeContact) {
     // The steering and drift controls can point outwards again on the very
     // next tick. Keep the escape angle until the craft clears the contact.
     const inward = { x: 0, y: 0, z: 0 };
@@ -2727,15 +2993,21 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
   const forwardSpeed = state.speed * Math.cos(state.pitch);
   const travel = moveHorizontally(state, forwardSpeed, dt, multiplayer);
-  state.altitude = Math.min(state.altitude + (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel, 4200);
-  if (state.altitude === 4200) state.verticalSpeed = Math.min(0, state.verticalSpeed);
+  state.altitude += (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel;
+  if (course?.battle) {
+    state.contactCooldown = Math.max(0, (state.contactCooldown ?? 0) - dt);
+    if (dt > 0) carrierContact(state, previous, dt);
+  } else if (state.altitude >= 4200) {
+    state.altitude = 4200;
+    state.verticalSpeed = Math.min(0, state.verticalSpeed);
+  }
   // In multiplayer the tube itself is the terrain, including its floor.
   const hitGround = !multiplayer && dt > 0 && clipMotionAtGround(state, previous, GROUND_CLEARANCE);
-  const tubeImpact = multiplayer && dt > 0 ? clipMotionAtTube(state, previous, course) : null;
+  const tubeImpact = multiplayer && !course?.battle && dt > 0 ? clipMotionAtTube(state, previous, course) : null;
   const hitBoundary = travel < 1 && !hitGround && !tubeImpact;
   const atBoundary = Math.abs(state.x) === FLIGHT_EXTENT_X
     || Math.abs(state.z) === (multiplayer ? MULTIPLAYER_EXTENT_Z : FLIGHT_EXTENT_Z);
-  state.boundaryContact = hitBoundary || (state.boundaryContact && atBoundary);
+  if (!course?.battle) state.boundaryContact = hitBoundary || (state.boundaryContact && atBoundary);
   if (hitBoundary) {
     state.speed = 0;
     state.lateralSpeed = 0;
@@ -2748,6 +3020,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const brakingKick = clamp(-acceleration / BRAKING, 0, 1) * 7;
   const targetFov = BASE_FOV + state.speed / MAX_SPEED * 18 + accelerationKick - brakingKick;
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
+  const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
+  state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
+  if (course?.battle) return;
   state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z, null, course)
     : state.altitude - flightGround(state)(state.x, state.z);
   const racingAI = Number.isFinite(state.aiProgress);
@@ -2780,8 +3055,6 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   } else {
     state.trackOffset = Math.abs(state.x - (multiplayer && course ? multiplayerTubeCenterline(state.z, course).x : trackX(state.z)));
   }
-  const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
-  state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
   // The rim and tube can overlap. Slow the ship only once for that contact.
   const hitRim = dt > 0 && !state.crashState && updateRings(state, previous, multiplayer, course);
   if (tubeImpact && !wasTouchingTube && !hitRim) {
@@ -2796,6 +3069,1130 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
+const { nose, muzzle, impactDirection } = (() => {
+
+
+const PLAYER_ID = 'local-player';
+const ATTACK_RANGE = 7000;
+const ATTACK_CONE = Math.cos(Math.PI / 4);
+const LASER_SPEED = 39000;
+const LASER_FLIGHT_MS = 8000 / LASER_SPEED * 1000;
+const LASER_BURST_GAP = 160;
+const LASER_RELOAD = 1000;
+const MISSILE_SPEED = 12500;
+const MISSILE_FLIGHT_MS = 850;
+const MISSILE_RELOAD = 2000;
+const BOT_MISSILE_RELOAD = 5500;
+const BOOST_FRONT_RELOAD = 500;
+const BOOST_REAR_RELOAD = 300;
+const MISSILE_EFFECT_MS = 250;
+const HIT_RADIUS = 46;
+const TARGET_REFRESH_MS = 50;
+const AGGRESSION_LEVELS = [
+  { delayScale: 1.65, missileEvery: 8 },
+  { delayScale: 1.3, missileEvery: 6 },
+  { delayScale: 1, missileEvery: 5 },
+  { delayScale: 0.76, missileEvery: 4 },
+  { delayScale: 0.55, missileEvery: 3 },
+];
+
+function aggressionProfile(level) {
+  return AGGRESSION_LEVELS[Number(level) - 1] ?? AGGRESSION_LEVELS[2];
+}
+
+function active(pilot) {
+  return pilot?.ship && !pilot.ship.crashState && pilot.ship.hull > 0;
+}
+
+function nose({ heading, pitch }) {
+  const horizontal = Math.cos(pitch);
+  return { x: Math.sin(heading) * horizontal, y: Math.sin(pitch), z: Math.cos(heading) * horizontal };
+}
+
+function terrainContact(from, dx, dy, dz, samples) {
+  for (let index = 1; index <= samples; index += 1) {
+    const fraction = index / samples;
+    if (from.altitude + dy * fraction > aiTerrainHeight(from.x + dx * fraction, from.z + dz * fraction)) continue;
+    let low = (index - 1) / samples;
+    let high = fraction;
+    for (let step = 0; step < 4; step += 1) {
+      const middle = (low + high) * 0.5;
+      if (from.altitude + dy * middle > aiTerrainHeight(from.x + dx * middle, from.z + dz * middle)) low = middle;
+      else high = middle;
+    }
+    return high;
+  }
+  return Infinity;
+}
+
+function frontTarget(shooter, pilots) {
+  if (!active(shooter)) return null;
+  const from = shooter.ship;
+  const facing = nose(from);
+  let lock = null;
+  for (const target of pilots) {
+    if (target.id === shooter.id || !active(target)) continue;
+    const dx = target.ship.x - from.x;
+    const dy = target.ship.altitude - from.altitude;
+    const dz = target.ship.z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance <= HIT_RADIUS + 25 || distance > ATTACK_RANGE || distance >= (lock?.distance ?? Infinity)) continue;
+    if (dx * facing.x + dy * facing.y + dz * facing.z < distance * ATTACK_CONE) continue;
+    if (terrainContact(from, dx, dy, dz, Math.ceil(distance / 165)) !== Infinity) continue;
+    lock = { id: target.id, distance, missile: true };
+  }
+  return lock;
+}
+
+function targetsBehind(shooter, rivals) {
+  if (!active(shooter)) return [];
+  const from = shooter.ship;
+  const sy = Math.sin(from.heading);
+  const cy = Math.cos(from.heading);
+  const sp = Math.sin(from.pitch);
+  const cp = Math.cos(from.pitch);
+  const sb = Math.sin(from.bank);
+  const cb = Math.cos(from.bank);
+  const targets = [];
+  for (const rival of rivals) {
+    if (!active(rival)) continue;
+    const dx = rival.ship.x - from.x;
+    const dy = rival.ship.altitude - from.altitude;
+    const dz = rival.ship.z - from.z;
+    const along = dx * sy + dz * cy;
+    const depth = -(along * cp + dy * sp);
+    const side = dz * sy - dx * cy;
+    const up = dy * cp - along * sp;
+    if (depth <= HIT_RADIUS + 25 || depth >= REAR_VIEW_RANGE
+      || 2 * REAR_VIEW_HORIZONTAL_FOCAL * Math.abs(side * cb - up * sb) > depth
+      || 2 * REAR_VIEW_VERTICAL_FOCAL * Math.abs(up * cb + side * sb) > depth) continue;
+    const distance = Math.hypot(dx, dy, dz);
+    if (terrainContact(from, dx, dy, dz, Math.ceil(distance / 165)) === Infinity) {
+      targets.push({ id: rival.id, distance, missile: true });
+    }
+  }
+  return targets;
+}
+
+function muzzle(ship, side, rear = false) {
+  const facing = nose(ship);
+  const offset = rear ? -48 : 48;
+  return { x: ship.x + offset * facing.x + side * Math.cos(ship.heading) * 35,
+    altitude: ship.altitude + offset * facing.y + side * Math.sin(ship.bank) * 35,
+    z: ship.z + offset * facing.z - side * Math.sin(ship.heading) * 35 };
+}
+
+function launchVelocity(point, facing, target, speed, lead = true) {
+  if (!target) return { vx: facing.x * speed, vy: facing.y * speed, vz: facing.z * speed };
+  const dx = target.x - point.x;
+  const dy = target.altitude - point.altitude;
+  const dz = target.z - point.z;
+  const eta = lead ? Math.hypot(dx, dy, dz) / speed : 0;
+  const direction = nose(target);
+  const strafe = target.lateralSpeed || 0;
+  const x = dx + eta * (direction.x * target.speed + Math.cos(target.heading) * strafe);
+  const y = dy + eta * (direction.y * target.speed + (target.verticalSpeed || 0));
+  const z = dz + eta * (direction.z * target.speed - Math.sin(target.heading) * strafe);
+  const length = Math.hypot(x, y, z);
+  return length > 0 ? { vx: x * speed / length, vy: y * speed / length, vz: z * speed / length }
+    : { vx: facing.x * speed, vy: facing.y * speed, vz: facing.z * speed };
+}
+
+function hitAlong(from, dx, dy, dz, target) {
+  const x = from.x - target.x;
+  const y = from.altitude - target.altitude;
+  const z = from.z - target.z;
+  const radiusDelta = x * x + y * y + z * z - HIT_RADIUS * HIT_RADIUS;
+  if (radiusDelta <= 0) return 0;
+  const travel = dx * dx + dy * dy + dz * dz;
+  const along = x * dx + y * dy + z * dz;
+  if (travel === 0 || along >= 0) return Infinity;
+  const discriminant = along * along - travel * radiusDelta;
+  if (discriminant < 0) return Infinity;
+  const fraction = (-along - Math.sqrt(discriminant)) / travel;
+  return fraction <= 1 ? fraction : Infinity;
+}
+
+function firstContact(from, dx, dy, dz, shooterId, pilots) {
+  let fraction = terrainContact(from, dx, dy, dz, Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / 105)));
+  let target;
+  for (const pilot of pilots) {
+    if (pilot.id === shooterId || !active(pilot)) continue;
+    const contact = hitAlong(from, dx, dy, dz, pilot.ship);
+    if (contact >= fraction) continue;
+    fraction = contact;
+    target = pilot;
+  }
+  return { fraction, target };
+}
+
+function impactDirection(ship, { vx, vy, vz }) {
+  const side = -vx * Math.cos(ship.heading) + vz * Math.sin(ship.heading);
+  const along = vx * Math.sin(ship.heading) + vz * Math.cos(ship.heading);
+  const up = along * Math.sin(ship.pitch) - vy * Math.cos(ship.pitch);
+  const magnitude = Math.hypot(side, up);
+  if (magnitude < Math.hypot(vx, vy, vz) * 0.05) return { impactX: 0, impactY: along >= 0 ? -1 : 1 };
+  return { impactX: (side * Math.cos(ship.bank) + up * Math.sin(ship.bank)) / magnitude,
+    impactY: (up * Math.cos(ship.bank) - side * Math.sin(ship.bank)) / magnitude };
+}
+
+function weaponState() {
+  return { lastLaser: -Infinity, lastMissile: -Infinity, lastRear: -Infinity, burst: null };
+}
+
+function raceRecord() {
+  return {
+    ship: null, life: null,
+    stats: { kills: 0, killPoints: 0, shotsFired: 0, hitsDealt: 0, hitsReceived: 0 },
+  };
+}
+
+function createAICombat(initialAggression = 3) {
+  let time = 0;
+  const playerRecord = raceRecord();
+  const records = new Map([[PLAYER_ID, playerRecord]]);
+  let nextId = 0;
+  let nextScan = 0;
+  let shots = [];
+  const mineBlasts = [];
+  let pilots = [];
+  let player;
+  let lock = null;
+  let rearTargets = [];
+  let targeted = false;
+  let playerHit;
+  let aggression = aggressionProfile(initialAggression);
+  const playerWeapons = weaponState();
+  const botWeapons = new Map();
+  const botTargets = new Map();
+
+  function trackPilot(pilot) {
+    let record = records.get(pilot.id);
+    if (!record) {
+      record = raceRecord();
+      records.set(pilot.id, record);
+    }
+    // Bots repair the existing ship in place, while the player receives a new one.
+    if (!active(pilot)) record.life = null;
+    else if (!record.life || record.ship !== pilot.ship) record.life = { kills: 0 };
+    record.ship = pilot.ship;
+  }
+
+  function recordShot(shot) {
+    const shooter = records.get(shot.shooterId);
+    shooter.stats.shotsFired++;
+    // Keep late hits in the streak of the life that launched this shot.
+    shot.life = shooter.life;
+    shots.push(shot);
+  }
+
+  function laserReady(shooter, state) {
+    const boost = shooter?.ship.overdriveRemainingMs > 0;
+    return state.lastLaser + (boost ? LASER_BURST_GAP : LASER_RELOAD + frontReloadBonusMs(pilots.length));
+  }
+
+  function missileReady(shooter, state, rear) {
+    const boost = shooter?.ship.overdriveRemainingMs > 0;
+    const base = shooter?.id === PLAYER_ID ? MISSILE_RELOAD : BOT_MISSILE_RELOAD;
+    if (rear) return state.lastRear + (boost ? BOOST_REAR_RELOAD : base);
+    return state.lastMissile + (boost ? BOOST_FRONT_RELOAD : base + frontReloadBonusMs(pilots.length));
+  }
+
+  function setAggression(level) {
+    const next = aggressionProfile(level);
+    if (next === aggression) return;
+    const ratio = next.delayScale / aggression.delayScale;
+    for (const state of botWeapons.values()) {
+      state.nextAttack = time + Math.max(0, state.nextAttack - time) * ratio;
+    }
+    aggression = next;
+  }
+
+  function laserVolley(shooter, state, targetId) {
+    const facing = nose(shooter.ship);
+    const target = pilots.find(pilot => pilot.id === targetId && active(pilot));
+    const endTime = time + LASER_FLIGHT_MS;
+    const bolts = [-1, 1].map(side => {
+      const point = muzzle(shooter.ship, side);
+      return { ...point, ...launchVelocity(point, facing, target?.ship, LASER_SPEED), endTime };
+    });
+    state.lastLaser = time;
+    recordShot({ id: ++nextId, shooterId: shooter.id, startTime: time, endTime, bolts, checkedAt: time, hits: new Set() });
+  }
+
+  function fireFrom(shooter, state, weapon, targetId) {
+    if (!active(shooter)) return false;
+    if (weapon === 'laser') {
+      if (time < laserReady(shooter, state)) return false;
+      if (shooter.ship.overdriveRemainingMs > 0) {
+        state.burst = null;
+        laserVolley(shooter, state, targetId);
+        return true;
+      }
+      if (state.burst) return false;
+      laserVolley(shooter, state, targetId);
+      state.burst = { left: shooter.id === PLAYER_ID ? 2 : 1, nextAt: time + LASER_BURST_GAP, targetId };
+      return true;
+    }
+    const rear = weapon === 'rear-missile';
+    if (!rear && weapon !== 'missile') return false;
+    if (!targetId || time < missileReady(shooter, state, rear)) return false;
+    const target = pilots.find(pilot => pilot.id === targetId && active(pilot));
+    if (!target) return false;
+    const point = muzzle(shooter.ship, rear ? 0 : -1, rear);
+    const facing = nose(shooter.ship);
+    const velocity = launchVelocity(point, facing, target.ship, MISSILE_SPEED);
+    recordShot({ id: ++nextId, kind: 'missile', shooterId: shooter.id, targetId, rear, startTime: time,
+      endTime: time + MISSILE_FLIGHT_MS, positions: [{ ...point, ...velocity, time }] });
+    if (rear) state.lastRear = time;
+    else state.lastMissile = time;
+    return true;
+  }
+
+  function fire(weapon, targetId) {
+    const currentLock = weapon === 'rear-missile' ? rearTargets.find(target => target.id === targetId) : lock;
+    if (targetId && targetId !== currentLock?.id) return false;
+    return fireFrom(player, playerWeapons, weapon, currentLock?.id);
+  }
+
+  function impact(shot, target, direction) {
+    if (!active(target)) return;
+    const angles = impactDirection(target.ship, direction);
+    if (shot.kind === 'missile') applyMissileHit(target.ship, angles.impactX, angles.impactY, shot.rear);
+    else applyLaserHit(target.ship, angles.impactX, angles.impactY);
+    recordHit(shot, target, angles);
+  }
+
+  function recordHit(shot, target, { impactX, impactY }) {
+    const shooter = records.get(shot.shooterId);
+    const victim = records.get(target.id);
+    shooter.stats.hitsDealt++;
+    victim.stats.hitsReceived++;
+    if (target.id === PLAYER_ID && !(target.ship.shieldRemainingMs > 0)) {
+      playerHit = { impactX, impactY, kind: shot.kind ?? 'laser', rear: Boolean(shot.rear) };
+    }
+    if (target.ship.hull > 0) return;
+    victim.life = null;
+    shooter.stats.kills++;
+    shot.life.kills++;
+    const points = 100 * shot.life.kills;
+    shooter.stats.killPoints += points;
+    shooter.ship.score += points;
+  }
+
+  function combatPilotId(id) {
+    return id === 'player' ? PLAYER_ID : id;
+  }
+
+  function detonateMine({ ownerId, triggerId, life, contact, ...position }) {
+    const shooterId = combatPilotId(ownerId);
+    const triggeringPilot = combatPilotId(triggerId);
+    const shooter = records.get(shooterId);
+    if (!shooter) return;
+    const blast = { ...position, id: ++nextId, time };
+    mineBlasts.push(blast);
+    // A delayed explosion belongs to the life that armed the mine, even
+    // after its owner has crashed or returned to the start.
+    const mine = { kind: 'mine', shooterId, life: life ?? shooter.life ?? { kills: 0 } };
+    for (const target of pilots) {
+      if (target.id === shooterId || !active(target)) continue;
+      const point = target.id === triggeringPilot && contact ? { ...target.ship, ...contact } : target.ship;
+      const hit = mineImpact(blast, point);
+      if (!hit) continue;
+      const dx = point.x - blast.x;
+      const dy = point.altitude - blast.altitude;
+      const dz = point.z - blast.z;
+      const samples = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / 20));
+      if (terrainContact(blast, dx, dy, dz, samples) !== Infinity) continue;
+      applyMineHit(target.ship, hit.damage, hit.impactX, hit.impactY);
+      recordHit(mine, target, hit);
+    }
+  }
+
+  function advanceLaser(shot) {
+    const start = shot.checkedAt;
+    const age = (start - shot.startTime) / 1000;
+    for (const bolt of shot.bolts) {
+      const end = Math.min(time, bolt.endTime);
+      if (end <= start) continue;
+      const elapsed = (end - start) / 1000;
+      const from = { x: bolt.x + bolt.vx * age, altitude: bolt.altitude + bolt.vy * age, z: bolt.z + bolt.vz * age };
+      const { fraction, target } = firstContact(from, bolt.vx * elapsed, bolt.vy * elapsed, bolt.vz * elapsed, shot.shooterId, pilots);
+      if (fraction !== Infinity) bolt.endTime = start + (end - start) * fraction;
+      if (target && !shot.hits.has(target.id)) {
+        shot.hits.add(target.id);
+        impact(shot, target, bolt);
+      }
+    }
+    shot.checkedAt = time;
+    shot.endTime = Math.max(...shot.bolts.map(bolt => bolt.endTime));
+  }
+
+  function advanceMissile(shot) {
+    if (shot.hitShip || shot.wallImpact) return;
+    const last = shot.positions.at(-1);
+    const end = Math.min(time, shot.endTime);
+    if (end <= last.time) return;
+    const elapsed = (end - last.time) / 1000;
+    let { vx, vy, vz } = last;
+    const target = pilots.find(pilot => pilot.id === shot.targetId && active(pilot));
+    if (target && !shot.terminal) {
+      const aim = launchVelocity(last, { x: vx / MISSILE_SPEED, y: vy / MISSILE_SPEED, z: vz / MISSILE_SPEED }, target.ship, MISSILE_SPEED);
+      const facing = (aim.vx * vx + aim.vy * vy + aim.vz * vz) / (MISSILE_SPEED * MISSILE_SPEED);
+      const distance = Math.hypot(target.ship.x - last.x, target.ship.altitude - last.altitude, target.ship.z - last.z);
+      if (facing > 0.3 && distance > 380) {
+        const angle = Math.acos(clamp(facing, -1, 1));
+        const weight = Math.min(1, 2.7 * elapsed / Math.max(0.01, angle));
+        vx += (aim.vx - vx) * weight;
+        vy += (aim.vy - vy) * weight;
+        vz += (aim.vz - vz) * weight;
+        const scale = MISSILE_SPEED / Math.hypot(vx, vy, vz);
+        vx *= scale;
+        vy *= scale;
+        vz *= scale;
+      } else shot.terminal = true;
+    }
+    const dx = vx * elapsed;
+    const dy = vy * elapsed;
+    const dz = vz * elapsed;
+    const collision = firstContact(last, dx, dy, dz, shot.shooterId, pilots);
+    const fraction = Math.min(1, collision.fraction);
+    const point = { x: last.x + dx * fraction, altitude: last.altitude + dy * fraction, z: last.z + dz * fraction,
+      time: last.time + (end - last.time) * fraction, vx, vy, vz };
+    shot.positions.push(point);
+    if (shot.positions.length > 2 && point.time - shot.positions[1].time > 250) shot.positions.shift();
+    if (collision.fraction === Infinity) return;
+    shot.hitShip = Boolean(collision.target);
+    shot.wallImpact = !shot.hitShip;
+    shot.endTime = point.time;
+    if (collision.target) impact(shot, collision.target, point);
+  }
+
+  function update(delta, playerShip, rivals, detonations) {
+    time += clamp(delta, 0, 0.05) * 1000;
+    const previousKillPoints = playerRecord.stats.killPoints;
+    player = { id: PLAYER_ID, ship: playerShip };
+    pilots = [player, ...rivals];
+    for (const pilot of pilots) {
+      pilot.ship.damageParticipants = pilots.length;
+      trackPilot(pilot);
+    }
+    playerHit = undefined;
+    while (mineBlasts.length && time - mineBlasts[0].time >= MINE_BLAST_MS) mineBlasts.shift();
+    if (detonations) for (const event of detonations) detonateMine(event);
+    shots = shots.filter(shot => time <= shot.endTime + (shot.kind === 'missile' ? MISSILE_EFFECT_MS : 70));
+    for (const shot of shots) {
+      if (shot.kind === 'missile') advanceMissile(shot);
+      else advanceLaser(shot);
+    }
+
+    const scan = time >= nextScan || delta === 0;
+    if (scan) {
+      nextScan = time + TARGET_REFRESH_MS;
+      lock = frontTarget(player, rivals);
+      rearTargets = targetsBehind(player, rivals);
+      targeted = false;
+    }
+    for (const [index, pilot] of pilots.entries()) {
+      let state = playerWeapons;
+      let target = lock;
+      if (index > 0) {
+        if (!botWeapons.has(pilot.id)) {
+          botWeapons.set(pilot.id, { ...weaponState(), nextAttack: time + (1100 + index * 360) * aggression.delayScale, volleys: 0 });
+        }
+        state = botWeapons.get(pilot.id);
+        if (scan) {
+          target = frontTarget(pilot, pilots);
+          botTargets.set(pilot.id, target);
+          if (target?.id === PLAYER_ID) targeted = true;
+        }
+        target = botTargets.get(pilot.id);
+        if (!(pilot.ship.overdriveRemainingMs > 0) && target && time >= state.nextAttack && active(pilot)) {
+          const missile = (state.volleys + index) % aggression.missileEvery === 0 && target.distance > 450
+            && time >= missileReady(pilot, state, false);
+          if (fireFrom(pilot, state, missile ? 'missile' : 'laser', target.id)) {
+            state.volleys += 1;
+            const interval = 3200 + (index * 397 + state.volleys * 683) % 1600;
+            state.nextAttack = time + interval * aggression.delayScale;
+          }
+        }
+      }
+      if (pilot.ship.overdriveRemainingMs > 0 && active(pilot)) {
+        state.burst = null;
+        if (target) {
+          fireFrom(pilot, state, 'laser', target.id);
+          fireFrom(pilot, state, 'missile', target.id);
+        }
+        continue;
+      }
+      if (!active(pilot)) state.burst = null;
+      if (state.burst && time >= state.burst.nextAt) {
+        laserVolley(pilot, state, state.burst.targetId);
+        state.burst.left -= 1;
+        if (state.burst.left === 0) state.burst = null;
+        else state.burst.nextAt = time + LASER_BURST_GAP;
+      }
+    }
+    return { playerHit, killAward: playerRecord.stats.killPoints - previousKillPoints };
+  }
+
+  return {
+    update, fire, setAggression,
+    mineLife(id) { return records.get(combatPilotId(id))?.life; },
+    statsFor(id = PLAYER_ID) {
+      return { ...records.get(id)?.stats };
+    },
+    get combat() {
+      return { time, shots, mineBlasts, lock, rearTargets, targeted, ...playerRecord.stats,
+        autoFire: { laser: playerWeapons.burst ? Math.max(1, playerWeapons.burst.nextAt - time) : Math.max(0, laserReady(player, playerWeapons) - time),
+          missile: Math.max(0, missileReady(player, playerWeapons, false) - time),
+          'rear-missile': Math.max(0, missileReady(player, playerWeapons, true) - time), portal: 0 } };
+    },
+  };
+}
+
+return { nose, muzzle, impactDirection };
+})();
+const { createBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot } = (() => {
+
+
+
+
+// The same simulation runs in a solo tab and in a server room. Time is in
+// milliseconds except for the fixed physics step, which is in seconds.
+const ARENA = { battle: true };
+const TEAM_SIZE = 6;
+const BOT_LIVES = 10;
+const RESPAWN_MS = 3000;
+const LASER_SPEED = 39000;
+const GUN_SPEED = 5400;
+const GUN_RELOAD_MS = 800;
+const MISSILE_SPEED = 12500;
+const LASER_GAP = 160;
+const LASER_LIFETIME = 8000 / LASER_SPEED * 1000;
+const MISSILE_LIFETIME = 850;
+const MISSILE_TERMINAL_RANGE = 2800;
+const MISSILE_CLOSE_RANGE = 650;
+const MISSILE_CLOSE_FACING = Math.cos(22 * Math.PI / 180);
+const LOCK_RANGE = 7000;
+const RUNE_INTERVAL = 2400;
+const RUNE_RANGE = 3200;
+const RUNE_SPEED = 165;
+const RUNE_TYPES = ['shield', 'nitro', 'repair', 'mine', 'overdrive', 'repair'];
+const BOT_NAMES = {
+  blue: ['Orion', 'Nova', 'Atlas', 'Lyra', 'Vega', 'Rigel'],
+  red: ['Sirius', 'Echo', 'Argo', 'Juno', 'Helix', 'Mira'],
+};
+const NODES = BATTLE_CARRIERS.flatMap(base => base.targets.map(node => ({
+  id: node.id, team: base.team, ship: node, radius: node.radius,
+  carrier: true, internal: node.internal,
+})));
+const BASES = Object.fromEntries(BATTLE_CARRIERS.map(base => [base.team, base]));
+const active = pilot => pilot && !pilot.ship.crashState && pilot.ship.hull > 0;
+const level = value => clamp(Math.round(Number(value) || 3), 1, 5);
+
+function launch(battle, pilot) {
+  if (pilot.bot) pilot.reserve--;
+  pilot.ship = Object.assign(createFlightState(), battleSpawn(pilot.team, pilot.slot), {
+    damageParticipants: TEAM_SIZE, overdriveRemainingMs: 0,
+    score: pilot.stats.killPoints + pilot.stats.actionPoints,
+  });
+  pilot.ship.clearance = pilot.ship.altitude;
+  pilot.life = { stats: pilot.stats, kills: 0 };
+  pilot.last = { laser: -Infinity, missile: -Infinity, rear: -Infinity };
+  pilot.burst = pilot.pickup = pilot.hit = null;
+  pilot.respawnAt = 0;
+  pilot.launchedAt = battle.time;
+  pilot.attackAt = battle.time + 1400 + 241 * pilot.slot;
+  pilot.retreat = false;
+  pilot.lock = null;
+  pilot.rear = [];
+}
+
+function newPilot(battle, team, slot, human = null) {
+  const pilot = {
+    id: 'p' + ++battle.serial, team, slot, bot: !human, reserve: BOT_LIVES,
+    name: human?.name || BOT_NAMES[team][slot],
+    modelId: human?.modelId || String(1 + (slot + (team === 'red' ? 3 : 0)) % TEAM_SIZE).padStart(2, '0'),
+    stats: { kills: 0, deaths: 0, carrierDamage: 0, shotsFired: 0, hitsDealt: 0, hitsReceived: 0,
+      killPoints: 0, actionPoints: 0 },
+  };
+  launch(battle, pilot);
+  return pilot;
+}
+
+function createBattle({ botSkill, botAggression } = {}) {
+  const battle = {
+    time: 0, serial: 0, skill: level(botSkill), aggression: level(botAggression),
+    winner: null, hp: { blue: 100, red: 100 }, players: [], shots: [], mineBlasts: [],
+    runes: [], wave: 0, nextWave: 0,
+    defenses: BATTLE_CARRIERS.flatMap(base => base.guns.map((gun, index) =>
+      ({ base, gun, index, targetId:null, readyAt:0 }))),
+  };
+  for (const { team } of BATTLE_CARRIERS) {
+    for (let slot = 0; slot < TEAM_SIZE; slot++) battle.players.push(newPilot(battle, team, slot));
+  }
+  return battle;
+}
+
+function joinBattle(battle, { team, name = 'Pilot', modelId = '01' } = {}) {
+  if (battle.winner) return null;
+  const seats = battle.players.filter(p => p.bot);
+  if (team !== 'red' && team !== 'blue') {
+    team = seats.filter(p => p.team === 'blue').length * 2 >= seats.length ? 'blue' : 'red';
+  }
+  // Fill the central bays first for a clear view of the other broadside.
+  const bot = [2, 3, 1, 4, 0, 5].map(slot => seats.find(p => p.team === team && p.slot === slot)).find(Boolean);
+  if (!bot) return null;
+  const pilot = newPilot(battle, team, bot.slot, { name, modelId });
+  // Pause the replaced slot rather than minting ten new lives every time
+  // a human leaves. A bot already on the field keeps its hull and location.
+  pilot.relief = bot;
+  battle.players[battle.players.indexOf(bot)] = pilot;
+  return pilot.id;
+}
+
+function leaveBattle(battle, id) {
+  const index = battle.players.findIndex(p => p.id === id && !p.bot);
+  if (index === -1) return;
+  const bot = battle.players[index].relief;
+  bot.burst = bot.lock = null;
+  bot.rear = [];
+  battle.players[index] = bot;
+}
+
+function scan(battle, pilot) {
+  pilot.lock = null;
+  pilot.rear = [];
+  if (!active(pilot)) return;
+  const from = pilot.ship;
+  const facing = nose(from);
+  const sy = Math.sin(from.heading), cy = Math.cos(from.heading);
+  const sp = Math.sin(from.pitch), cp = Math.cos(from.pitch);
+  const sb = Math.sin(from.bank), cb = Math.cos(from.bank);
+  function consider(target) {
+    if (target.team === pilot.team || (!target.carrier && !active(target))) return;
+    const dx = target.ship.x - from.x;
+    const dy = target.ship.altitude - from.altitude;
+    const dz = target.ship.z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance < BATTLE_FIGHTER_RADIUS || distance > LOCK_RANGE) return;
+    const depth = dx * facing.x + dy * facing.y + dz * facing.z;
+    if (depth >= distance * Math.SQRT1_2) {
+      if (distance >= (pilot.lock?.distance ?? Infinity) || battleTrace(from, target.ship)) return;
+      pilot.lock = { id: target.id, distance, missile: true, carrier: !!target.carrier, internal: !!target.internal };
+    } else if (!target.carrier && -depth > BATTLE_FIGHTER_RADIUS + 4 && -depth < REAR_VIEW_RANGE) {
+      const side = dz * sy - dx * cy;
+      const up = dy * cp - (dx * sy + dz * cy) * sp;
+      if (2 * REAR_VIEW_HORIZONTAL_FOCAL * Math.abs(side * cb - up * sb) > -depth
+        || 2 * REAR_VIEW_VERTICAL_FOCAL * Math.abs(up * cb + side * sb) > -depth
+        || battleTrace(from, target.ship)) return;
+      pilot.rear.push({ id: target.id, distance, missile: true });
+    }
+  }
+  for (const p of battle.players) consider(p);
+  for (const node of NODES) consider(node);
+  pilot.rear.sort((a, b) => a.distance - b.distance);
+}
+
+function ready(pilot, weapon) {
+  const boosted = pilot.ship.overdriveRemainingMs > 0;
+  if (weapon === 'rear') return pilot.last.rear + (boosted ? 300 : 2000);
+  const laser = weapon === 'laser';
+  const reload = boosted ? (laser ? LASER_GAP : 500) : (laser ? 1000 : 2000) + frontReloadBonusMs(TEAM_SIZE);
+  return pilot.last[weapon] + reload;
+}
+
+function targetById(battle, id) {
+  return battle.players.find(p => p.id === id && active(p)) ?? NODES.find(n => n.id === id);
+}
+
+// As in Multiplayer, predict a straight-line intercept, capping missile
+// lead at 0.2 seconds. A wall contact interrupts the motion estimate.
+function intercept(point, facing, target, speed) {
+  const forward = { vx: facing.x * speed, vy: facing.y * speed, vz: facing.z * speed };
+  if (!target) return forward;
+  const dx = target.x - point.x, dy = target.altitude - point.altitude, dz = target.z - point.z;
+  const direction = nose(target);
+  const moving = !target.tubeContact && !target.boundaryContact;
+  const vx = moving ? direction.x * target.speed + Math.cos(target.heading) * (target.lateralSpeed || 0) : 0;
+  const vy = moving ? direction.y * target.speed + (target.verticalSpeed || 0) : 0;
+  const vz = moving ? direction.z * target.speed - Math.sin(target.heading) * (target.lateralSpeed || 0) : 0;
+  const v2 = speed ** 2 - vx ** 2 - vy ** 2 - vz ** 2;
+  const along = dx * vx + dy * vy + dz * vz;
+  const eta = (along + Math.sqrt(along ** 2 + v2 * (dx ** 2 + dy ** 2 + dz ** 2))) / v2;
+  const t = speed === MISSILE_SPEED ? Math.min(eta, 0.2) : eta;
+  const x = dx + t * vx, y = dy + t * vy, z = dz + t * vz;
+  const length = Math.hypot(x, y, z);
+  return length > 0 ? { vx: speed * x / length, vy: speed * y / length, vz: speed * z / length } : forward;
+}
+
+function fire(battle, pilot, weapon, burst = false) {
+  if (weapon === 'rear-missile') weapon = 'rear';
+  const { time } = battle;
+  const laser = weapon === 'laser';
+  const rear = weapon === 'rear';
+  if (!laser && !rear && weapon !== 'missile') return false;
+  if (!burst && (time < ready(pilot, weapon) || (laser && pilot.burst))) return false;
+  const lock = rear ? pilot.rear[0] : pilot.lock;
+  const target = lock && targetById(battle, lock.id);
+  if (!target && !laser) return false;
+  const shot = { id: ++battle.serial, shooterId: pilot.id, team: pilot.team, life: pilot.life,
+    startTime: time, endTime: time + (laser ? LASER_LIFETIME : MISSILE_LIFETIME) };
+  const direction = nose(pilot.ship);
+  if (laser) {
+    shot.bolts = [-1, 1].map(side => {
+      const point = muzzle(pilot.ship, side);
+      const endTime = battleTrace(pilot.ship, point) ? time : shot.endTime;
+      return { ...point, ...intercept(point, direction, target?.ship, LASER_SPEED), endTime };
+    });
+    if (shot.bolts.every(bolt => bolt.endTime === time)) return false;
+    shot.checkedAt = time;
+    shot.hits = new Set();
+    if (!burst && !pilot.ship.overdriveRemainingMs) {
+      pilot.burst = { left: 2, next: time + LASER_GAP, targetId: lock?.id };
+    }
+  } else {
+    const point = muzzle(pilot.ship, rear ? 0 : -1, rear);
+    if (battleTrace(pilot.ship, point)) return false;
+    shot.kind = 'missile';
+    shot.rear = rear;
+    shot.targetId = target.id;
+    shot.positions = [{ ...point, ...intercept(point, direction, target.ship, MISSILE_SPEED), time }];
+  }
+  pilot.last[weapon] = time;
+  pilot.stats.shotsFired++;
+  battle.shots.push(shot);
+  return true;
+}
+
+// Each gun covers its own hangar. The two barrels fire half a cycle apart,
+// with a brief acquisition delay so a fast pilot can evade the opening shot.
+function defendHangars(battle) {
+  const { time } = battle;
+  for (const defense of battle.defenses) {
+    const { base, gun } = defense;
+    let target, nearest = Infinity;
+    for (const pilot of battle.players) {
+      const { ship } = pilot;
+      if (pilot.team === gun.team || !active(pilot) || !inBattleHangar(ship,base)) continue;
+      const distance = Math.hypot(ship.x-gun.x,ship.altitude-gun.y,ship.z-gun.z);
+      if (distance >= nearest || battleTrace(gun,ship)) continue;
+      nearest = distance;
+      target = pilot;
+    }
+    if (!target) { defense.targetId = null; continue; }
+    if (defense.targetId === null) {
+      defense.readyAt = Math.max(defense.readyAt,time + 240 + defense.index*GUN_RELOAD_MS/2);
+    }
+    defense.targetId = target.id;
+    if (time < defense.readyAt) continue;
+    defense.readyAt = time + GUN_RELOAD_MS;
+    const { vx,vy,vz } = intercept(gun,{x:1,y:0,z:0},target.ship,GUN_SPEED);
+    // Clip the shot at either open exit as well as solid surfaces. The
+    // client receives the same endpoint even before the next server tick.
+    const roofSlope = 165/1700;
+    const climb = vy+roofSlope*vx;
+    let seconds = 2000/GUN_SPEED;
+    if (vx>0) seconds = Math.min(seconds,(3100-gun.x)/vx);
+    if (climb>0) seconds = Math.min(seconds,(530-(gun.x-1400)*roofSlope-gun.y)/climb);
+    const wall = battleTrace(gun,{x:gun.x+vx*seconds,altitude:gun.y+vy*seconds,z:gun.z+vz*seconds});
+    const endTime = time + seconds*1000*(wall?.t ?? 1);
+    const bolt = { x:gun.x, altitude:gun.y, z:gun.z, vx, vy, vz, endTime };
+    battle.shots.push({ id:++battle.serial, shooterId:gun.id, team:gun.team, defense:true,
+      targetId:target.id, startTime:time, checkedAt:time, endTime, bolts:[bolt], hits:new Set() });
+  }
+}
+
+function recordHit(battle, shot, target, direction) {
+  // Fixed defenses have no pilot, score, kill streak or reinforcement slot.
+  const stats = shot.life?.stats;
+  if (stats) {
+    stats.hitsDealt++;
+    stats.actionPoints += 10;
+  }
+  if (target.carrier) {
+    // Resolve in tenths of one percent so the 500th laser hit always wins
+    // and the last attacker only gets credit for the remaining hull.
+    const hull = Math.round(battle.hp[target.team] * 10);
+    const damage = Math.min(hull, (shot.kind === 'missile' ? 10 : 2) * (target.internal ? 3 : 1));
+    stats.carrierDamage = (Math.round(stats.carrierDamage * 10) + damage) / 10;
+    battle.hp[target.team] = (hull - damage) / 10;
+    if (damage === hull) battle.winner = shot.team;
+    return;
+  }
+  const ship = target.ship;
+  const { impactX, impactY } = shot.kind === 'mine' ? direction : impactDirection(ship, direction);
+  if (shot.kind === 'mine') applyMineHit(ship, direction.damage, impactX, impactY);
+  else if (shot.kind === 'missile') applyMissileHit(ship, impactX, impactY, shot.rear);
+  else applyLaserHit(ship, impactX, impactY);
+  target.stats.hitsReceived++;
+  if (!ship.shieldRemainingMs) target.hit = { impactX, impactY, time: battle.time, kind: shot.kind ?? 'laser' };
+  if (stats && ship.hull <= 0) {
+    stats.kills++;
+    stats.killPoints += 100 * ++shot.life.kills;
+  }
+}
+
+// Continuous collision against moving fighters. Work in the target's frame
+// so a quick dodge across a segment is neither skipped nor counted twice.
+function firstHit(battle, shot, from, dx, dy, dz) {
+  const wall = battleTrace(from, { x: from.x + dx, altitude: from.altitude + dy, z: from.z + dz });
+  let fraction = wall?.t ?? Infinity;
+  let target = null;
+  function test(pilot) {
+    if (pilot.team === shot.team || (!pilot.carrier && !active(pilot))) return;
+    if (shot.defense && (pilot.carrier || !inBattleHangar(pilot.ship,BASES[shot.team]))) return;
+    const before = pilot.before ?? pilot.ship;
+    const x = from.x - before.x, y = from.altitude - before.altitude, z = from.z - before.z;
+    const vx = dx - (pilot.ship.x - before.x);
+    const vy = dy - (pilot.ship.altitude - before.altitude);
+    const vz = dz - (pilot.ship.z - before.z);
+    const outside = x*x + y*y + z*z - (pilot.radius ?? BATTLE_FIGHTER_RADIUS) ** 2;
+    let t = 0;
+    if (outside > 0) {
+      const toward = -(x*vx + y*vy + z*vz);
+      if (toward <= 0) return;
+      const disc = toward*toward - outside * (vx*vx + vy*vy + vz*vz);
+      if (disc < 0) return;
+      t = outside / (toward + Math.sqrt(disc));
+    }
+    if (t > 1 || t >= fraction) return;
+    // A node's hit sphere may touch the other side of a thin hull panel.
+    // Even then the contact point must have a clear path to its centre.
+    const point = { x: from.x + dx*t, altitude: from.altitude + dy*t, z: from.z + dz*t };
+    if (battleTrace(point, pilot.ship)) return;
+    fraction = t;
+    target = pilot;
+  }
+  for (const pilot of battle.players) test(pilot);
+  for (const node of NODES) test(node);
+  return { fraction, target };
+}
+
+function advanceLaser(battle, shot) {
+  const age = (shot.checkedAt - shot.startTime) / 1000;
+  for (const bolt of shot.bolts) {
+    const dt = (Math.min(battle.time, bolt.endTime) - shot.checkedAt) / 1000;
+    if (dt <= 0) continue;
+    const from = { x: bolt.x + bolt.vx * age, altitude: bolt.altitude + bolt.vy * age, z: bolt.z + bolt.vz * age };
+    const { target, fraction } = firstHit(battle, shot, from, bolt.vx * dt, bolt.vy * dt, bolt.vz * dt);
+    if (fraction !== Infinity) bolt.endTime = shot.checkedAt + dt * fraction * 1000;
+    // The two wing bolts count as one laser hit on a target.
+    if (target && !shot.hits.has(target.id)) {
+      shot.hits.add(target.id);
+      recordHit(battle, shot, target, bolt);
+      if (battle.winner) break;
+    }
+  }
+  shot.checkedAt = battle.time;
+  shot.endTime = Math.max(...shot.bolts.map(b => b.endTime));
+}
+
+// Only reward an actual change in lateral or vertical movement. A near
+// miss caused by constant drift, a shield or a hull panel is not a dodge.
+function watchDodge(shot, target, point, distance, lost) {
+  const ship = target.ship;
+  const start = shot.approach ??= {
+    x: ship.x, altitude: ship.altitude, z: ship.z, heading: ship.heading, time: point.time,
+    lateral: ship.lateralSpeed, lift: ship.verticalSpeed, climb: Math.sin(ship.pitch) * ship.speed,
+  };
+  if (Math.hypot(ship.lateralSpeed, ship.verticalSpeed) >= DODGE_SPEED * 0.25) start.steered = true;
+  if (!lost || !start.steered || ship.tubeContact || ship.boundaryContact || ship.shieldRemainingMs
+    || distance > MISSILE_CLOSE_RANGE + BATTLE_FIGHTER_RADIUS || battleTrace(point, ship)) return;
+  const dt = (point.time - start.time) / 1000;
+  const side = (ship.x - start.x) * Math.cos(start.heading) - (ship.z - start.z) * Math.sin(start.heading);
+  const lift = ship.altitude - start.altitude - start.climb * dt;
+  if (dt > 0 && dt <= 0.4 && Math.hypot(side, lift) >= 18
+    && Math.hypot(side - start.lateral * dt, lift - start.lift * dt) >= 18) {
+    target.stats.actionPoints += 25;
+  }
+}
+
+function advanceMissile(battle, shot) {
+  const point = shot.positions.at(-1);
+  const dt = (Math.min(battle.time, shot.endTime) - point.time) / 1000;
+  if (dt <= 0 || shot.hitShip || shot.wallImpact) return;
+  let { vx, vy, vz } = point;
+  const intended = targetById(battle, shot.targetId);
+  if (intended && !shot.lost) {
+    const aim = intended.ship;
+    const dx = aim.x - point.x, dy = aim.altitude - point.altitude, dz = aim.z - point.z;
+    const distance = Math.hypot(dx, dy, dz);
+    const ahead = (dx * vx + dy * vy + dz * vz) / MISSILE_SPEED;
+    const facing = distance <= MISSILE_CLOSE_RANGE ? MISSILE_CLOSE_FACING : 0;
+    shot.lost = (distance > BATTLE_FIGHTER_RADIUS && ahead <= distance * facing) || !!battleTrace(point, aim);
+    if (!intended.carrier && distance <= MISSILE_TERMINAL_RANGE) watchDodge(shot, intended, point, distance, shot.lost);
+    if (!shot.terminal && !shot.lost) {
+      const desired = intercept(point, { x: vx / MISSILE_SPEED, y: vy / MISSILE_SPEED, z: vz / MISSILE_SPEED }, aim, MISSILE_SPEED);
+      const cosine = (desired.vx * vx + desired.vy * vy + desired.vz * vz) / MISSILE_SPEED ** 2;
+      const angle = Math.acos(clamp(cosine, -1, 1));
+      const turn = Math.PI * (shot.rear ? 1 : 0.9) * dt;
+      if (angle <= turn) ({ vx, vy, vz } = desired);
+      else if (cosine > 0) {
+        const oldWeight = Math.sin(angle - turn) / Math.sin(angle);
+        const newWeight = Math.sin(turn) / Math.sin(angle);
+        vx = vx * oldWeight + desired.vx * newWeight;
+        vy = vy * oldWeight + desired.vy * newWeight;
+        vz = vz * oldWeight + desired.vz * newWeight;
+      }
+      shot.terminal = distance <= (shot.rear ? MISSILE_CLOSE_RANGE : MISSILE_TERMINAL_RANGE);
+    }
+  }
+  const { fraction, target } = firstHit(battle, shot, point, vx * dt, vy * dt, vz * dt);
+  const travel = Math.min(fraction, 1) * dt;
+  const next = { x: point.x + vx * travel, altitude: point.altitude + vy * travel, z: point.z + vz * travel,
+    vx, vy, vz, time: point.time + travel * 1000 };
+  shot.positions.push(next);
+  if (shot.positions.length > 2 && next.time - shot.positions[1].time > 180) shot.positions.shift();
+  if (fraction === Infinity) return;
+  shot.endTime = next.time;
+  shot.hitShip = !!target;
+  shot.wallImpact = !target;
+  if (target) recordHit(battle, shot, target, next);
+}
+
+function detonate(battle, rune) {
+  const blast = { ...mineBlast(rune), time: battle.time, id: ++battle.serial };
+  battle.mineBlasts.push(blast);
+  for (const target of battle.players) {
+    if (!active(target) || target.team === rune.mine.team) continue;
+    const impact = mineImpact(blast, target.ship);
+    if (impact && !battleTrace(blast, target.ship)) recordHit(battle, rune.mine, target, impact);
+  }
+}
+
+function updateRunes(battle, dt) {
+  if (battle.time >= battle.nextWave) {
+    // Both sides provide the same resources, from different bays on each
+    // wave. The extra offset each cycle avoids repeating the same lane.
+    const wave = battle.wave++;
+    const index = (wave * 5 + Math.floor(wave / TEAM_SIZE) + 2) % TEAM_SIZE;
+    // Place the starting shield above the launch line. A small climb
+    // collects it, while flying straight out no longer grants immunity.
+    const level = wave === 0 ? 1 : wave % 3;
+    battle.nextWave += RUNE_INTERVAL;
+    for (const base of BATTLE_CARRIERS) {
+      battle.runes.push({ id: ++battle.serial, kind: RUNE_TYPES[wave % RUNE_TYPES.length],
+        x: base.bays[index], y: -195 + level * 175, z: base.z + base.dir * 815,
+        radius: 115, dir: base.dir, travel: 0 });
+    }
+  }
+  battle.runes = battle.runes.filter(rune => {
+    const dz = RUNE_SPEED * dt * rune.dir;
+    rune.z += dz;
+    rune.travel += Math.abs(dz);
+    if (rune.travel >= RUNE_RANGE) return false;
+    for (const pilot of battle.players) {
+      const { ship, before } = pilot;
+      if (!active(pilot) || !before || rune.mine?.team === pilot.team) continue;
+      if (rune.kind === 'repair' && ship.hull >= MAX_HULL) continue;
+      // Move the old ship sample into the rune's new coordinate frame.
+      if (!runeContact({ ...before, z: before.z + dz }, ship, rune) || battleTrace(ship, rune)) continue;
+      if (rune.mine) {
+        detonate(battle, rune);
+        return false;
+      }
+      if (rune.kind === 'repair') {
+        ship.repaired = Math.min(5 + TEAM_SIZE, MAX_HULL - ship.hull);
+        ship.hull = Math.round((ship.hull + ship.repaired) * 100) / 100;
+      } else if (rune.kind === 'shield') ship.shieldRemainingMs = POWERUP_DURATION_MS;
+      else if (rune.kind === 'nitro') ship.nitroRemainingMs = NITRO_DURATION_MS;
+      else if (rune.kind === 'overdrive') ship.overdriveRemainingMs = POWERUP_DURATION_MS;
+      else if (rune.kind === 'mine') rune.mine = { kind: 'mine', team: pilot.team, life: pilot.life };
+      pilot.pickup = { kind: rune.kind, time: battle.time, repair: ship.repaired };
+      pilot.stats.actionPoints += 25;
+      if (!rune.mine) return false;
+    }
+    return true;
+  });
+}
+
+function botInput(battle, pilot) {
+  const { ship, slot, team } = pilot;
+  const { skill, time } = battle;
+  const home = BASES[team];
+  const { dir } = home;
+  const enemyCarrier = BASES[team === 'blue' ? 'red' : 'blue'];
+  const homeGap = (ship.z - home.z) * dir;
+  if (homeGap < 900 && time - pilot.launchedAt < 1400) return { throttle: 1, yaw: 0, pitch: 0, strafe: 0 };
+  const phase = time / (1360 + slot * 97) + slot * 1.7 + dir * 0.7;
+  const axis = n => clamp(n, -1, 1);
+  const turn = n => clamp(n, -ARROW_STEERING_SCALE, ARROW_STEERING_SCALE);
+  // Measure attack runs from the facing hull, not the arena centre. Begin
+  // the turn early enough for the ship's current speed and steering limits.
+  const strike = slot === 0 || slot === 5;
+  const defender = slot === 1 || slot === 4;
+  const node = enemyCarrier.targets[(slot + Math.floor(time / 19000)) % 4];
+  const targetGap = (node.z - ship.z) * dir;
+  const turnDistance = Math.max(1100, ship.speed * 1.35);
+  if (targetGap < turnDistance) pilot.retreat = true;
+  if (targetGap > 6200) pilot.retreat = false;
+  let aim = pilot.retreat
+    ? { x: -900 + 2600 * Math.sin(phase / 5), altitude: dir * 250, z: node.z - dir * 7700 } : node;
+  // Break off pursuit before a rival can lead a bot into either broadside.
+  if (!strike && !pilot.retreat && (ship.z - home.targets[0].z) * dir > turnDistance) {
+    // Interceptors patrol their own approach while a strike wing is still
+    // in the fight. Escorts can break off anywhere along the crossing.
+    const guard = defender && battle.players.some(p => p.team === team && (p.slot === 0 || p.slot === 5) && active(p));
+    if (guard) aim = { x: home.bays[slot] + 2600 * Math.sin(phase/3), altitude: 420 * Math.sin(phase/2),
+      z: home.z + dir * (4700 + 1100 * Math.cos(phase/3)) };
+    let best = guard ? 8200 : 4400;
+    for (const rival of battle.players) {
+      if (rival.team === team || !active(rival)) continue;
+      const r = rival.ship;
+      if (guard && (r.z - home.z) * dir > BATTLE_DISTANCE / 2) continue;
+      const distance = Math.hypot(r.x - ship.x, r.z - ship.z, r.altitude - ship.altitude);
+      if (distance >= best || battleTrace(ship, r)) continue;
+      aim = r;
+      best = distance;
+    }
+  }
+  const dx = aim.x - ship.x;
+  const dz = aim.z - ship.z;
+  const dy = aim.altitude - ship.altitude;
+  const gap = Math.hypot(dx, dz);
+  const heading = Math.atan2(dx, dz) - ship.heading;
+  const error = Math.atan2(Math.sin(heading), Math.cos(heading));
+  const climb = Math.atan2(dy, Math.max(500, gap));
+  const gain = 1.65 + skill * 0.37;
+  const cruise = clamp((gap - 4300) * 0.24, 0, 920);
+  const speed = clamp(425 + skill * 95 + Math.min(280, gap / 8) + cruise - 480 * Math.abs(error), 185, 2000);
+  const dodge = battle.shots.some(s => s.kind === 'missile' && s.targetId === pilot.id
+    && s.endTime > time && time - s.startTime > 360 - skill * 45);
+  return {
+    throttle: axis((speed - ship.speed) / 250), yaw: turn(error * gain), pitch: turn((climb - ship.pitch) * gain),
+    strafe: axis(0.38 * Math.sin(phase) + (dodge ? (slot % 2 ? 0.85 : -0.85) : 0)),
+    lift: axis(dy / 1450 + 0.25 * Math.cos(phase) - (dodge ? 0.6 : 0)),
+  };
+}
+
+function botFire(battle, pilot) {
+  const { time, aggression } = battle;
+  if (time < pilot.attackAt) return;
+  const { lock, slot } = pilot;
+  const boosted = pilot.ship.overdriveRemainingMs > 0;
+  pilot.attackAt = time + (boosted ? 150 : 750 - 100 * aggression + (slot * 37) % 180);
+  const rear = pilot.rear[0];
+  if (rear && rear.distance < 1100 + 550 * aggression) fire(battle, pilot, 'rear');
+  if (!lock || lock.distance > (lock.carrier ? 4450 + 500 * aggression : 2100 + 950 * aggression)) return;
+  const missile = boosted || (Math.floor(time / 900) + slot) % 6 < aggression;
+  const launched = missile && fire(battle, pilot, 'missile');
+  if (!launched || boosted) fire(battle, pilot, 'laser');
+}
+
+function resolveCombat(battle, inputs) {
+  battle.mineBlasts = battle.mineBlasts.filter(blast => battle.time - blast.time < MINE_BLAST_MS);
+  battle.shots = battle.shots.filter(shot => battle.time <= shot.endTime + (shot.kind ? 250 : 100));
+  for (const shot of battle.shots) {
+    if (shot.kind === 'missile') advanceMissile(battle, shot);
+    else advanceLaser(battle, shot);
+    if (battle.winner) return;
+  }
+  defendHangars(battle);
+  for (const pilot of battle.players) {
+    if (!active(pilot)) continue;
+    const { time } = battle;
+    const boosted = pilot.ship.overdriveRemainingMs > 0;
+    if (boosted) pilot.burst = null;
+    if (pilot.bot && time < pilot.attackAt && time < (pilot.burst?.next ?? Infinity)) continue;
+    scan(battle, pilot);
+    const burst = pilot.burst;
+    if (burst && time >= burst.next) {
+      if ((burst.targetId && pilot.lock?.id !== burst.targetId) || !fire(battle, pilot, 'laser', true)
+        || --burst.left === 0) pilot.burst = null;
+      else burst.next = time + LASER_GAP;
+    }
+    if (pilot.bot) botFire(battle, pilot);
+    else {
+      for (const weapon of inputs[pilot.id]?.fire ?? []) fire(battle, pilot, weapon);
+      if (boosted && pilot.lock) {
+        fire(battle, pilot, 'laser');
+        fire(battle, pilot, 'missile');
+      }
+    }
+  }
+}
+
+function stepBattle(battle, inputs = {}, dt = 1 / 60) {
+  if (battle.winner || !(dt > 0)) return;
+  dt = Math.min(dt, 0.05);
+  battle.time += dt * 1000;
+  for (const p of battle.players) {
+    if (p.respawnAt && battle.time >= p.respawnAt - 1e-6 && (!p.bot || p.reserve > 0)) launch(battle, p);
+    if (!active(p)) continue;
+    const s = p.ship;
+    p.before = { x: s.x, altitude: s.altitude, z: s.z };
+    const input = p.bot ? botInput(battle, p) : inputs[p.id];
+    p.input = { throttle: 0, yaw: 0, pitch: 0, strafe: 0, lift: 0, ...input };
+    p.leader = findSlipstreamLeader(s, battle.players);
+  }
+  for (const p of battle.players) {
+    if (!active(p)) continue;
+    p.ship.overdriveRemainingMs = Math.max(0, p.ship.overdriveRemainingMs - dt * 1000);
+    updateFlight(p.ship, p.input, dt, p.leader, true, ARENA);
+  }
+  updateRunes(battle, dt);
+  resolveCombat(battle, inputs);
+  for (const p of battle.players) {
+    p.ship.score = p.stats.killPoints + p.stats.actionPoints;
+    p.ship.streak = p.life.kills;
+    if (active(p) || p.respawnAt) continue;
+    p.stats.deaths++;
+    p.ship.crashState = 'wrecked';
+    p.ship.speed = p.ship.verticalSpeed = p.ship.lateralSpeed = 0;
+    p.respawnAt = battle.time + RESPAWN_MS;
+    p.burst = p.lock = null;
+    p.rear = [];
+  }
+}
+
+function visibleShot(shot) {
+  const { id, shooterId, startTime, endTime, kind, bolts, targetId, positions, wallImpact, hitShip } = shot;
+  if (bolts) return { id, shooterId, startTime, endTime, bolts, struck: !!shot.hits.size,
+    defense:shot.defense, targetId };
+  return { id, shooterId, startTime, endTime, kind, targetId, positions, wallImpact, hitShip };
+}
+
+function visiblePilot({ id, team, slot, name, modelId, bot, ship }) {
+  const { x, altitude, z, heading, pitch, bank, speed, lateralSpeed, verticalSpeed, hull,
+    cameraFov, crashState, shieldRemainingMs, nitroRemainingMs, damageFlash } = ship;
+  return { id, team, slot, name, modelId, bot,
+    ship: { x, altitude, z, heading, pitch, bank, speed, lateralSpeed, verticalSpeed, hull,
+      cameraFov, crashState, shieldRemainingMs, nitroRemainingMs, damageFlash } };
+}
+
+function battleSnapshot(battle, id) {
+  const own = battle.players.find(p => p.id === id);
+  if (!own) return null;
+  const { time, winner, hp, players } = battle;
+  const { team, slot, name, modelId, pickup, stats, hit, burst } = own;
+  const reserves = { blue: 0, red: 0 };
+  for (const p of players) if (p.bot) reserves[p.team] += p.reserve;
+  const { touchingRings, clearedRings, missedRings, collectedRunes, ...ship } = own.ship;
+  scan(battle, own);
+  const hangarThreat = active(own) && battle.defenses.some(gun => gun.targetId === id);
+  const combat = {
+    time, shots: battle.shots.map(visibleShot), mineBlasts: battle.mineBlasts, ...stats,
+    lock: own.lock, rearTargets: own.rear, playerHit: hit, killsThisLife: own.life.kills,
+    hangarThreat, targeted: hangarThreat || (active(own) && players.some(p => active(p) && p.lock?.id === id)),
+    autoFire: {
+      laser: burst ? Math.max(1, burst.next - time) : Math.max(0, ready(own, 'laser') - time),
+      missile: Math.max(0, ready(own, 'missile') - time),
+      'rear-missile': Math.max(0, ready(own, 'rear') - time), portal: 0,
+    },
+  };
+  return {
+    id, team, slot, name, modelId, time, winner, hp: { ...hp }, reserves, ship,
+    respawnMs: Math.max(0, Math.round(own.respawnAt - time)), stats: { ...stats }, pickup, combat,
+    pilots: players.filter(p => p !== own && active(p)).map(visiblePilot),
+    runes: battle.runes.map(({ id, kind, x, y, z, radius }) => ({ id, kind, x, y, z, radius })),
+    armed: battle.runes.filter(rune => rune.mine).map(rune => rune.id),
+  };
+}
+
+return { createBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot };
+})();
 // Global race records:
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -3039,6 +4436,8 @@ function createRaceRecords({ peer = '', file = '', store, request = globalThis.f
 // Multiplayer service:
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { gzip } from 'node:zlib';
+
 
 
 const STEP = 1 / 60;
@@ -3066,7 +4465,7 @@ const PICKUP_POINTS = 25;
 const RACE_RING_COUNT = MULTIPLAYER_FINISH_INDEX + 1;
 const MAX_RACE_SCORE = 5 * RACE_RING_COUNT * (RACE_RING_COUNT + 1);
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const WRITE_ACTIONS = new Set(['create', 'join', 'resume', 'quick-start', 'quick-join', 'start-race', 'sync', 'fire', 'respawn', 'leave', 'records']);
+const WRITE_ACTIONS = new Set(['create', 'join', 'resume', 'quick-start', 'quick-join', 'start-race', 'battle-open', 'sync', 'fire', 'respawn', 'leave', 'records']);
 const LOCK_RANGE = 7000;
 const LOCK_FACING = Math.cos(Math.PI / 4);
 const LASER_SPEED = 39000;
@@ -3148,14 +4547,32 @@ class RequestError extends Error {
   }
 }
 
-function sendJson(response, status, value) {
+function sendJson(response, status, value, compressed = null) {
   if (response.destroyed || response.writableEnded) return;
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    ...(compressed && { 'Content-Encoding': 'gzip' }),
   });
-  response.end(JSON.stringify(value));
+  response.end(compressed ?? JSON.stringify(value));
+}
+
+// Only recurring public battle snapshots are compressed. Room-entry secrets
+// never share a compression stream with player-controlled data. Run zlib off
+// the simulation thread, falling back to ordinary JSON on an encoding error.
+async function sendBattleUpdate(request, response, update) {
+  response.setHeader('Vary', 'Origin, Accept-Encoding');
+  const encodings = request.headers['accept-encoding'] || '';
+  if (!encodings.split(',').some(value => value.trim().toLowerCase() === 'gzip')) {
+    return sendJson(response, 200, update);
+  }
+  const json = JSON.stringify(update);
+  if (json.length < 2048) return sendJson(response, 200, update);
+  const compressed = await new Promise(resolve => {
+    gzip(json, { level: 1 }, (error, bytes) => resolve(error ? null : bytes));
+  });
+  sendJson(response, 200, update, compressed);
 }
 
 function readJson(request, limit) {
@@ -5075,6 +6492,7 @@ function createMultiplayerService({
   function joinableRoom(code, capabilities, now, quickOnly = false, raceInviteId = null) {
     const { tubeCourseVersion, privateRace } = capabilities;
     const room = rooms.get(code);
+    if (room?.battle) throw new RequestError(409, 'Use Battle to join this room.');
     if (room) advanceQuick(room, now);
     if (raceInviteId !== null && (!room?.quick?.privateRace || room.quick.activationId !== raceInviteId
       || !['waiting', 'countdown'].includes(room.quick.phase))) throw new RequestError(409, 'This race invitation has expired.');
@@ -5147,6 +6565,7 @@ function createMultiplayerService({
 
   function removePlayer(session, now = performance.now()) {
     const { room, player } = session;
+    if (room.battle) leaveBattle(room.battle, player.id);
     advanceQuick(room, now);
     if (player.token) sessions.delete(player.token);
     room.players.delete(player.id);
@@ -5200,6 +6619,19 @@ function createMultiplayerService({
     previousTime = now;
     while (accumulated + 1e-9 >= STEP) {
       for (const room of rooms.values()) {
+        if (room.battle) {
+          if (!room.battle.winner) {
+            const inputs = {};
+            for (const pilot of room.players.values()) {
+              if (now - pilot.lastInput <= INPUT_TIMEOUT) {
+                inputs[pilot.id] = { ...pilot.input, fire: pilot.queuedFire };
+              }
+              pilot.queuedFire = [];
+            }
+            stepBattle(room.battle, inputs, STEP);
+          }
+          continue;
+        }
         advanceQuick(room, now);
         if (room.quick && room.quick.phase !== 'racing') continue;
         if (room.course) room.course.repairCount = repairRuneCount(multiplayerRaceSize(room));
@@ -5272,6 +6704,12 @@ function createMultiplayerService({
   const timer = setInterval(tick, 1000 / 60);
   timer.unref();
 
+  function registerPlayer(room, player) {
+    room.players.set(player.id, player);
+    room.combatLocks.clear();
+    if (player.token) sessions.set(player.token, { room, player });
+  }
+
   function newPlayer(room, name, now, { poseRelay, laserCombat, missileCombat, racePortals, raceRecovery, privateRace,
     racePowerups, raceMines, tubeCourseVersion, modelId, bot = null, resumeId, previousPilot, pilotKey }) {
     const slots = room.quick && room.quick.phase !== 'finished' ? room.quick.pilots : room.players;
@@ -5296,9 +6734,7 @@ function createMultiplayerService({
       portalTrail: [], usedPortals: new Set(), portalJump: null, portalJumpId: 0, portalCooldownUntil: 0, portalSnapUntil: 0,
       historySignature: '', historyRevision: 0,
     };
-    room.players.set(player.id, player);
-    room.combatLocks.clear();
-    if (player.token) sessions.set(player.token, { room, player });
+    registerPlayer(room, player);
     if (room.quick && room.quick.phase !== 'finished') {
       const match = room.quick;
       if (previousPilot) {
@@ -5508,6 +6944,65 @@ function createMultiplayerService({
     return session;
   }
 
+  // Battle and racing share discovery, access checks, room codes, session
+  // expiry, input limits and the same fixed-step clock. The battle simulation
+  // owns bot slots and respawns, so only humans need transport records.
+  function battleUpdate(room, player) {
+    return { code: room.code, revision: ++snapshotRevision, transportVersion: 2,
+      fireAck: player.fireAck, battle: battleSnapshot(room.battle, player.id) };
+  }
+
+  function enterBattle(body, now) {
+    const joining = Object.hasOwn(body, 'code');
+    checkKeys(body, ['name', 'team', 'modelId', 'botSkill', 'botAggression', ...(joining ? ['code'] : [])]);
+    const name = playerName(body.name);
+    const { team, modelId, botSkill, botAggression } = body;
+    if (!['blue', 'red', 'auto'].includes(team)) throw new RequestError(400, 'Select a team.');
+    entryCapabilities({ modelId, botSkill, botAggression }, []);
+    const room = joining ? rooms.get(roomCode(body.code)) : newRoom(now, { botSkill, botAggression });
+    if (!joining) {
+      // Never advertise a carrier battle as a private race invitation.
+      room.activationId = null;
+      room.battle = createBattle({ botSkill, botAggression });
+    }
+    if (!room?.battle) throw new RequestError(404, 'Battle room not found. Check the code.');
+    if (room.battle.winner) throw new RequestError(409, 'This battle has finished.');
+    if (room.players.size >= 2 * ROOM_CAPACITY) throw new RequestError(409, 'This battle is full.');
+    const id = joinBattle(room.battle, { name, modelId, team });
+    if (!id) throw new RequestError(409, 'This team is full. Select the other team.');
+    const player = { id, name, modelId, token: randomBytes(32).toString('base64url'),
+      rateStart: now, rateCount: 0, lastSeen: now, lastInput: now, lastSequence: 0,
+      poseRelay: false, input: NEUTRAL_INPUT, queuedFire: [], fireAck: 0 };
+    registerPlayer(room, player);
+    return { token: player.token, playerId: id, directionalDodge: true, ...battleUpdate(room, player) };
+  }
+
+  function syncBattle(room, player, body, input, now) {
+    checkKeys(body, ['token', 'input', 'sequence', 'ack', 'battleFire']);
+    const fire = body.battleFire;
+    if (!Array.isArray(fire) || fire.length > 16 || fire.some((event, index) =>
+      !Array.isArray(event) || event.length !== 2 || !Number.isSafeInteger(event[0]) || event[0] < 1
+      || (index && event[0] !== fire[index - 1][0] + 1)
+      || !['laser', 'missile', 'rear', 'rear-missile'].includes(event[1]))) {
+      throw new RequestError(400, 'Invalid Battle fire request.');
+    }
+    // Newer polls include all unacknowledged shots. Consume each event once
+    // even if a response was lost or simultaneous requests arrive out of order.
+    for (const [sequence, weapon] of fire) {
+      if (sequence <= player.fireAck) continue;
+      if (sequence !== player.fireAck + 1) throw new RequestError(400, 'Missing Battle fire request.');
+      if (player.queuedFire.length < 16) player.queuedFire.push(weapon);
+      player.fireAck = sequence;
+    }
+    if (body.sequence > player.lastSequence) {
+      player.lastSequence = body.sequence;
+      player.input = input;
+      player.lastInput = now;
+    }
+    player.lastSeen = now;
+    return battleUpdate(room, player);
+  }
+
   async function handle(request, response, pathname) {
     if (!pathname.startsWith('/api/multiplayer/')) return false;
     const action = pathname.slice('/api/multiplayer/'.length);
@@ -5534,7 +7029,7 @@ function createMultiplayerService({
     }
     if (action === 'status' && request.method === 'GET') {
       sendJson(response, 200, {
-        available: true, flightBounds: true, quickMultiplayer: true, matchmaking: true, flightTube: true,
+        available: true, battleRooms: true, flightBounds: true, quickMultiplayer: true, matchmaking: true, flightTube: true,
         pilotKey: true, leaderboards: Boolean(records), recordStorage: records?.storage,
         poseRelay: true, poseTimeline: true, hullRelay: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
@@ -5613,6 +7108,8 @@ function createMultiplayerService({
         catch { throw new RequestError(503, 'Unable to save this result yet. Try again shortly.'); }
         if (!accepted) throw new RequestError(400, 'Invalid Race AI result.');
         sendJson(response, 200, { accepted: true });
+      } else if (action === 'battle-open') {
+        sendJson(response, 200, enterBattle(body, now));
       } else if (action === 'create') {
         const capabilities = entryCapabilities(body, ['name']);
         const name = playerName(body.name);
@@ -5726,6 +7223,8 @@ function createMultiplayerService({
         const content = relay ? 'pose' : 'input';
         const timed = relay && Object.hasOwn(body, 'sampleTime');
         const keys = sequenced ? ['token', content, 'sequence', 'ack'] : ['token', content];
+        const hasBattleFire = Object.hasOwn(body, 'battleFire');
+        if (hasBattleFire) keys.push('battleFire');
         if (timed) keys.push('sampleTime', 'motionBlocked');
         const hasFinish = timed && Object.hasOwn(body, 'finishFrom');
         if (hasFinish) keys.push('finishFrom');
@@ -5762,6 +7261,11 @@ function createMultiplayerService({
         const { room, player } = sessionFor(body.token, now);
         if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
         const update = relay ? playerPose(body.pose, player.nitroUntil > now) : playerInput(body.input);
+        if (room.battle) {
+          await sendBattleUpdate(request, response, syncBattle(room, player, body, update, now));
+          return true;
+        }
+        if (hasBattleFire) throw new RequestError(400, 'This room is not a Battle.');
         const finishFrom = hasFinish ? finishPosition(body.finishFrom, update, room.course, body.motionBlocked, player) : null;
         if (hasScore && ((!room.quick && !player.privateRace) || !validRingScore(body.score))) {
           throw new RequestError(400, 'Invalid race score.');

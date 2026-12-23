@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#111827" />
-    <title>New Game</title>
+    <title>Helios</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20fill='%238b7cff'%20d='M12%202L22%2022L12%2017L2%2022Z'/%3E%3C/svg%3E" />
     <style>
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -236,6 +237,145 @@ input {
 
 .multiplayer-toggle {
   color: var(--text);
+}
+
+.battle-start-button {
+  border-color: #866337;
+  background: #392b20;
+  color: #ffcf86;
+}
+.battle-start-button:hover, .is-battle .battle-start-button {
+  background: #51402b;
+  border-color: #dfad67;
+  color: #ffe1aa;
+}
+#battle-dialog {
+  width: min(510px, 95vw);
+  max-height: 95dvh;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid #466077;
+  border-radius: 14px;
+  background: #0e1b2a;
+  color: #edf6ff;
+  box-shadow: 0 20px 80px #000a;
+  overscroll-behavior: contain;
+}
+#battle-dialog::backdrop { background: #070f1bd9; }
+#battle-dialog header, #battle-dialog .battle-row:not([hidden]), .battle-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#battle-dialog header { padding: 12px 20px; }
+#battle-dialog header span { color: #ffce8e; font: bold 13px ui-monospace, monospace; }
+#battle-title { margin: 0; font-size: 21px; }
+#battle-preview { display: block; width: 100%; aspect-ratio: 3.1; background: #050d17; }
+.battle-options { padding: 0 20px 18px; }
+#battle-text { font-size: 14px; line-height: 1.48; color: #cadeee; margin: 14px 0; }
+#battle-dialog .battle-row { margin-top: 10px; }
+#battle-dialog :is(button,input) {
+  flex: 1;
+  min-height: 43px;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid #415974;
+  background: #1b2d40;
+  color: #edf6ff;
+  font-size: 14px;
+}
+#battle-dialog button { font-weight: 650; cursor: pointer; }
+#battle-dialog button:disabled { cursor: default; opacity: 0.5; }
+#battle-dialog button:enabled:hover { filter: brightness(1.24); border-color: #daeaff; }
+#battle-dialog #battle-close {
+  flex: none; margin-left: auto; width: 36px; min-height: 34px; font-size: 20px;
+}
+#battle-dialog input {
+  padding: 0 10px;
+  background: #091420;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+#battle-dialog input::placeholder { text-transform: none; color: #a3bbcf; letter-spacing: 0.02em; }
+#battle-dialog .battle-primary { background: #78e5d4; color: #062122; border-color: #87e8d9; }
+#battle-dialog button.blue[aria-pressed=true] { background: #163b63; border-color: #68baff; color: #b7e2ff; }
+#battle-dialog button.red[aria-pressed=true] { background: #58202b; border-color: #ff7777; color: #ffc3c3; }
+#battle-dialog :is(.blue,.red)::before {
+  content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 9px; border-radius: 50%; background: var(--side);
+}
+#battle-status:not(:empty) { display: block; margin-top: 14px; line-height: 1.4; color: #b6cddd; }
+:is(#battle-dialog,#battle-hud) .blue { --side: #64bdff; }
+:is(#battle-dialog,#battle-hud) .red { --side: #ff736b; }
+.is-battle :is(.score-hud,.multiplayer-invite) { display: none; }
+#battle-hud, #battle-radar {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  background: #06111ed6;
+  border: 1px solid #7aa5c450;
+  border-radius: 7px;
+}
+#battle-hud {
+  top: var(--hud-top);
+  left: max(74px, 7vw);
+  width: min(192px, 24vw);
+  padding: 7px 10px;
+  color: #d1e6f4;
+  font: 700 11px/1.3 ui-monospace, Consolas, monospace;
+}
+.battle-side { position: relative; color: var(--side); padding-bottom: 8px; gap: 6px; }
+.battle-side + .battle-side { margin-top: 7px; }
+.battle-side small { margin-left: auto; font-size: 9px; color: #bbccdf; }
+.battle-side b { color: #fff; }
+.battle-side :is(span, b, small) { white-space: nowrap; }
+#battle-hud[data-team="blue"] .blue > span::before,
+#battle-hud[data-team="red"] .red > span::before { content: '▸'; color: #fff; margin-right: 2px; }
+@media(max-width: 390px) {
+  #battle-hud .battle-side { gap: 2px; font-size: 8px; }
+}
+.battle-side i, .battle-side::after {
+  content: ''; position: absolute; bottom: 0; left: 0; width: 100%; height: 4px;
+  border-radius: 1px; background: #2d3947;
+}
+.battle-side i { z-index: 1; transform-origin: left; background: var(--side); }
+#battle-room:not(:empty) { display: block; font-size: 10px; margin-top: 7px; }
+#battle-radar {
+  top: calc(var(--hud-top) + 30px);
+  right: max(12px, env(safe-area-inset-right));
+  width: clamp(84px, 12vw, 138px);
+  height: auto;
+}
+.game-shell:has(.powerup-timer:not([hidden])) #battle-radar { top: calc(var(--hud-top) + 60px); }
+@media (max-width: 860px) {
+  .site-shell .brand-name, #settings-toggle span, .user-button > span:not(.user-avatar), .user-button .chevron { display: none; }
+  .site-shell .topbar { padding-left: calc(var(--menu-gutter) + var(--menu-toggle-size)); }
+  .site-shell .top-menu .menu-button { padding-inline: 7px; gap: 4px; }
+  #battle-hud { width: min(156px, calc(36vw - 72px)); padding: 6px; font-size: 10px; }
+  .battle-side { gap: 4px; }
+}
+@media (max-width: 600px) {
+  .top-menu :is(.new-game-button,.battle-start-button,.ai-start-button,.multiplayer-toggle) :is(svg,.plus-icon) { display:none; }
+  #battle-hud { top: calc(var(--hud-top) + 46px); left: 9px; width: min(124px, 32vw); font-size: 9px; }
+  #battle-hud small { font-size: 8px; }
+  #battle-radar { width: min(90px, 23vw, 23dvh); }
+}
+@media (max-width: 475px) {
+  .site-shell .top-menu { flex-wrap: wrap; justify-content: flex-end; gap: 3px; height: auto; }
+  .site-shell .top-menu .menu-button { min-height: 35px; padding-inline: 5px; font-size: 11px; }
+  .site-shell .topbar { padding-right: 8px; }
+  .site-shell:has(.battle-start-button) { --menu-content-height: 88px; }
+  #battle-dialog :is(button,input) { font-size: 12px; }
+  #battle-hud { padding: 4px; }
+}
+@media (max-height: 520px) and (min-width: 560px) {
+  #battle-dialog[open] { width: min(850px, 96vw); display: grid; grid-template-columns: 42% 58%; align-items: center; }
+  #battle-dialog header { grid-column: 1 / -1; padding: 6px 14px; }
+  #battle-dialog .battle-options { padding: 0 12px 10px; }
+  #battle-dialog :is(button,input) { min-height: 34px; font-size: 12px; }
+  #battle-text, #battle-dialog .battle-row { margin: 6px 0; font-size: 12px; }
+  #battle-status:not(:empty) { margin-top: 4px; font-size: 11px; }
+  #battle-radar { width: 20dvh; }
 }
 
 .multiplayer-dialog {
@@ -3824,6 +3964,10 @@ input {
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m10 2 6 15-6-3-6 3 6-15Z"/><path d="M10 7v7"/></svg>
             <span>Race AI</span>
           </button>
+          <button class="menu-button battle-start-button" id="battle-start" type="button" aria-haspopup="dialog" aria-controls="battle-dialog" title="6 vs 6 carrier battle">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 2l4 1 9 10-3 3L3 6zM12 17l5-5m-2 3 3 3M12 6l2-3 4-1-1 4-3 2M8 13l-3 3m-2-4 5 5m-3-2-3 3"/></svg>
+            <span>Battle</span>
+          </button>
           <div class="menu-group">
             <button class="menu-button multiplayer-toggle" id="multiplayer-toggle" type="button" aria-haspopup="dialog" aria-controls="multiplayer-dialog">
               <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="7" cy="6" r="2.6"/><path d="M2.5 16v-1.5a4.5 4.5 0 0 1 9 0V16M13 3.8a2.6 2.6 0 0 1 0 5.1M14.5 11a4 4 0 0 1 3 3.9V16"/></svg>
@@ -3908,7 +4052,7 @@ input {
                   <option value="4">4 · Advanced</option>
                   <option value="5">5 · Expert</option>
                 </select>
-                <small>Applies to Race AI and multiplayer rooms you create.</small>
+                <small>Applies to Race AI, Battle and multiplayer rooms you create.</small>
               </fieldset>
               <div class="graphics-status">
                 <div class="graphics-heading"><strong>Graphics</strong><span id="graphics-detail">Auto · Low</span></div>
@@ -3958,7 +4102,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Race AI and multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Battle, Race AI and multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -4002,6 +4146,12 @@ input {
         <div class="multiplayer-countdown" id="multiplayer-countdown" role="status" aria-live="polite" aria-atomic="true" hidden>
           <strong id="multiplayer-countdown-text">Waiting for another pilot</strong>
         </div>
+        <section id="battle-hud" aria-label="Carrier hull and remaining bot launches" hidden>
+          <div class="battle-side blue"><span>BLUE</span><b id="blue-hp"></b><small id="blue-bots"></small><i id="blue-meter"></i></div>
+          <div class="battle-side red"><span>RED</span><b id="red-hp"></b><small id="red-bots"></small><i id="red-meter"></i></div>
+          <span id="battle-room"></span>
+        </section>
+        <canvas id="battle-radar" width="260" height="260" aria-label="Tactical map, white arrow marks your ship" hidden></canvas>
         <section class="score-hud" aria-label="Flight score">
           <span class="score-caption"><span class="score-label">YOUR SCORE</span><span class="ring-progress">RINGS <span id="ai-ring-count"></span></span></span>
           <strong class="score-number" id="score-value">000000</strong>
@@ -4141,6 +4291,34 @@ input {
         </section>
       </main>
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+      <dialog id="battle-dialog" aria-labelledby="battle-title" aria-describedby="battle-text">
+        <header><h2 id="battle-title">Battle</h2><span>6 vs 6</span>
+          <button id="battle-close" type="button" aria-label="Close Battle">×</button>
+        </header>
+        <canvas id="battle-preview" aria-label="Selected carrier"></canvas>
+        <div class="battle-options">
+          <p id="battle-text"></p>
+          <div id="battle-setup">
+            <div class="battle-row" role="group" aria-label="Choose team">
+              <button id="battle-blue" class="blue" aria-pressed="true" type="button">Blue team</button>
+              <button id="battle-red" class="red" aria-pressed="false" type="button">Red team</button>
+            </div>
+            <div class="battle-row">
+              <button class="battle-primary" id="battle-local" type="button">Play with bots</button>
+              <button id="battle-create" type="button">Create room</button>
+            </div>
+            <form id="battle-join-form" class="battle-row">
+              <input id="battle-code" type="text" aria-label="Battle room code" placeholder="Room code" required pattern="[a-zA-Z0-9]{6}" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <button type="submit" id="battle-join">Join room</button>
+            </form>
+          </div>
+          <div id="battle-actions" class="battle-row" hidden>
+            <button class="battle-primary" id="battle-resume" type="button">Resume</button>
+            <button id="battle-leave" type="button">Leave battle</button>
+          </div>
+          <small id="battle-status" role="status"></small>
+        </div>
+      </dialog>
       <dialog class="multiplayer-dialog" id="multiplayer-dialog" aria-labelledby="multiplayer-title" aria-describedby="multiplayer-description">
         <div class="multiplayer-dialog-heading">
           <div class="records-heading">
@@ -4191,7 +4369,1840 @@ input {
       </dialog>
     </div>
   <script type="module">
+const battleWorld = (() => {
+// Both clients and the multiplayer server trace the same solid carrier sections.
+// Local depth points from each broadside towards the centre of the arena.
+const BATTLE_DISTANCE = 23400;
+const BATTLE_FIGHTER_RADIUS = 44;
+const BATTLE_CARRIERS = ['blue', 'red'].map((team, index) => {
+  const dir = index ? -1 : 1;
+  const z = -BATTLE_DISTANCE * 0.5 * dir;
+  const bays = [-2140, -1600, -1060, -280, 260, 800];
+  function node(i, x, y, depth, radius, internal = false) {
+    return { id: team + '-core-' + i, x, y, altitude: y, z: z + depth * dir, team, radius, internal,
+      heading: 0, pitch: 0, speed: 0 };
+  }
+  const targets = [-2210, -1160, -110, 940].map((x, i) => node(i, x, 210, 800, 142));
+  targets.push(node(4, 1430, 30, -225, 109, true), node(5, 1430, 30, 225, 109, true));
+  const guns = [-285,285].map((d, i) => ({
+    id: team + '-hangar-' + i, team, x:1560, y:222, altitude:222, z:z + dir*d, d,
+  }));
+  return { team, z, dir, bays, targets, guns };
+});
+
+function inBattleHangar(ship, carrier) {
+  const { x, altitude, z } = ship;
+  const roof = x < 2450 ? 530 - (x-1400)*165/1700 : 300;
+  return x > 1400 && x < 3100 && altitude > -300 && altitude < roof
+    && Math.abs(z-carrier.z) < 450;
+}
+
+// x range, altitude range, half-depth of each step above the main deck.
+const BATTLE_BRIDGE = [
+  [-1840,-390,530,619,355], [-1680,-490,619,674,294],
+  [-1580,-606,674,744,256], [-1640,-540,744,800,300],
+];
+
+function battleSpawn(team, slot) {
+  const carrier = BATTLE_CARRIERS.find(c => c.team === team);
+  return { battle: true, x: carrier.bays[slot], z: carrier.z + carrier.dir * 490,
+    altitude: -195, clearance: -195, heading: carrier.dir > 0 ? 0 : Math.PI, pitch: 0, speed: 390 };
+}
+
+// Each piece is a convex volume clipped against planes n·p <= distance.
+// Split the broadside around the six launch channels instead of masking a
+// solid slab. This lets a rocket follow a fighter right back into its bay.
+function carrierSolids() {
+  const solids = [];
+  function box(l, r, b, t, back, front, cuts = []) {
+    const planes = [[-1,0,0,-l], [1,0,0,r], [0,-1,0,-b], [0,1,0,t], [0,0,-1,-back], [0,0,1,front]];
+    for (const [u,v,w,d] of cuts) {
+      const length = Math.hypot(u,v,w);
+      planes.push([u/length,v/length,w/length,d/length]);
+    }
+    solids.push({ l, r, b, t, back, front, planes });
+  }
+  const bevels = [];
+  for (const y of [-1,1]) for (const d of [-1,1]) bevels.push([0,170*y,125*d,170*405 + 125*760]);
+  box(-2870,1400,-530,530,-760,430,bevels);
+  box(-2870,1400,-530,-340,430,760,bevels);
+  box(-2870,1400,-50,530,430,760,bevels);
+  let left = -2870;
+  for (const x of BATTLE_CARRIERS[0].bays) {
+    box(left,x-194,-340,-50,430,760);
+    left = x+194;
+    // The guides continue beyond the mouth, on either side of the launch line.
+    for (const rail of [x-82,x+82]) box(rail-34,rail+34,-337,-314,430,1006);
+  }
+  box(left,1400,-340,-50,430,760);
+  box(-3100,-2870,-465,465,-610,610);
+  for (const [l,r,b,t,depth] of BATTLE_BRIDGE) box(l,r,b,t,-depth,depth);
+  for (const x of [-1410,-1100,-835]) {
+    const h = x === -1100 ? 81 : 48;
+    box(x-130,x+115,800,800+h,-60,60,
+      [[-h,50,0,50*800-h*(x-130)], [h,44,0,44*800+h*(x+115)]]);
+    box(x-60,x+60,800+h,809+h,-60,60);
+  }
+  for (const x of [-2040,-1990,148,174]) {
+    for (const d of [-120,120]) box(x,x+10,530,x === -1990 ? 900 : 735,d-5,d+5);
+  }
+  // Forked prow. A tunnel open at +X, leading to a vertical shaft.
+  const upper = [165,1700,0,530*1700+165*1400];
+  const edges = [-1,1].map(d => [240,0,1700*d,760*1700+240*1400]);
+  box(1400,3100,-530,-300,-760,760,[[165,-1700,0,upper[3]],...edges]);
+  box(2450,3100,300,530,-760,760,[upper,...edges]);
+  for (const d of [-1,1]) {
+    box(1400,2450,300,530,d === 1 ? 450 : -760,d === 1 ? 760 : -450,[upper,...edges]);
+    box(1400,3100,-300,300,d === 1 ? 450 : -565,d === 1 ? 565 : -450,
+      [[75,0,1700*d,565*1700+75*1400]]);
+  }
+  // The two mounts project from the inner wall above the target rings.
+  // Leave each muzzle in free space so it clears its own barrel.
+  for (const {x,y,d} of BATTLE_CARRIERS[0].guns) {
+    box(1400,1480,y-57,y+57,d-62,d+62);
+    box(1480,x-6,y-30,y+30,d-30,d+30);
+  }
+  // Match the 24-sided rims of the amber nodes. Recess the front collision
+  // plane by one millimetre so the aiming ray can reach the face itself.
+  const base = BATTLE_CARRIERS[0];
+  for (const target of base.targets) {
+    const {x, y, internal} = target;
+    const d = (target.z-base.z)*base.dir;
+    const radius = 1.16*target.radius;
+    const rim = [];
+    for (let i=0; i<24; i++) {
+      const angle = Math.PI * (2*i+1)/24;
+      const u = Math.cos(angle), v = Math.sin(angle);
+      const offset = u*(internal ? d : x) + v*y + radius*Math.cos(Math.PI/24);
+      rim.push(internal ? [0,v,u,offset] : [u,v,0,offset]);
+    }
+    if (internal) box(1400,x-0.001,y-radius,y+radius,d-radius,d+radius,rim);
+    else box(x-radius,x+radius,y-radius,y+radius,760,d-0.001,rim);
+  }
+  return solids;
+}
+const battleSolids = carrierSolids();
+const solidBounds = Object.fromEntries(['l','r','b','t','back','front'].map((key, i) =>
+  [key, (i % 2 ? Math.max : Math.min)(...battleSolids.map(piece => piece[key]))]));
+
+// A restored or network-corrected pose can already overlap several sections.
+// Find the shortest way out along the three local axes. Merging intervals
+// avoids pushing a pilot through a seam into a neighbouring solid.
+function separateCarrierContact(carrier, x, y, depth, padding) {
+  let axis = 0, travel = Infinity;
+  for (let i=0; i<3; i++) {
+    const ranges = [];
+    pieces: for (const piece of battleSolids) {
+      let low = -Infinity, high = Infinity;
+      for (const p of piece.planes) {
+        const gap = p[3] + padding - p[0]*x - p[1]*y - p[2]*depth;
+        if (p[i] < 0) low = Math.max(low, gap/p[i]);
+        else if (p[i] > 0) high = Math.min(high, gap/p[i]);
+        else if (gap < 0) continue pieces;
+        if (low > high) continue pieces;
+      }
+      ranges.push([low,high]);
+    }
+    ranges.sort((a,b) => a[0]-b[0]);
+    let enter = -Infinity, leave = -Infinity;
+    for (const [low,high] of ranges) {
+      if (low > leave + 1) {
+        if (leave >= 0) break;
+        enter = low;
+      }
+      leave = Math.max(leave,high);
+    }
+    const distance = -enter < leave ? enter : leave;
+    if (Math.abs(distance) < Math.abs(travel)) { travel = distance; axis = i; }
+  }
+  const sign = travel < 0 || Object.is(travel,-0) ? -1 : 1;
+  return { t:0, x:x + (axis === 0 ? travel : 0), y:y + (axis === 1 ? travel : 0),
+    z:carrier.z + carrier.dir*(depth + (axis === 2 ? travel : 0)),
+    nx:axis === 0 ? sign : 0, ny:axis === 1 ? sign : 0, nz:axis === 2 ? sign*carrier.dir : 0 };
+}
+
+function battleTrace(from, to, padding = 0) {
+  const x = from.x, y = from.altitude ?? from.y, z = from.z;
+  const dx = to.x - x, dy = (to.altitude ?? to.y) - y, dz = to.z - z;
+  const left = Math.min(x,to.x) - padding, right = Math.max(x,to.x) + padding;
+  const low = Math.min(y,y+dy) - padding, high = Math.max(y,y+dy) + padding;
+  if (left > solidBounds.r || right < solidBounds.l || low > solidBounds.t || high < solidBounds.b) return null;
+  let hit = null;
+  for (const carrier of BATTLE_CARRIERS) {
+    const depth = (z-carrier.z)*carrier.dir, dd = dz*carrier.dir;
+    const far = Math.min(depth,depth+dd)-padding, near = Math.max(depth,depth+dd)+padding;
+    if (far > solidBounds.front || near < solidBounds.back) continue;
+    pieces: for (const piece of battleSolids) {
+      if (left > piece.r || right < piece.l || low > piece.t || high < piece.b
+        || far > piece.front || near < piece.back) continue;
+      let t = 0, last = hit?.t ?? 1, normal = null;
+      for (const plane of piece.planes) {
+        const a = plane[0], b = plane[1], c = plane[2];
+        const gap = plane[3]+padding - a*x - b*y - c*depth;
+        const velocity = a*dx + b*dy + c*dd;
+        if (velocity < 0) {
+          const entry = gap/velocity;
+          if (entry >= t) { t = entry; normal = plane; }
+        } else if (velocity > 0) last = Math.min(last,gap/velocity);
+        else if (gap < 0) continue pieces;
+        if (t > last) continue pieces;
+      }
+      if (t === 0 && padding > 0) {
+        // Even exact contact can touch two sections along a shared edge.
+        // Allow departure, otherwise clear the whole union of sections.
+        if (!normal && last === 0 && (dx || dy || dz)) continue;
+        return separateCarrierContact(carrier,x,y,depth,padding);
+      }
+      hit = { t, x:x+dx*t, y:y+dy*t, z:z+dz*t, nx:normal?.[0] ?? 0, ny:normal?.[1] ?? 0,
+        nz:(normal?.[2] ?? 0)*carrier.dir };
+    }
+  }
+  return hit;
+}
+
+return {BATTLE_DISTANCE, BATTLE_FIGHTER_RADIUS, BATTLE_CARRIERS, inBattleHangar, BATTLE_BRIDGE, battleSpawn, battleTrace};
+})();
+
+const battleArt = (() => {
+const { BATTLE_CARRIERS, BATTLE_BRIDGE, battleTrace } = battleWorld;
+// All geometry is in carrier-local metres. Positive depth faces the arena.
+// The two hulls use the same lighting and plate layout, with mirrored depths.
+const carriers = new WeakMap();
+const tau = 2 * Math.PI;
+const sides = [-1, 1];
+const metal = ['#798292', '#9098a2', '#828a98', '#969ea9', '#8994a0'];
+const shadow = ['#424e60', '#566274', '#3b495d', '#5c6778', '#4e5b6d'];
+const deck = ['#bebfc1', '#d5d1cd', '#b7b7bc', '#c9c6c5', '#bfc0ca'];
+const dark = ['#1d293a', '#2c3a4a', '#131e2c', '#344153', '#273444'];
+const amber = '#ffdb8b';
+const black = '#07101d';
+
+function randomSequence(seed) {
+  return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+// Bake the small mechanical details once per material. The carrier has real
+// open apertures and independent 3D plates, including the six launch channels.
+// Keeping rivets and seams in local texture space avoids thousands of vector
+// draw calls per frame and makes the plating stay put through a flyby.
+const materials = new Map();
+function texture(key, width, height, paint) {
+  if (materials.has(key)) return materials.get(key);
+  const canvas = new OffscreenCanvas(width,height);
+  const ctx = canvas.getContext('2d');
+  paint(ctx);
+  materials.set(key,canvas);
+  return canvas;
+}
+
+function workshop(ctx, seed) {
+  const rand = randomSequence(seed);
+  const rect = (x,y,w,h,c) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x,y,w,h);
+  };
+  const box = (x,y,w,h,r,c) => {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.lineTo(x+w,y+r); ctx.lineTo(x+w,y+h-r);
+    ctx.lineTo(x+w-r,y+h); ctx.lineTo(x+r,y+h); ctx.lineTo(x,y+h-r); ctx.lineTo(x,y+r);
+    ctx.closePath(); ctx.fill();
+  };
+  const grad = (x,y,w,h,...colours) => {
+    const fill = ctx.createLinearGradient(x,y,x+w,y+h);
+    colours.forEach((c,i) => fill.addColorStop(i/(colours.length-1),c));
+    return fill;
+  };
+  const halo = (x,y,r,colour) => {
+    const fill = ctx.createRadialGradient(x,y,0,x,y,r);
+    fill.addColorStop(0,colour);
+    fill.addColorStop(1,'transparent');
+    rect(x-r,y-r,2*r,2*r,fill);
+  };
+  function vents(x,y,w,h,lit = true) {
+    const gap = 9+12*rand();
+    rect(x,y,w,h,'#030916');
+    rect(x,y+h,w,2,'#f7e9cd67');
+    rect(x,y+2,w,h*.3,'#192330');
+    for (let u = x+6; u<x+w-6; u += gap) {
+      rect(u-3,y+4,3,h-5,'#3c4551');
+      if (lit && rand()>.44) {
+        rect(u,y+h*.45,gap*.45,h*.23,rand()>.45?'#fce8ba':'#d69758');
+        halo(u+2,y+h*.5,h,'#ffac4530');
+      } else rect(u,y+h*.45,gap*.45,h*.25,'#313941');
+    }
+    rect(x,y,w,4,'#040819a0');
+  }
+  // Short streaks of wear, milled slots and raised service hatches, in a
+  // different arrangement on each plate. Highlights face the upper deck.
+  function plates(x,y,w,h,rw,rh) {
+    ctx.save(); ctx.beginPath(); ctx.rect(x,y,w,h); ctx.clip();
+    for (let b=y; b < y+h; b+=rh) {
+      for (let a=x-rw*rand(); a<x+w;) {
+        const dx = rw*(.48+rand());
+        rect(a,b,dx,rh,rand()>.4?'#faf2db0e':'#0b162410');
+        rect(a,b,dx,rh,grad(a,b,0,rh,'#09091912','#ffecc005','#0a0b1a56'));
+        rect(a,b,dx,3,'#0b101bd0');
+        rect(a,b+2.5,dx,1.5,'#fff6e496');
+        rect(a,b,2,rh,'#0d151caa');
+        rect(a+2,b+4,1.5,rh-4,'#fcf9ef70');
+        rect(a+10,b+9,dx*.23,1,'#e9e9df75');
+        const k = a+dx*(.1+rand()*.46);
+        if (rand()<.27 && dx>85 && rh>48) {
+          vents(k,b+rh*.56,dx*.39,rh*.19,false);
+        } else if (rand()<.68) {
+          box(a+12,b+10,dx*.47,rh*.44,4,'#0a152838');
+          box(a+14,b+12,dx*.47-4,rh*.44-5,4,'#d6dce43a');
+          rect(a+dx*.37,b+13,dx*.14,3,'#181e2666');
+        }
+        for (let i=0;i<4;i++) {
+          const px=a+6+rand()*(dx-15), py=b+rand()*(rh-24);
+          rect(px,py,1.3+rand()*2,4+rand()*21,'#11192748');
+          rect(px+2,py+3,1.5,3+rand()*7,'#fff7de41');
+        }
+        for (let i=0;i<3;i++) {
+          const u=a+dx-10, v=b+rh*(.12+.35*i);
+          rect(u,v,5,5,'#101925c7'); rect(u,v+4,4,1.6,'#faf8eea4');
+        }
+        if (rand()>.48) {
+          rect(a-5,b+rh*.4,12,rh*.28,'#03061070');
+          rect(a-5,b+rh*.4,12,2,'#ffedca8c');
+        }
+        a+=dx;
+      }
+    }
+    ctx.restore();
+  }
+  function patina(x,y,w,h) {
+    const noise = texture('grain',256,256,paint => {
+      const pixels = paint.createImageData(256,256);
+      for (let i=0;i<pixels.data.length;i+=4) {
+        const bright = rand()>.48;
+        pixels.data[i]=bright?255:16;
+        pixels.data[i+1]=bright?245:19;
+        pixels.data[i+2]=bright?240:29;
+        pixels.data[i+3]=rand()*28;
+      }
+      paint.putImageData(pixels,0,0);
+    });
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    rect(x,y,w,h,ctx.createPattern(noise,'repeat'));
+    ctx.restore();
+  }
+  return {rect, box, grad, halo, vents, plates, patina};
+}
+
+function flankTexture(carrier, paint, bright, tint, lamp) {
+  return texture(carrier.team+'-flank',2816,534,ctx => {
+    ctx.scale(2816/4270,534/810);
+    ctx.translate(2870,405);
+    const {rect, box, grad, halo, vents, plates, patina} = workshop(ctx,286);
+    rect(-2870,-405,4270,810,grad(0,-405,0,810,'#aca8a2','#767986','#616676','#303843'));
+    rect(-2310,-280,3710,142,grad(0,-280,0,142,bright,paint,'#081327'));
+    rect(-2310,-145,3710,8,'#161827');
+    for (const x of [-2700,-2470,-670,1200]) {
+      ctx.save();
+      const lower = x === -670 ? -245 : -405;
+      const width=x===-2470?110:206;
+      ctx.transform(1,0,-.23,1,x,0);
+      rect(-width/2,lower,width,405-lower,grad(0,-405,0,810,bright,paint,'#060f20'));
+      rect(-width/2,lower,4,405-lower,'#f9ede645');
+      ctx.restore();
+    }
+    plates(-2870,-405,4270,810,138,90);
+    rect(-2870,-404,4270,5,'#f5e8d4bf');
+    rect(-2870,-398,4270,8,'#03091556');
+    rect(-2870,8,4270,10,'#0a0b16a8');
+    rect(-2870,20,4270,4,'#e7e2e583');
+    for(const target of carrier.targets) {
+      if (target.internal) continue;
+      const {x} = target;
+      box(x-303,-399,606,390,99,'#d5d2c4a0');
+      box(x-303,-402,606,386,99,'#31343d');
+      box(x-292,-392,584,366,91,grad(0,-392,0,366,'#0a0e14','#161e2a','#434955','#101523'));
+      vents(x-188,-368,380,33);
+      for(const sign of [-1,1]) {
+        const left=x+(sign===-1?-271:139);
+        box(left,-304,132,196,18,'#0c101a');
+        rect(left+8,-299,113,81,'#212738');
+        vents(left+7,-267,123,34);
+        vents(left+3,-150,128,27);
+        rect(left,-202,113,34,grad(0,-202,0,34,'#6e7882','#363c48','#161824'));
+        for(let i=0;i<4;i++) {
+          const sx=left+i*26+12;
+          rect(sx,-202,6,46,'#09131e');
+          rect(sx+2,-201,2,42,'#979da1');
+        }
+      }
+      box(x-184,-389,368,360,74,'#0c111a');
+      halo(x,-205,218,'#000000b0');
+    }
+    for (const x of carrier.bays) {
+      box(x-244,9,488,366,47,'#141b28');
+      box(x-236,15,472,353,44,grad(x-236,0,472,0,'#777e85','#444d5b','#acb0ba','#585d68'));
+      box(x-221,31,442,322,36,'#1b2634');
+      box(x-214,40,428,308,24,'#09111a');
+      for(const sign of [-1,1]) {
+        const u=x+sign*223;
+        for(let v=56;v<341;v+=46) {
+          rect(u-8,v,16,23,'#0e1528'); rect(u-4,v,5,20,'#979da7');
+          rect(u-4,v+3,6,3,'#fff6df75');
+        }
+        rect(x+sign*209-3,61,6,259,tint);
+      }
+      vents(x-163,372,326,26);
+      rect(x-161,43,322,5,lamp);
+      for(const u of [-124,0,124]) {
+        rect(x+u-31,36,62,12,tint);
+        rect(x+u-28,37,56,7,lamp);
+        rect(x+u-22,39,44,3,'#eaffff');
+        halo(x+u,42,56,lamp+'64');
+      }
+      ctx.clearRect(x-194,50,388,290);
+    }
+    for (const x of [-2850,1070]) {
+      const w=x<0?422:290;
+      box(x,88,w,210,38,'#1a222c');
+      box(x+12,101,w-25,177,33,'#080d15');
+      for(let u=x+28;u<x+w-60;u+=56) {
+        rect(u,118,36,156,'#262f3a');
+        rect(u+6,133,14,118,'#11151c');
+        rect(u,191,36,10,'#635f59');
+        rect(u+8,238,7,5,'#fab85c');
+      }
+      vents(x+5,-231,w-5,65);
+    }
+    patina(-2870,-405,4270,810);
+  });
+}
+
+// A recessed maintenance gallery follows the taper of the bow. Its internal
+// pipes and frames lie behind the two sloping lips of the actual hull.
+function galleryTexture() {
+  return texture('gallery',1152,408,ctx => {
+    ctx.scale(1152/1700,408/600);
+    const {rect,box,grad,vents,plates,patina} = workshop(ctx,333);
+    rect(0,0,1700,600,grad(0,0,0,600,'#05070e','#30333a','#040713'));
+    for (let i=0;i<11;i++) {
+      const x=i*156;
+      rect(x,90,145,426,'#070a12');
+      rect(x+7,100,30,400,'#2e3442');
+      rect(x+50,121,91,371,'#171e2a');
+      rect(x+68,140,60,315,'#080e18');
+    }
+    for (let y=226;y<400;y+=41) {
+      rect(0,y,1700,25,grad(0,y,0,25,'#44505b','#171c23','#070a12'));
+      for (let x=92;x<1680;x+=190) rect(x,y-8,32,36,'#131b25');
+    }
+    vents(70,271,1050,38);
+    for (let v=0;v<2;v++) {
+      ctx.save();
+      if(v) {ctx.translate(0,600);ctx.scale(1,-1);}
+      ctx.beginPath();
+      ctx.moveTo(0,0);ctx.lineTo(1700,0);ctx.lineTo(1700,124);
+      ctx.lineTo(620,219);ctx.lineTo(94,219);ctx.lineTo(0,279);
+      ctx.closePath();ctx.clip();
+      rect(0,0,1700,281,grad(0,0,0,255,...(v ? ['#282f3b','#848687','#a4a09c'] :
+        ['#272c39','#555b68','#171c27'])));
+      plates(0,0,1700,281,174,90);
+      box(40,33,566,112,19,'#161f2a');
+      vents(60,54,515,62);
+      ctx.transform(1,-.087,0,1,620,219);
+      rect(0,-27,1100,38,'#070a0f');
+      rect(0,-26,1100,4,'#aea99f');
+      rect(0,-15,1070,7,'#404451');
+      ctx.restore();
+    }
+    patina(0,0,1700,600);
+  });
+}
+
+function shipPlating(role,v,team,paint,bright) {
+  const bevel = role === 'bevel', flank = role === 'aft';
+  const h = bevel ? 208 : flank ? 810 : 1180;
+  return texture(role+v+team,2048,Math.round(h*.48),ctx => {
+    ctx.scale(2048/4270,ctx.canvas.height/h);
+    const {rect,box,grad,vents,plates,patina} = workshop(ctx,423+v);
+    ctx.translate(2870,0);
+    const colours = flank ? ['#9c9a9d','#70717b','#404654'] : v<0 ?
+      ['#344050','#616675','#3f4552'] : bevel ? ['#ded7ca','#9a9ca5','#7d828d'] :
+      ['#f4e9d7','#b0b0b2','#c0bcb7','#ddd0bd'];
+    rect(-2870,0,4270,h,grad(0,0,0,h,...colours));
+    if (flank) rect(-2870,130,4270,134,paint);
+    for (const x of [-2700,-2470,-670,1200]) {
+      if (x === -670 && v === 1) continue;
+      const w = x === -2470 ? 100 : 196;
+      rect(x + 78*v - w/2,0,w,h,grad(0,0,0,h,bright,paint));
+    }
+    plates(-2870,0,4270,h,bevel ? 173 : 210,bevel ? 104 : 127);
+    if (bevel) {
+      for (const x of [-2290,-1010,240,708]) {
+        const w=x>0?403:620;
+        box(x,4,w,103,28,'#181e28');
+        rect(x+26,14,w-53,61,'#545d6f');
+        vents(x+41,43,w-76,51);
+        rect(x+24,10,w-52,14,'#bcbdb9');
+        rect(x+31,24,w-66,8,'#090f19');
+        rect(x+36,107,w-64,3,'#efddca9c');
+      }
+      rect(-2870,3,4270,4,'#fff2daa6');
+      rect(-2870,195,4270,8,'#292c37');
+    } else if (flank) {
+      for(let x=-2700; x<1000; x+=680) {
+        box(x,390,515,294,53,'#141921');
+        vents(x,289,520,58);
+        for (let i=0;i<5;i++) rect(x+46,416+i*48,422,38,grad(0,416+i*48,0,38,'#7c8292','#212739'));
+      }
+    } else {
+      for (const s of sides) {
+        const y = 594 + 450*s;
+        for (let x=-2210; x < 1020; x+=850) {
+          box(x,y-79,583,165,36,'#202330');
+          box(x+5,y-71,573,150,31,'#050a11');
+          vents(x+48,y+27,478,38);
+          for (let n=0; n<7; n++) {
+            const left=x+39+n*76;
+            rect(left,y-67,58,103,grad(0,y-67,0,103,'#969399','#434856','#161923'));
+            rect(left,y-65,58,5,'#ece6d2');
+            rect(left+17,y-50,9,58,'#131a22');
+          }
+        }
+      }
+      for (const x of [-275,270]) {
+        box(x,320,501,590,68,'#3a4350');
+        box(x+9,328,480,574,61,'#9a9ca3');
+        box(x+22,345,454,535,41,'#c6c1be');
+        plates(x+21,357,451,505,140,127);
+        for (let i=0;i<5;i++) vents(x+105,462+i*68,300,36,false);
+      }
+      if(v>0) {
+        box(-1960,147,1631,876,43,'#191b285e');
+        box(-1920,190,1578,812,38,'#10172275');
+        rect(1378,140,22,900,'#61ffdd');
+      }
+    }
+    patina(-2870,0,4270,h);
+  });
+}
+
+function moduleTexture(kind) {
+  return texture('module'+kind,768,kind==='lid'?350:104,ctx => {
+    const {rect,box,grad,vents,plates,patina} = workshop(ctx,435);
+    const h=ctx.canvas.height;
+    rect(0,0,768,h,grad(0,0,0,h,'#faead6','#b2b0b1','#5b6271','#222735'));
+    plates(0,0,768,h,112,kind==='lid'?70:h);
+    if(kind==='lid') {
+      for(const x of [50,543]) {
+        box(x,77,166,149,15,'#232833');
+        for(let j=0;j<5;j++) rect(x+9,84+j*28,149,19,grad(0,84+j*28,0,19,'#b8b7b7','#545967'));
+      }
+    } else if (kind==='glass') {
+      vents(0,2,768,92);
+      rect(0,17,768,13,'#141a25');
+      rect(0,79,768,8,'#504741');
+    } else {
+      for(const x of [113,451]) {
+        box(x,38,220,54,14,'#141922');
+        vents(x+15,44,188,46);
+      }
+    }
+    patina(0,0,768,h);
+  });
+}
+
+function panelTexture(material) {
+  const colours = {
+    outer: ['#ded7cb','#9699a5','#646a78'],
+    lower: ['#545e6c','#454f60','#131c26'],
+    interior: ['#262d3c','#3b4659','#151e2b'],
+    top: ['#f1decd','#b6b4b4','#c1c0bf'],
+  };
+  const narrow=material==='outer'||material==='lower';
+  return texture('panel'+material,864,narrow?134:510,ctx => {
+    const {rect,box,grad,vents,plates,patina} = workshop(ctx,529);
+    const h=ctx.canvas.height;
+    rect(0,0,864,h,grad(0,0,0,h,...colours[material]));
+    plates(0,0,864,h,narrow ? 83 : 109,narrow ? 67 : 85);
+    if (narrow) {
+      rect(0,6,864,4,'#ffefd982');
+      rect(0,119,864,9,'#0b1018');
+      vents(553,84,288,37);
+      box(51,29,173,55,13,'#171e26');
+      vents(57,36,162,37,false);
+    } else {
+      for (const x of [56,551]) {
+        box(x,33,256,113,15,'#121721');
+        vents(x+7,60,242,51,false);
+        rect(x,145,255,3,'#ffebd572');
+        vents(x+26,441,230,28);
+      }
+      for (const y of [183,325]) {
+        rect(0,y,864,11,'#111a28');
+        rect(0,y+10,864,3,'#fff2e340');
+      }
+    }
+    patina(0,0,864,h);
+  });
+}
+
+function casingTexture() {
+  return texture('casing',230,930,ctx => {
+    const {rect,box,grad,plates,patina} = workshop(ctx,617);
+    rect(0,0,230,930,'#131a24');
+    plates(0,0,230,930,70,97);
+    for (const y of [245,685]) {
+      box(5,y-164,65,328,24,'#034586');
+      rect(4,y-131,24,262,'#3ccaff');
+      rect(4,y-112,11,224,'#daffff');
+      for (let x=30;x<224;x+=43) {
+        const h = x < 78 ? 151 : 194;
+        box(x,y-h,40,h*2,16,grad(x,0,40,0,'#696f7c','#394154','#131924'));
+        rect(x+3,y-h+8,32,h*2-16,grad(0,y-h,0,h*2,'#bbbdc163','#06091205','#0203089f'));
+        for (let i=-1;i<=1;i++) {
+          rect(x+8,y+i*83-25,22,48,'#121824');
+          rect(x+10,y+i*83-24,16,6,'#7b7c81');
+        }
+      }
+      for(const i of [-1,1]) {
+        rect(53,y+i*52-12,174,24,'#0c1118');
+        rect(53,y+i*52-9,174,8,'#434a55');
+        rect(128,y+i*52-7,20,6,'#d69349');
+      }
+    }
+    patina(0,0,230,930);
+  });
+}
+
+function bayTexture(team,tint,gloom,lamp,neon) {
+  return texture(team+'-bay',388,290,ctx => {
+    const {rect,box,grad,halo,vents,plates,patina} = workshop(ctx,936);
+    rect(0,0,388,290,grad(0,0,0,290,'#141722',tint,'#080c16'));
+    plates(0,0,388,290,88,82);
+    box(30,23,328,254,39,'#050917');
+    box(38,34,312,227,25,tint);
+    box(41,39,306,221,26,gloom);
+    for (let x=67;x<340;x+=96) {
+      box(x,48,60,23,6,'#11131c');
+      rect(x+5,56,50,11,lamp);
+      rect(x+9,60,42,5,neon);
+      halo(x+30,63,63,lamp+'76');
+    }
+    for (let x=53;x<337;x+=145) {
+      box(x,92,139,132,19,'#090e1a');
+      box(x+5,97,129,122,12,tint);
+      plates(x+9,103,122,108,52,55);
+      vents(x+20,116,97,31,false);
+      for (let j=0;j<3;j++) {
+        rect(x+20,154+j*14,97,8,'#0a0f1a');
+        rect(x+20,162+j*14,97,2,'#7992a0');
+      }
+      rect(x+23,162,8,4,neon);
+      halo(x+71,248,94,lamp+'6c');
+    }
+    rect(61,230,266,12,'#050b14');
+    rect(69,232,250,4,lamp);
+    patina(0,0,388,290);
+  });
+}
+
+function coreTexture(engine = false) {
+  return texture(engine ? 'engine' : 'core',448,448,ctx => {
+    ctx.translate(224,224);
+    const {rect,grad,halo,patina} = workshop(ctx,445);
+    function rim(r,...colours) {
+      ctx.beginPath(); ctx.arc(0,0,r,0,tau);
+      ctx.fillStyle=colours.length===1 ? colours[0] : grad(-r,-r,2*r,2*r,...colours);
+      ctx.fill();
+    }
+    function notches(n,r,w,h,c) {
+      for(let i=0;i<n;i++) {ctx.rotate(tau/n);rect(-w/2,r,w,h,c);}
+    }
+    rim(222,'#171b23','#969293','#202937','#070d1d');
+    rim(215,'#343a44','#817d77','#111522');
+    notches(24,194,13,27,'#020a14');
+    notches(24,194,5,23,'#635f5e');
+    rim(197,'#baad93','#1d2331','#070b13');
+    rim(192,'#100e13');
+    if (engine) {
+      rim(185,'#535d75','#182c41','#45526b');
+      notches(52,140,14,46,'#020b15');
+      notches(52,144,6,34,'#1b85cf');
+      rim(144,'#0867e1');
+      rim(132,'#0cc4ff');
+      notches(40,102,8,42,'#84ebff');
+      rim(107,'#e0ffff');
+      rim(97,'#fff');
+      halo(0,0,225,'#067fffab');
+      return;
+    }
+    rim(180,'#5f5751','#201b1b','#554030');
+    notches(48,155,9,24,'#13121a');
+    rim(156,'#341607');
+    ctx.shadowColor='#ff7402';
+    ctx.shadowBlur=19;
+    notches(52,117,13,31,'#ffa710');
+    ctx.shadowBlur=0;
+    notches(52,120,8,24,'#fffac0');
+    rim(109,'#653717','#311806','#422417');
+    rim(100,'#2c292a','#706659','#271c18');
+    notches(24,87,8,11,'#171212');
+    rim(88,'#161821');
+    rim(80,'#ada292','#292c34','#7b8089');
+    rim(75,'#1b1c24');
+    notches(24,64,6,8,'#696667');
+    rim(61,'#171922','#4f4a48','#28252d');
+    rim(49,'#766959','#201a18','#696464');
+    rim(43,'#13171f');
+    rim(29,'#4e5058','#161c28');
+    halo(0,0,110,'#fc933113');
+    patina(-224,-224,448,448);
+  });
+}
+
+// Store coplanar details with their parent in draw order. Separating the
+// inside/outside surfaces allows the camera to cross a hatch at any angle.
+function makeCarrier(carrier) {
+  const random = randomSequence(218);
+  const { targets, bays, team } = carrier;
+  const blue = team === 'blue';
+  const paint = blue ? '#123a78' : '#961a26';
+  const bright = blue ? '#254b9a' : '#c23236';
+  const ink = blue ? '#082659' : '#5c111f';
+  const lamp = blue ? '#5ddcff' : '#ff5e52';
+  const neon = blue ? '#c1f5ff' : '#ffb0a7';
+  const tint = blue ? '#0b477c' : '#742430';
+  const gloom = blue ? '#031f40' : '#2b0e19';
+  const groups = [];
+  let group;
+  const begin = (visible, aperture = null) => {
+    group = { visible, aperture, faces: [] };
+    groups.push(group);
+  };
+  const face = (color, points, detail = 0) => {
+    group.faces.push({ color, points, detail });
+  };
+  const rect = (plane, x, y, w, h, color, detail) => face(color, [
+    plane(x, y), plane(x + w, y), plane(x + w, y + h), plane(x, y + h),
+  ], detail);
+  const wash = (plane, x, y, w, h, colors) => {
+    const from = plane(x + w / 2, y), to = plane(x + w / 2, y + h);
+    rect(plane, x, y, w, h, { from, to, colors });
+  };
+  const chamfer = (plane, x, y, w, h, r, color) => face(color, [
+    plane(x + r, y), plane(x + w - r, y), plane(x + w, y + r), plane(x + w, y + h - r),
+    plane(x + w - r, y + h), plane(x + r, y + h), plane(x, y + h - r), plane(x, y + r),
+  ]);
+  const side = d => (x, y) => [x, y, d];
+  const end = x => (d, y) => [x, y, d];
+  const level = y => (x, d) => [x, y, d];
+  const skin = (plane, x, y, w, h, image) => {
+    group.skin = {image, corners: [plane(x,y),plane(x+w,y),plane(x+w,y+h),plane(x,y+h)]};
+  };
+
+  function armor(plane, x, y, w, h, cols, rows, palette = metal) {
+    rect(plane, x, y, w, h, palette[2]);
+    const rw = w / cols, rh = h / rows;
+    for (let j = 0; j < rows; j++) {
+      let a = x;
+      for (let i = 0; i < cols; i++) {
+        const b = i === cols - 1 ? x + w : x + (i + 0.8 + random() * 0.4) * rw;
+        const u = y + j * rh;
+        const panel = Math.floor(random() * palette.length);
+        if (panel !== 2) rect(plane, a, u, b - a, rh, palette[panel], 1);
+        rect(plane, a, u, b - a, 4, '#09121f80', 1);
+        rect(plane, a, u, 3, rh, '#141c34a0', 2);
+        rect(plane, a, u + rh - 5, b - a, 4, '#fff7dc60', 2);
+        if (random() < 0.52 && b - a > 80 && rh > 50) {
+          const dx = a + 12 + random() * (b - a - 65);
+          rect(plane, dx, u + 13, 44, 11, '#142134b0', 2);
+          rect(plane, dx, u + 13, 30, 5, '#e0e9ff90', 2);
+        }
+        a = b;
+      }
+    }
+  }
+
+  function windows(plane, x, y, w, h, count) {
+    rect(plane, x, y, w, h, '#081321');
+    for (let i = 0; i < count; i++) {
+      const light = random();
+      rect(plane, x + w * (i + 0.18) / count, y + 0.33 * h, 0.56 * w / count, h * 0.32,
+        light > 0.87 ? '#fff3bd' : light > 0.5 ? amber : light > 0.3 ? '#7e6341' : '#203650', i % 3 ? 1 : 0);
+    }
+  }
+
+  // The concentric plates are world-space rings. Even when viewed edge-on
+  // the discs stay attached to the hull at their actual aiming coordinates.
+  function port(plane, x, y, r, engine = false) {
+    begin(group.visible);
+    const radius = 1.16*r;
+    skin(plane, x-radius,y+radius,2*radius,-2*radius,() => coreTexture(engine));
+    const point = (a, scale) => plane(x + r * scale * Math.cos(a), y + r * scale * Math.sin(a));
+    const disc = (radius, color, detail) => face(color, Array.from({ length: 24 }, (_, i) => point(i * tau / 24, radius)), detail);
+    const notches = (n, inner, outer, color, detail) => {
+      for (let i = 0; i < n; i++) {
+        const a = i * tau / n, b = (i + 0.67) * tau / n;
+        face(color, [point(a, inner), point(a, outer), point(b, outer), point(b, inner)], detail);
+      }
+    };
+    disc(1.16, '#0d1320');
+    disc(1.105, '#8894a6', 1);
+    disc(1.05, '#303546');
+    notches(14, 0.94, 1.085, '#141b29', 2);
+    disc(0.93, '#070c16');
+    if (engine) {
+      disc(0.83, '#096db8');
+      disc(0.75, '#25caff');
+      disc(0.66, '#abf8ff');
+      disc(0.48, '#ffffff');
+      notches(20, 0.6, 0.85, '#b7edff', 1);
+    } else {
+      disc(0.87, '#8a4215', 1);
+      disc(0.78, '#ff8915');
+      disc(0.74, '#ffcc37');
+      notches(24, 0.60, 0.775, '#fffabb', 1);
+      disc(0.57, '#662707', 1);
+      disc(0.52, '#191724');
+      disc(0.45, '#646370');
+      disc(0.39, '#151b28');
+      disc(0.29, '#394151', 1);
+      disc(0.20, '#0d1019', 1);
+      disc(0.10, '#8d7c65', 2);
+    }
+  }
+
+  // Launch cassettes have open fronts, walls, illuminated guides and a
+  // backstop. Clipping to the mouth hides the next cassette at grazing angles.
+  const flank = side(760);
+  function track(rail, depth, length) {
+    const top = level(-314);
+    for (const s of sides) rect(end(rail + s * 34), depth, -337, length, 23, shadow[0]);
+    rect(level(-337), rail - 34, depth, 68, length, black);
+    rect(top, rail - 34, depth, 68, length, shadow[0]);
+    rect(top, rail - 28, depth, 56, length, tint);
+    rect(top, rail - 15, depth, 30, length, lamp);
+    rect(top, rail - 6, depth, 12, length, neon);
+    for (const s of sides) {
+      rect(top,rail+s*26-2,depth,4,length,metal[2],1);
+      for (let i=0; i<5; i++) {
+        rect(top,rail+s*29-5,depth+i*length/5,10,13,black,2);
+      }
+    }
+  }
+  for (const x of bays) {
+    begin((a, b, d) => d >= 427 && (d > 760 || (Math.abs(a - x) < 195 && Math.abs(b + 195) < 146)),
+      [flank(x - 194, -340), flank(x + 194, -340), flank(x + 194, -50), flank(x - 194, -50)]);
+    const back = side(430);
+    skin(back,x-194,-50,388,-290,() => bayTexture(team,tint,gloom,lamp,neon));
+    armor(back, x - 194, -340, 388, 290, 4, 3, dark);
+    chamfer(back, x - 146, -312, 292, 218, 36, tint);
+    chamfer(back, x - 136, -307, 272, 206, 32, gloom);
+    windows(back, x - 108, -150, 216, 25, 12);
+    for (let i = 0; i < 5; i++) rect(back, x - 115, -189 - i * 23, 230, 7, tint, 1);
+    group.skin.skip = group.faces.length;
+    for (const s of sides) {
+      const wall = end(x + s * 194);
+      const floor = level(-195 + s * 145);
+      rect(wall, 430, -340, 330, 290, gloom);
+      rect(floor, x - 194, 430, 388, 330, gloom);
+      for (let d = 455; d < 755; d += 74) {
+        rect(wall, d, -340, 12, 290, tint, 1);
+        rect(wall, d, -230, 12, 70, lamp, 2);
+        rect(floor, x - 194, d, 388, 12, tint, 1);
+      }
+      rect(level(-50), x + s * 100 - 19, 485, 38, 226, tint);
+      rect(level(-50), x + s * 100 - 9, 485, 18, 226, neon);
+      rect(level(-340), x + s * 153 - 4, 433, 8, 327, lamp);
+    }
+    for (const s of sides) track(x + s * 82, 430, 330);
+  }
+
+  const hangars = groups.splice(0);
+
+  // The forked prow is a bent passage. Its full-width floor continues to
+  // the nose. The ceiling only covers the last 650 metres of the ship.
+  const bowHeight = x => 530 - (x - 1400) * 165 / 1700;
+  const bowDepth = x => 760 - (x - 1400) * 240 / 1700;
+  const innerDepth = x => 565 - (x - 1400) * 75 / 1700;
+  const guide = '#61ffdd';
+  begin(x => x > 1400);
+  const bulkhead = end(1400);
+  armor(bulkhead, -760, -405, 1520, 810, 9, 5, shadow);
+  for (const s of sides) {
+    face(shadow[1], [bulkhead(-760,405*s),bulkhead(-590,530*s),bulkhead(590,530*s),bulkhead(760,405*s)]);
+  }
+  rect(bulkhead, -450, 404, 900, 106, dark[0]);
+  rect(bulkhead, -450, 489, 900, 18, guide);
+  const bowBase = groups.splice(0);
+  begin(x => x > 1400);
+  armor(bulkhead, -450, -300, 900, 600, 9, 5, dark);
+  skin(bulkhead,-450,300,900,-600,() => panelTexture('interior'));
+  group.skin.skip=group.faces.length;
+  for (const target of targets) {
+    if (!target.internal) continue;
+    const d = (target.z - carrier.z) * carrier.dir;
+    chamfer(bulkhead, d - 180, target.y - 171, 360, 342, 42, '#646a73');
+    chamfer(bulkhead, d - 173, target.y - 165, 346, 330, 40, '#090f1a');
+    for(const side of sides) {
+      const u=d+side*147;
+      rect(bulkhead,u-9,target.y-102,18,204,shadow[0]);
+      rect(bulkhead,u-6,target.y-99,12,198,black);
+      for (let i=-3;i<=3;i++) rect(bulkhead,u-6,target.y+i*28-6,12,12,metal[0],1);
+    }
+    windows(bulkhead, d - 130, -203, 260, 36, 16);
+  }
+  for (const s of sides) {
+    rect(bulkhead, s * 405 - 8, -280, 16, 545, lamp);
+    rect(bulkhead, s * 405 - 3, -280, 6, 545, neon);
+  }
+  function arrow(plane, x, y, scale) {
+    const mark = [[-72,-30],[0,10],[72,-30],[72,-4],[0,38],[-72,-4]];
+    face(guide, mark.map(([u,v]) => plane(x + u * scale, y + v * scale)));
+  }
+  for (let y = -232; y < 388; y += 105) arrow(bulkhead, 0, y, 0.62);
+  for (const target of targets) {
+    if (target.internal) port(end(target.x), (target.z-carrier.z)*carrier.dir, target.y, target.radius);
+  }
+  const tunnelBack = groups.splice(0);
+
+  // Defence cannons are recessed above the amber cores. Each assembly
+  // ends just short of its projectile origin, leaving the shaft clear.
+  for (const gun of carrier.guns) {
+    const { d, y } = gun;
+    const tip = gun.x - 6;
+    const housing = end(1480);
+    const plate = (plane, w, h, cut, color) =>
+      chamfer(plane, d-w, y-h, w*2, h*2, cut, color);
+    begin(x => x > 1400);
+    plate(bulkhead, 62, 57, 14, '#060a10');
+    plate(bulkhead, 59, 54, 14, '#8892a3');
+    plate(bulkhead, 56, 51, 13, dark[2]);
+    for (const s of sides) {
+      rect(bulkhead, d+s*54-2, y-29, 4, 58, lamp);
+      begin((x,b,u) => x > 1400 && (u-d)*s > 49);
+      const cheek = side(d+s*49);
+      rect(cheek, 1400, y-38, 80, 76, shadow[2]);
+      rect(cheek, 1400, y-27, 80, 54, black);
+      rect(cheek, 1410, y+2, 61, 18, paint);
+      rect(cheek, 1410, y+13, 61, 3, lamp);
+      for (let n=0;n<5;n++) rect(cheek,1411+13*n,y-23,7,19,shadow[1],1);
+      begin((x,b) => x > 1400 && (b-y)*s > 41);
+      const lid = level(y+s*41);
+      rect(lid, 1400, d-49, 80, 98, s>0 ? metal[2] : dark[0]);
+      rect(lid, 1414, d-40, 51, 80, black);
+      for (let n=0;n<4;n++) rect(lid,1416+n*13,d-38,8,76,shadow[1],1);
+    }
+    begin(x => x > 1480);
+    plate(housing, 49, 41, 0, black);
+    plate(housing, 47, 40, 9, metal[2]);
+    plate(housing, 44, 37, 8, shadow[2]);
+    for (const s of sides) {
+      rect(housing,d+s*40-3,y-26,6,52,black);
+      rect(housing,d+s*40-2,y-22,4,21,lamp);
+      for (let n=0;n<3;n++) rect(housing,d+s*40-2,y+5+n*6,4,3,neon,1);
+    }
+
+    // Faceted cooling sleeves. Only faces turned towards the eye are drawn
+    // so the lights on the far side do not bleed through the barrel.
+    const point = (x,r,i) => [x, y+r*Math.sin(i*tau/12), d+r*Math.cos(i*tau/12)];
+    const disc = (x,r,color) => face(color,Array.from({ length:12 },(_,i) => point(x,r,i)));
+    const steel = ['#7f8b9c','#b1bbc7','#e0e2dc','#c5c9cc','#8992a0','#616e83',
+      '#354457','#1e293b','#080f19','#152130','#263447','#455468'];
+    function sleeve(start,stop,r,color) {
+      for (let i=0;i<12;i++) {
+        const a=(i+.5)*tau/12, sn=Math.sin(a), cs=Math.cos(a), edge=r*Math.cos(tau/24);
+        begin((x,b,u) => x > 1400 && (b-y)*sn+(u-d)*cs > edge);
+        face(color ?? steel[i], [point(start,r,i),point(start,r,i+1),point(stop,r,i+1),point(stop,r,i)]);
+      }
+      begin(x => x > stop);
+      disc(stop,r,black);
+    }
+    disc(1480,37,black);
+    disc(1480,34,bright);
+    disc(1480,32,lamp);
+    sleeve(1480,1497,30);
+    sleeve(1497,1504,26,lamp);
+    sleeve(1504,1533,21);
+    sleeve(1533,1538,24,neon);
+    sleeve(1538,tip,29);
+    disc(tip,27,metal[1]);
+    disc(tip,25,black);
+    disc(tip,21,lamp);
+    disc(tip,18,neon);
+    disc(tip,16,gloom);
+    disc(tip,11,ink);
+    disc(tip,7,lamp);
+    disc(tip,4,'#fff8ef');
+  }
+  const cannons = groups.splice(0);
+
+  for (const s of sides) {
+    const wall = side(s * 450);
+    begin((x, y, d) => s * d < 450);
+    armor(wall, 1400, -300, 1700, 600, 10, 4, dark);
+    skin(wall,1400,300,1700,-600,() => panelTexture('interior'));
+    group.skin.skip=group.faces.length;
+    for (let x = 1510; x < 3090; x += 221) {
+      rect(wall, x - 21, -300, 42, 600, black);
+      rect(wall, x - 12, -275, 24, 550, tint);
+      rect(wall, x - 3, -240, 6, 480, lamp);
+      if (x < 2450) {
+        for (let y = -165; y <= 180; y += 153) arrow(wall, x + 105, y, 1);
+      } else if (x < 2900) windows(wall, x + 32, -25, 154, 50, 8);
+    }
+    for (const v of sides) {
+      rect(wall, 1400, v * 267 - 8, 1700, 16, neon);
+      rect(wall, 1400, v * 219 - 4, 1700, 8, bright);
+    }
+    wash(wall, 1400, -300, 1700, 600, [gloom+'95',lamp+'24','#00091755','#04080d40',lamp+'24',gloom+'95']);
+    const a = s === 1 ? 2450 : 1400;
+    const plane = level(300 * s);
+    begin((x, y) => s * y < 300);
+    armor(plane, a, -450, 3100 - a, 900, s === 1 ? 4 : 10, 5, dark);
+    skin(plane,a,-450,3100-a,900,() => panelTexture('interior'));
+    group.skin.skip=group.faces.length;
+    for (const v of sides) {
+      rect(plane, a, v * 296 - 30, 3100 - a, 60, gloom);
+      rect(plane, a, v * 296 - 10, 3100 - a, 20, lamp);
+      rect(plane, a, v * 296 - 4, 3100 - a, 8, neon);
+    }
+    for (let x = a + 110; x < 3100; x += 200) arrow((u,v) => plane(x - v, u), 0, 0, 1.65);
+  }
+
+  begin(x => x < 2450);
+  rect(end(2450), -450, 300, 900, bowHeight(2450) - 300, dark[0]);
+  rect(end(2450), -450, 313, 900, 14, guide);
+  for (const s of sides) {
+    begin((x, y, d) => d * s < 450);
+    const rim = (x, v) => [x, 300 + (bowHeight(x) - 300) * v, s * 450];
+    rect(rim, 1400, 0, 1050, 1, shadow[2]);
+    rect(rim, 1400, 0.15, 1050, 0.09, guide);
+    rect(rim, 1400, 0.67, 1050, 0.09, guide);
+    for (let x = 1410; x < 2440; x += 130) rect(rim, x, 0, 32, 1, black);
+  }
+
+  const tunnel = groups.splice(0);
+  for (const s of sides) {
+    // Shadowed recessed belt between the two armoured prongs.
+    const trench = (x, y) => [x, y, s * innerDepth(x)];
+    begin((x, y, d) => d * s > innerDepth(x));
+    skin(trench,1400,300,1700,-600,galleryTexture);
+    rect(trench, 1400, -300, 1700, 600, black);
+    for (const v of sides) {
+      const ramp = (x,u) => trench(x, (300 - (x-1400) * 0.13 * (1-u))*v);
+      rect(ramp, 1400, 0, 1700, 1, v > 0 ? dark[1] : shadow[2]);
+      rect(ramp, 1400, 0, 1700, 0.18, '#0e1722');
+      rect(ramp, 1400, 0.98, 1700, 0.02, '#89909d');
+    }
+    face('#030916', [trench(1400,-260),trench(1400,260),trench(3100,74),trench(3100,-74)]);
+    for (let i = 0; i < 6; i++) {
+      const x = 1400 + i * 128;
+      const h = 213 - i*25;
+      rect(trench,x,-h,112,h*2,dark[i%5],1);
+      rect(trench,x,-0.8*h,72,1.6*h,black,1);
+    }
+    windows(trench, 1460,-44,612,63,23);
+    for (const v of sides) {
+      const slope = (x, u) => [x, v * (300 + (bowHeight(x) - 300) * u), s * bowDepth(x)];
+      begin((x, y) => y * v < 300);
+      const soffit = (x, u) => [x, 300 * v, s * (innerDepth(x) + u * (bowDepth(x) - innerDepth(x)))];
+      rect(soffit, 1400, 0, 1700, 1, v === 1 ? dark[1] : metal[2]);
+      rect(soffit, 1400, 0.88, 1700, 0.12, dark[0]);
+      begin((x, y, d) => d * s > bowDepth(x));
+      for (let i = 0; i < 10; i++) {
+        const x = 1400 + i * 170;
+        rect(slope, x, 0, 170, 1, (v > 0 ? metal : shadow)[(i * 3) % 5]);
+        rect(slope, x, 0, 5, 1, '#18223369', 1);
+      }
+      skin(slope,1400,1,1700,-1,() => panelTexture(v>0?'outer':'lower'));
+      group.skin.skip=group.faces.length;
+      rect(slope, 1400, 0.07, 1700, 0.17, '#081726');
+      windows(slope, 2480, 0.04, 540, 0.26, 17);
+      rect(slope, 1400, 0.93, 1700, 0.07, v > 0 ? '#f3e2d0' : '#16202e');
+      const offset = v * 140;
+      face(paint, [slope(1810,0), slope(2010,0), slope(2010 + offset,1), slope(1810 + offset,1)]);
+    }
+  }
+  for (const v of sides) {
+    const top = (x, d) => [x, bowHeight(x) * v, d];
+    const palette = v > 0 ? deck : shadow;
+    for (const s of sides) {
+      begin((x, y) => v * y > bowHeight(x));
+      const line = (x, u) => top(x, s * (450 + u * (bowDepth(x) - 450)));
+      for (let i = 0; i < 10; i++) {
+        const x = 1400 + i * 170;
+        rect(line, x, 0, 170, 1, palette[(i * 3) % 5]);
+        rect(line, x, 0, 4, 1, '#1723397a', 1);
+      }
+      skin(line,1400,0,1700,1,() => panelTexture(v>0?'outer':'lower'));
+      group.skin.skip=group.faces.length;
+      rect(line, 1810 + v * 140, 0, 200, 1, bright);
+      rect(line, 1400, 0.72, 1700, 0.04, shadow[2]);
+      if (v === 1) {
+        rect(top, 1400, 466 * s - 16, 1050, 32, dark[1]);
+        rect(top, 1400, 466 * s - 6, 1050, 12, guide);
+      }
+    }
+    const start = v > 0 ? 2450 : 1400;
+    begin((x, y) => v * y > bowHeight(x));
+    armor(top, start, -450, 3100 - start, 900, v > 0 ? 4 : 10, 6, palette);
+    skin(top,start,-450,3100-start,900,() => panelTexture(v>0?'top':'interior'));
+    group.skin.skip=group.faces.length;
+    rect(top, start, -75, 3100 - start, 150, paint);
+    if (v > 0) rect(top, 2450, -450, 15, 900, guide);
+  }
+  begin(x => x > 3100);
+  const lip = end(3100);
+  for (const s of sides) {
+    rect(lip, -520, 300 * s, 1040, 65 * s, s === 1 ? metal[0] : shadow[2]);
+    rect(lip, 450 * s, -300, 40 * s, 600, shadow[1]);
+    rect(lip, -470, 300 * s, 940, 20 * s, gloom);
+    rect(lip, 450 * s, -300, 20 * s, 600, lamp);
+    rect(lip, -470, 300 * s, 940, 9 * s, neon);
+    rect(lip, -180, 320 * s, 360, 45 * s, paint);
+    for (const v of sides) {
+      for (let n = 0; n < 4; n++) rect(lip, (230 + 50*n) * v, 329 * s, 24 * v, 25 * s, amber);
+    }
+  }
+  const prow = groups.splice(0);
+
+  // Midship hull. The forward face is built around six actual cutouts.
+  begin((x, y, d) => d > 760);
+  skin(flank,-2870,405,4270,-810,() => flankTexture(carrier, paint, bright, tint, lamp));
+  armor(flank, -2870, -50, 4270, 455, 22, 4);
+  armor(flank, -2870, -405, 4270, 65, 16, 1, shadow);
+  let left = -2870;
+  for (const x of bays.concat(1594)) {
+    armor(flank, left, -340, x - 194 - left, 290, 1, 3);
+    left = x + 194;
+  }
+  windows(flank, -2870, 172, 472, 73, 14);
+  windows(flank, -2870, -342, 472, 75, 12);
+  rect(flank, -2310, 145, 3710, 130, paint);
+  rect(flank, -2310, 145, 3710, 15, ink);
+  rect(flank, -2310, 264, 3710, 11, bright);
+  for (let x = -2250; x < 1320; x += 105) {
+    rect(flank, x, 145, 3, 130, '#020e2c9e', 1);
+    rect(flank, x + 11, 242, 12, 6, '#d7ecff88', 2);
+  }
+  const bands = [-2700, -2470, -670, 1200];
+  for (const x of bands) {
+    const first = x === -2470 ? -83 : -101;
+    const last = x === -2470 ? 17 : 95;
+    const rise = x === -670 ? 230 : 405;
+    const shear = x === -2470 ? 58 : 90;
+    face(paint, [flank(x + first - shear, -405), flank(x + last - shear, -405),
+      flank(x + last + shear, rise), flank(x + first + shear, rise)]);
+  }
+  wash(flank, -2870, -50, 4270, 455, ['#030a2000','#0310234a','#c3c8ea10','#ffedcf20']);
+  for (const target of targets) {
+    if (target.internal) continue;
+    const { x, y } = target;
+    chamfer(flank, x - 286, 26, 572, 361, 91, shadow[0]);
+    chamfer(flank, x - 275, 39, 550, 337, 88, black);
+    for (const s of sides) {
+      const start = x + (s < 0 ? -255 : 94);
+      windows(flank, start, 227, 161, 45, 7);
+      windows(flank, start, 110, 161, 32, 5);
+      rect(flank, start, 154, 161, 46, shadow[0]);
+      rect(flank, start, 194, 161, 11, metal[0]);
+      rect(flank, start, 177, 161, 10, dark[0]);
+    }
+    chamfer(flank, x - 178, 28, 356, 354, 96, '#050813');
+  }
+  for (const x of bays) {
+    for (const s of sides) {
+      const jamb = x + s * 194;
+      rect(flank, jamb, -358, s * 48, 322, dark[0]);
+      rect(flank, jamb + s * 9, -340, s * 35, 290, shadow[1]);
+      rect(flank, jamb + s * 12, -318, s * 11, 245, metal[2]);
+      rect(flank, jamb + s * 24, -206, s * 18, 14, black);
+      face(shadow[2], [flank(jamb, -95), flank(jamb, -50), flank(jamb - 45 * s, -50)]);
+    }
+    rect(flank, x - 234, -50, 468, 28, '#273347');
+    rect(flank, x - 213, -36, 426, 8, '#bfc2c3');
+    rect(flank, x - 208, -361, 416, 21, dark[1]);
+    windows(flank, x - 150, -404, 300, 32, 12);
+  }
+
+  for (const target of targets) {
+    if (!target.internal) port(side(800), target.x, target.y, target.radius);
+  }
+  begin((x, y, d) => d < -760);
+  const outer = side(-760);
+  skin(outer,-2870,405,4270,-810,() => shipPlating('aft',1,team,paint,bright));
+  armor(outer, -2870, -405, 4270, 810, 22, 7);
+  rect(outer, -2870, 140, 4270, 134, paint);
+  for (let x = -2700; x < 1100; x += 680) {
+    chamfer(outer, x, -260, 480, 286, 58, dark[0]);
+    for (let i = 0; i < 5; i++) rect(outer, x + 42, i * 43 - 230, 394, 21, shadow[0], 1);
+    windows(outer, x, 54, 477, 57, 18);
+  }
+
+  for (const v of sides) {
+    for (const s of sides) {
+      begin((x, y, d) => v * (y * 170) + s * (d * 125) > 405 * 170 + 760 * 125);
+      const bevel = (x, u) => [x, v * (405 + 125 * u), s * (760 - 170 * u)];
+      skin(bevel,-2870,1,4270,-1,() => shipPlating('bevel',v,team,paint,bright));
+      rect(bevel, -2870, 0, 4270, 1, v === 1 ? deck[0] : shadow[0]);
+      for (let i = 0; i < 22; i++) {
+        rect(bevel, -2870 + i * 194, 0, 194, 1, (v === 1 ? deck : dark)[i % 5]);
+        rect(bevel, -2870 + i * 194, 0, 4, 1, '#1419226e', 1);
+      }
+      for (const x of bands) {
+        if (x === -670 && v === 1) continue;
+        const w = x === -2470 ? 100 : 196;
+        const stripe = x + 78 * v - w * 0.5;
+        rect(bevel, stripe, 0, w, 1, v > 0 ? bright : ink);
+      }
+      rect(bevel, -2870, 0.03, 4270, 0.04, '#1520398e');
+      if (v === 1) {
+        wash(bevel, -2870, 0, 4270, 1, ['#0c182b33','#242e471c','#ffe6cf38']);
+        rect(bevel,-2870,0.96,4270,0.04,'#ffefd7bd');
+      }
+    }
+    begin((x, y) => v * y > 530);
+    const roof = level(530 * v);
+    skin(roof,-2870,-590,4270,1180,() => shipPlating('deck',v,team,paint,bright));
+    armor(roof, -2870, -590, 4270, 1180, 20, 6, v === 1 ? deck : shadow);
+    for (const x of bands) {
+      if (x === -670 && v === 1) continue;
+      const w = x === -2470 ? 100 : 196;
+      rect(roof, x + 78 * v - w * 0.5, -590, w, 1180, bright);
+    }
+    for (const s of sides) {
+      for (let x = -2170; x < 1160; x += 1030) {
+        rect(roof, x, 454 * s - 66, 672, 132, shadow[0]);
+        rect(roof, x + 38, 454 * s - 49, 596, 98, dark[0]);
+        for (let i = 0; i < 7; i++) rect(roof, x + 46 + i * 84, 454 * s - 53, 54, 106, metal[0], 1);
+      }
+    }
+    if (v > 0) {
+      rect(roof, 1378, -450, 22, 900, guide);
+      rect(roof, -1960, -417, 1610, 834, '#1b1d2d53');
+    }
+  }
+  begin(x => x < -2870);
+  const stern = end(-2870);
+  armor(stern, -760, -405, 1520, 810, 10, 5, shadow);
+  const body = groups.splice(0);
+
+  // Six turbine nozzles, ribbed engine cowlings and lit exhaust planes.
+  begin(x => x < -3100);
+  const exhaust = end(-3100);
+  armor(exhaust, -610, -465, 1220, 930, 6, 5, dark);
+  for (const d of [-384,0,384]) {
+    for (const s of sides) port(exhaust, d, s * 220, 151, true);
+  }
+  for (const s of sides) {
+    begin((x, y, d) => s*d > 610);
+    const casing = side(610 * s);
+    skin(casing,-3100,465,230,-930,casingTexture);
+    armor(casing, -3100, -465, 230, 930, 3, 6, dark);
+    for (const v of sides) {
+      const y = v * 220;
+      rect(casing, -3100, y - 180, 230, 360, shadow[0]);
+      for (let x = -3092; x < -2870; x += 50) rect(casing, x, y - 174, 27, 348, dark[0]);
+      rect(casing, -3100, y - 127, 43, 254, '#158fff');
+      rect(casing, -3100, y - 114, 13, 228, '#9affff');
+    }
+    begin((x, y) => s*y > 465);
+    armor(level(465 * s), -3100, -610, 230, 1220, 3, 7, s > 0 ? metal : dark);
+  }
+  const engine = groups.splice(0);
+
+  // Stepped superstructure and the bridge's narrow panoramic windows.
+  for (const [l,r,lo,hi,span] of BATTLE_BRIDGE) {
+    const glass = lo === 674;
+    for (const s of sides) {
+      begin((x,y,d) => d*s > span);
+      const belt = side(s * span);
+      skin(belt,l,hi,r-l,lo-hi,() => moduleTexture(glass ? 'glass' : 'bulkhead'));
+      if (glass) windows(belt, l, lo, r - l, hi - lo, 38);
+      else armor(belt, l, lo, r - l, hi - lo, 8, 1);
+      rect(belt, l, lo, r - l, 12, dark[1]);
+      if (lo === 530) windows(belt, l + 220, lo + 22, r - l - 475, 46, 32);
+      if (!glass) wash(belt, l, lo, r-l, hi-lo, ['#08111e77','#1121422f','#ffe6d953']);
+      const wall = s < 0 ? l : r;
+      begin(x => (x-wall)*s > 0);
+      skin(end(wall),-span,hi,span*2,lo-hi,() => moduleTexture(glass ? 'glass' : 'bulkhead'));
+      if (glass) windows(end(wall), -span, lo, span * 2, hi - lo, 21);
+      else armor(end(wall), -span, lo, span * 2, hi - lo, 6, 1, shadow);
+    }
+    begin((x,y) => y > hi);
+    skin(level(hi),l,-span,r-l,span*2,() => moduleTexture('lid'));
+    armor(level(hi), l, -span, r - l, span * 2, 7, 4, deck);
+  }
+  // Communication aerials and observation blisters have no weapons.
+  for (const s of sides) {
+    begin((x,y,d) => d*s > -30);
+    for (const x of [-1410, -1100, -835]) {
+      const h = x === -1100 ? 81 : 48;
+      const podium = side(s*60);
+      face(metal[0], [podium(x-130,800), podium(x-80,800+h), podium(x+71,800+h), podium(x+115,800)]);
+      rect(podium,x-87,804,174,13,dark[0]);
+      rect(podium,x-60,804+h,120,5,deck[3]);
+    }
+    for (const x of [-2040,-1990,148,174]) {
+      rect(side(s*120), x, 530, 10, x === -1990 ? 370 : 205, metal[1], 1);
+    }
+  }
+  const bridge = groups.splice(0);
+
+  for (const x of bays) {
+    for (const s of sides) {
+      const rail = x + s * 82;
+      begin((a,b,d) => d > 760 || (d > 430 && Math.abs(a - x) < 194 && b < -50));
+      track(rail,760,246);
+      rect(side(1006), rail - 34, -337, 68, 23, dark[1]);
+      rect(side(1006), rail - 32, -331, 64, 15, shadow[1],1);
+      rect(side(1006), rail - 19, -325, 38, 9, black,1);
+      rect(side(1006), rail - 12, -322, 24, 5, neon,1);
+    }
+  }
+  return { bowBase, tunnelBack, cannons, tunnel, prow, body, engine, bridge, hangars, rails: groups };
+}
+
+const skySeed = randomSequence(4448);
+const skyStars = Array.from({ length: 4050 }, (_, i) => {
+  const angle = skySeed() * tau, y = 2 * skySeed() - 1;
+  const r = Math.sqrt(1-y*y);
+  return { x: r * Math.sin(angle), y, z: r * Math.cos(angle),
+    size: i % 33 ? skySeed() * 0.9 + 0.4 : 1.65, color: i % 2 ? '#c6e5ff' : '#749dd0' };
+});
+
+function glow(ctx, x, y, radius, color) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  g.addColorStop(0, color);
+  g.addColorStop(1, 'transparent');
+  ctx.fillStyle = g;
+  ctx.fillRect(x-radius, y-radius, 2*radius, 2*radius);
+}
+
+// The planet is a spherical cap of the same sky that contains the stars.
+// Its centre is below the arena and a little to port of the blue team.
+// A sky ray hits the globe if its dot product with this axis reaches the
+// tangent cone. The two perpendicular axes pin clouds to those same rays.
+const planetTilt = 0.218;
+const planetEdge = 0.248;
+const cloudSize = 1024;
+const skyLayers = new WeakMap();
+let cloudMap, planetColors;
+
+function makeCloudMap() {
+  const random = randomSequence(323);
+  const grid = Float32Array.from({length: 65536}, () => random());
+  function noise(x,y) {
+    const a = Math.floor(x), b = Math.floor(y);
+    const i = (a + b*256) & 65535;
+    const tx = x-a, ty = y-b;
+    const p = (1-tx)*grid[i] + tx*grid[(i+1)&65535];
+    const q = (1-tx)*grid[(i+256)&65535] + tx*grid[(i+257)&65535];
+    return p + (q-p)*ty;
+  }
+  // A single continuous disk avoids seams at north, south and the yaw wrap.
+  // Compress the cloud bands towards the limb to give them foreshortening.
+  const pixels = new Uint8Array(cloudSize*cloudSize);
+  const radius = cloudSize * 0.63 * Math.sqrt((1-planetEdge)/(1+planetEdge));
+  for (let y=0; y<cloudSize; y++) {
+    for (let x=0; x<cloudSize; x++) {
+      const dx = (x-cloudSize/2)/radius, dy = (y-cloudSize/2)/radius;
+      const r2 = dx*dx + dy*dy;
+      if (r2 > 1.01) continue;
+      const scale = 16 / (0.46 + Math.sqrt(Math.max(0,1-r2)));
+      const a = dx*scale, b = dy*scale;
+      const u = a + 2.7*noise(a*.28,b*.28) + .24*noise(a*1.9,b*1.9);
+      const v = b + 3.9*noise(b*.21,a*.21) + .22*noise(b*1.6,a*1.6);
+      const density = .44*noise(u*.46,v*.64) + .26*noise(u,v*1.7)
+        + .19*noise(u*3.7,v*5.4) + .11*noise(u*12,v*15);
+      pixels[y*cloudSize+x] = Math.min(63,Math.max(0,(density-.424)*196));
+    }
+  }
+  return pixels;
+}
+
+function makePlanetColors() {
+  // Precompute the atmospheric falloff and the cloud lighting. The bright
+  // rim stays narrow even when only a sliver of the planet is in view.
+  const stops = [
+    [0,27,68,142,0], [.09,27,68,142,0], [.17,30,94,176,28],
+    [.221,39,117,211,117], [.241,101,173,243,240], [planetEdge,224,243,255,255],
+    [.255,134,205,248,255], [.275,56,114,172,255], [.345,21,55,94,255],
+    [.52,11,33,58,255], [1,6,16,33,255],
+  ];
+  const rgba = new Uint8ClampedArray(2048*64*4);
+  let s = 1;
+  for (let i=0;i<2048;i++) {
+    const c = i/2047;
+    while (c > stops[s][0]) s++;
+    const a = stops[s-1], b = stops[s];
+    const f = (c-a[0])/(b[0]-a[0]);
+    const band = a.map((value,j) => value + (b[j]-value)*f);
+    const opacity = Math.min(1,Math.max(0,(c-planetEdge)/.027)) *
+      (.155 + .275*Math.exp(-Math.max(0,c-.29)*6));
+    for (let j=0;j<64;j++) {
+      const offset = (j*2048+i)*4;
+      const t = j/63*opacity;
+      rgba[offset] = band[1] + (231-band[1])*t;
+      rgba[offset+1] = band[2] + (225-band[2])*t;
+      rgba[offset+2] = band[3] + (226-band[3])*t;
+      rgba[offset+3] = band[4];
+    }
+  }
+  return new Uint32Array(rgba.buffer);
+}
+
+function drawPlanet(ctx, ship, cameraPoint, width, height, focal, centerY, resolution) {
+  const roll = ship.bank || 0, cr = Math.cos(roll), sr = Math.sin(roll);
+  // Project the three fixed world axes through the star camera. Including
+  // bank here lets us sample just the visible pixels, even in portrait.
+  function axis(x,y,z) {
+    const p = {};
+    cameraPoint(ship.x+x,ship.altitude+y,ship.z+z,p);
+    return { x:p.side*cr+p.up*sr, y:p.side*sr-p.up*cr, z:p.depth };
+  }
+  const st = Math.sin(planetTilt), ct = Math.cos(planetTilt);
+  const n = axis(-st,-ct,0);
+  const left = -width/(2*focal), top = -centerY/focal;
+  const bottom = (height-centerY)/focal;
+  const side = Math.abs(n.x*left);
+  if (n.z + side + Math.max(top*n.y,bottom*n.y) <= .09) return;
+  const scale = Math.min(1,resolution/Math.max(width,height));
+  const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
+  let layer = skyLayers.get(ctx);
+  if (!layer || layer.canvas.width !== w || layer.canvas.height !== h) {
+    const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w,h)
+      : Object.assign(document.createElement('canvas'), { width:w, height:h });
+    const paint = canvas.getContext('2d');
+    const image = paint.createImageData(w,h);
+    layer = { canvas, paint, image, pixels:new Uint32Array(image.data.buffer) };
+    skyLayers.set(ctx,layer);
+  }
+  const key = [ship.heading,ship.pitch,roll,focal,width,height,centerY].join('|');
+  if (key !== layer.key) {
+    const u = axis(ct,-st,0), v = axis(0,0,1);
+    const clouds = cloudMap ??= makeCloudMap();
+    const colors = planetColors ??= makePlanetColors();
+    const pixels = layer.pixels;
+    const dx = width/(focal*w), dy = height/(focal*h);
+    pixels.fill(0);
+    for (let j=0; j<h; j++) {
+      const y = top+(j+.5)*dy;
+      const ny = n.z + n.y*y;
+      if (ny+side <= .09) continue;
+      const uy = u.z+u.y*y, vy = v.z+v.y*y;
+      const square = 1+y*y;
+      let index = j*w;
+      for (let i=0; i<w; i++,index++) {
+        const x = left+(i+.5)*dx;
+        const dot = ny+n.x*x;
+        if (dot <= .09) continue;
+        const length = Math.sqrt(square+x*x);
+        const c = dot/length;
+        if (c <= .09) continue;
+        let shade = 0;
+        if (c > planetEdge) {
+          // Stereographic coordinates remain finite over the entire disk.
+          const k = cloudSize*.63/(length+dot);
+          const a = cloudSize/2+(uy+u.x*x)*k;
+          const b = cloudSize/2+(vy+v.x*x)*k;
+          const ax = a|0, by = b|0, p = by*cloudSize+ax;
+          const fx = a-ax, fy = b-by;
+          const upper = clouds[p]+fx*(clouds[p+1]-clouds[p]);
+          const lower = clouds[p+cloudSize]+fx*(clouds[p+cloudSize+1]-clouds[p+cloudSize]);
+          shade = Math.round(upper+fy*(lower-upper));
+        }
+        pixels[index] = colors[(shade<<11) + Math.round(c*2047)];
+      }
+    }
+    layer.paint.putImageData(layer.image,0,0);
+    layer.key = key;
+  }
+  // The parent context is already banked for the stars and carriers.
+  ctx.save();
+  ctx.translate(width/2,centerY);
+  ctx.rotate(-roll);
+  ctx.drawImage(layer.canvas,-width/2,-centerY,width,height);
+  ctx.restore();
+}
+
+function battleSky({ ctx, width, height, ship, cameraPoint, perspective, focal, rearView, qualityLevel = 2 }) {
+  const rad = Math.max(width, height);
+  const centerX = width * 0.5, centerY = height * (rearView ? 0.5 : 0.45);
+  ctx.fillStyle = '#020813';
+  ctx.fillRect(centerX - rad, centerY - rad, 2*rad, 2*rad);
+  const p = {}, screen = {};
+  if (!rearView) {
+    // Very soft light from outside the battlefield.
+    cameraPoint(ship.x + Math.sin(0.65), ship.altitude, ship.z + Math.cos(0.65), p);
+    if (p.depth > 0.1) {
+      perspective(p, screen);
+      const r = rad * 0.9;
+      if (typeof OffscreenCanvas === 'function') {
+        const haze = texture('sky-glow', 256, 256, paint => glow(paint,128,128,128,'#1434629c'));
+        ctx.drawImage(haze,screen.x-r,screen.y-r,2*r,2*r);
+      } else glow(ctx,screen.x,screen.y,r,'#1434629c');
+    }
+  }
+  const count = rearView ? 1024 : width < 820 ? 2350 : skyStars.length;
+  for (let i = 0; i < count; i++) {
+    const star = skyStars[i];
+    cameraPoint(ship.x + star.x, ship.altitude + star.y, ship.z + star.z, p);
+    if (p.depth < 0.12 || Math.abs(p.side) > rad * p.depth / focal || Math.abs(p.up) > rad * p.depth / focal) continue;
+    perspective(p, screen);
+    const { x, y } = screen;
+    ctx.fillStyle = star.color;
+    ctx.fillRect(x, y, star.size, star.size);
+    if (!rearView && star.size > 1.5) {
+      ctx.fillStyle = '#7db8ff70';
+      ctx.fillRect(x-2.3,y+0.5,6.2,0.6);
+      ctx.fillRect(x+0.5,y-2.3,0.6,6.2);
+    }
+  }
+
+  const resolution = rearView ? 360 : 480 + 80 * qualityLevel;
+  drawPlanet(ctx, ship, cameraPoint, width, height, focal, centerY, resolution);
+}
+
+function drawCarrier(frame, carrier) {
+  const { ctx, width, height, cameraPoint, perspective, ship, focal, rearView, qualityLevel, battle } = frame;
+  const { z, dir } = carrier;
+  const x = ship.x, y = ship.altitude, d = (ship.z - z) * dir;
+  const view = {}, screen = {};
+  cameraPoint(0, 0, z, view);
+  const padding = Math.abs(ship.bank) * Math.max(width, height);
+  const rx = 0.5 * width + padding, ry = 0.55 * height + padding;
+  if (view.depth < -3360 || Math.abs(view.side) > 3360 + rx*(view.depth+3360)/focal ||
+    Math.abs(view.up) > 3360 + ry*(view.depth+3360)/focal) return;
+
+  let model = carriers.get(carrier);
+  if (!model) {
+    model = makeCarrier(carrier);
+    carriers.set(carrier, model);
+  }
+  const near = 1;
+  const points = [];
+  function material({from,to,colors}) {
+    cameraPoint(from[0], from[1], z + dir*from[2], view);
+    if (view.depth < near) return colors[0];
+    const {x: a,y: b} = perspective(view,screen);
+    cameraPoint(to[0], to[1], z + dir*to[2], view);
+    if (view.depth < near) return colors[0];
+    perspective(view,screen);
+    const gradient = ctx.createLinearGradient(a,b,screen.x,screen.y);
+    for (let i = 0; i < colors.length; i++) gradient.addColorStop(i/(colors.length-1), colors[i]);
+    return gradient;
+  }
+  const distance = Math.max(0, Math.abs(x)-3100, Math.abs(y)-800, Math.abs(d)-760);
+  const lod = rearView ? 0 : battle.preview || (qualityLevel > 0 && distance < focal * (qualityLevel > 1 ? 4 : 1.6)) ? 2
+    : distance < focal * (qualityLevel > 0 ? 14 : 3.5) ? 1 : 0;
+  function path(poly) {
+    let left = true, right = true, top = true, bottom = true;
+    let inside = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const v = poly[i], p = points[i] ??= {};
+      cameraPoint(v[0], v[1], z + dir*v[2], p);
+      const depth = p.depth;
+      if (depth >= near) inside++;
+      const sx = rx * depth / focal, sy = ry * depth / focal;
+      left &&= p.side < -sx;
+      right &&= p.side > sx;
+      top &&= p.up > sy;
+      bottom &&= p.up < -sy;
+    }
+    if (!inside || left || right || top || bottom) return false;
+    ctx.beginPath();
+    // Clip geometrically at the eye. A hatch can occupy the entire viewport
+    // and must remain visible while some of its corners are behind the ship.
+    let previous = points[poly.length-1];
+    for (let i = 0; i < poly.length; i++) {
+      const p = points[i];
+      if ((p.depth < near) !== (previous.depth < near)) {
+        const t = (near-previous.depth) / (p.depth-previous.depth);
+        view.side = previous.side + (p.side-previous.side) * t;
+        view.up = previous.up + (p.up-previous.up) * t;
+        view.depth = near;
+        perspective(view, screen);
+        ctx.lineTo(screen.x,screen.y);
+      }
+      if (p.depth >= near) {
+        perspective(p,screen);
+        ctx.lineTo(screen.x,screen.y);
+      }
+      previous = p;
+    }
+    ctx.closePath();
+    return true;
+  }
+  // A distant panel can be drawn with one affine transform. For flybys,
+  // subdivide only along the axes with significant perspective distortion.
+  // Cull children against the frustum before painting or loading a material.
+  const useSkins = typeof OffscreenCanvas === 'function' && ctx.transform && ctx.drawImage;
+  function paintSurface({image,corners}) {
+    if (!path(corners)) return true;
+    let bitmap = image();
+    const distance = Math.min(points[0].depth,points[1].depth,points[2].depth,points[3].depth);
+    const axis = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+    const density = Math.max(axis(corners[0],corners[1])/bitmap.width,
+      axis(corners[0],corners[3])/bitmap.height);
+    const step = distance/(density*focal);
+    for (let i=1; i*1.65<step && Math.min(bitmap.width,bitmap.height)>30; i*=2) {
+      if (!bitmap.mip) {
+        bitmap.mip = new OffscreenCanvas(Math.ceil(bitmap.width/2),Math.ceil(bitmap.height/2));
+        bitmap.mip.getContext('2d').drawImage(bitmap,0,0,bitmap.mip.width,bitmap.mip.height);
+      }
+      bitmap=bitmap.mip;
+    }
+    const tolerance = lod === 2 ? 1.95 : 3.5;
+    const projected = p => {
+      const xLimit = rx*p.depth/focal, yLimit = ry*p.depth/focal;
+      p.outside = (p.side < -xLimit ? 1 : 0) | (p.side > xLimit ? 2 : 0) |
+        (p.up < -yLimit ? 4 : 0) | (p.up > yLimit ? 8 : 0);
+      if (p.depth >= near) perspective(p,p);
+      return p;
+    };
+    const middle = (a,b) => projected({
+      side:(a.side+b.side)*0.5, up:(a.up+b.up)*0.5, depth:(a.depth+b.depth)*0.5,
+    });
+    function triangle(a,b,e,u,v,w,h) {
+      if (a.outside & b.outside & e.outside) return;
+      const dx = b.x-a.x, dy = b.y-a.y, ex = e.x-a.x, ey = e.y-a.y;
+      const edge = Math.max(Math.abs(dx),Math.abs(dy),Math.abs(ex),Math.abs(ey));
+      const area = Math.abs(dx*ey - ex*dy);
+      if (area < .2) return;
+      const pad = Math.min(.04,1.5/edge,edge/area);
+      ctx.save();
+      ctx.transform(dx,dy,ex,ey,a.x,a.y);
+      ctx.beginPath();
+      ctx.moveTo(-pad,-pad);ctx.lineTo(1+2*pad,-pad);ctx.lineTo(-pad,1+2*pad);
+      ctx.closePath(); ctx.clip();
+      const tw = Math.abs(w), th = Math.abs(h);
+      if (w<0) {
+        ctx.translate(1,1);
+        ctx.scale(-1,-1);
+      }
+      ctx.drawImage(bitmap,w>0 ? u : u+w,h>0 ? v : v+h,tw,th,-pad,-pad,1+3*pad,1+3*pad);
+      ctx.restore();
+    }
+    function tile(a,b,c,e,u,v,w,h,level) {
+      if (a.outside & b.outside & c.outside & e.outside) return;
+      const min = Math.min(a.depth,b.depth,c.depth,e.depth);
+      const max = Math.max(a.depth,b.depth,c.depth,e.depth);
+      if (max < near) return;
+      const du = Math.abs(b.depth - a.depth), dv = Math.abs(e.depth - a.depth);
+      let splitU = du > dv, error = Infinity;
+      if (min >= near) {
+        const lu = Math.max(Math.abs(b.x-a.x),Math.abs(b.y-a.y),Math.abs(c.x-e.x),Math.abs(c.y-e.y));
+        const lv = Math.max(Math.abs(e.x-a.x),Math.abs(e.y-a.y),Math.abs(c.x-b.x),Math.abs(c.y-b.y));
+        error = (lu+lv)*(du+dv)/(2*(max+min));
+        splitU = lu > 2*lv || (lv < 2*lu && lu*du > lv*dv);
+      }
+      // Limit subdivision once each individual texel spans several pixels.
+      const threshold = tolerance + Math.min(24,Math.max(0,2*density*focal/max-1));
+      const clipped = min < .65*max;
+      if (clipped) splitU = du > dv;
+      if (error > threshold && level < (clipped ? 16 : 8)) {
+        if (splitU) {
+          const top = middle(a,b), bottom = middle(e,c);
+          tile(a,top,bottom,e,u,v,w/2,h,level+1);
+          tile(top,b,c,bottom,u+w/2,v,w/2,h,level+1);
+        } else {
+          const left = middle(a,e), right = middle(b,c);
+          tile(a,b,right,left,u,v,w,h/2,level+1);
+          tile(left,right,c,e,u,v+h/2,w,h/2,level+1);
+        }
+        return;
+      }
+      if (min < near) return;
+      const edge = Math.abs(a.x+c.x-b.x-e.x)+Math.abs(a.y+c.y-b.y-e.y);
+      if (edge>10) {
+        triangle(a,b,e,u,v,w,h);
+        triangle(c,e,b,u+w,v+h,-w,-h);
+        return;
+      }
+      const dx = (b.x+c.x-a.x-e.x)/(2*w), dy = (b.y+c.y-a.y-e.y)/(2*w);
+      const ex = (e.x+c.x-a.x-b.x)/(2*h), ey = (e.y+c.y-a.y-b.y)/(2*h);
+      const tx = (3*a.x+b.x+e.x-c.x)*.25, ty = (3*a.y+b.y+e.y-c.y)*.25;
+      // Overdraw by a subpixel at internal tile boundaries to avoid seams.
+      const padU = Math.min(.12*w,(.52+.21*edge)/Math.max(.01,Math.abs(dx),Math.abs(dy)));
+      const padV = Math.min(.12*h,(.52+.21*edge)/Math.max(.01,Math.abs(ex),Math.abs(ey)));
+      ctx.save();
+      ctx.transform(dx,dy,ex,ey,tx,ty);
+      ctx.drawImage(bitmap,u-padU,v-padV,w+2*padU,h+2*padV,-padU,-padV,w+2*padU,h+2*padV);
+      ctx.restore();
+    }
+    const clip = distance < near || bitmap.width > 3*bitmap.height;
+    if (clip) {ctx.save();ctx.clip();}
+    tile(projected(points[0]),projected(points[1]),projected(points[2]),projected(points[3]),
+      0,0,bitmap.width,bitmap.height,0);
+    if (clip) ctx.restore();
+    return true;
+  }
+  function draw(groups) {
+    for (const part of groups) {
+      if (!part.visible(x,y,d)) continue;
+      const cut = part.aperture && d > 760;
+      if (cut) {
+        if (!path(part.aperture)) continue;
+        ctx.save();
+        ctx.clip();
+      }
+      let start = 0;
+      if (part.skin && useSkins && paintSurface(part.skin)) start = part.skin.skip ?? part.faces.length;
+      for (let i=start; i<part.faces.length; i++) {
+        const {points, color, detail} = part.faces[i];
+        if (detail > lod || (lod === 0 && typeof color !== 'string') || !path(points)) continue;
+        ctx.fillStyle = typeof color === 'string' ? color : material(color);
+        ctx.fill();
+      }
+      if (cut) ctx.restore();
+    }
+  }
+
+  // Each junction is a separating plane. Paint its far side first instead
+  // of sorting long plates by their centres, which breaks inside the ship.
+  function bow() {
+    draw(model.bowBase);
+    const aligned = x >= 1400 && Math.abs(d) <= 450;
+    const inside = aligned && y >= -300 && (x < 2450 || y <= 300);
+    if (x >= 3100 || y > 428 || aligned) {
+      // From inside the passage, the barrel tips can project in front of
+      // the side walls. From outside the bow, the walls mask the guns.
+      draw(model.tunnelBack);
+      if (!inside) draw(model.cannons);
+      draw(model.tunnel);
+    }
+    draw(model.prow);
+    if (inside) draw(model.cannons);
+  }
+  if (y < 530) draw(model.bridge);
+  if (x >= -2870) draw(model.engine);
+  if (x < 1400) bow();
+  draw(model.hangars);
+  draw(model.body);
+  if (x < -2870) draw(model.engine);
+  if (x >= 1400) bow();
+  if (y >= 530) draw(model.bridge);
+  draw(model.rails);
+
+  // Additive light only at visible ports. Heat damage grows from the
+  // nodes as the team loses hull integrity.
+  if (rearView) return;
+  if (battle.winner && battle.winner !== carrier.team) {
+    // A single travelling chain of expanding fireballs. The initial hot core
+    // fades continuously into dark smoke with a few outward trails of debris.
+    const age = battle.endAge ?? 0;
+    for (let i = 0; i < 17; i++) {
+      const t = (age - ((i * 7) % 17)*54) / 1380;
+      if (t < 0 || t > 1) continue;
+      const bx = -2660 + i*320;
+      const by = Math.sin(7.4*i)*290 + t*350;
+      const bz = z + dir*Math.sign(d)*(bx > 1400 ? 560 : 815);
+      cameraPoint(bx,by,bz,view);
+      if (view.depth < 18) continue;
+      perspective(view,screen);
+      const scale = (1-Math.exp(-6*t))*(0.88+0.22*Math.cos(i*9));
+      const r = Math.min(width*0.48, 950*focal*scale/view.depth);
+      if (r < 1 || screen.x < -2*r || screen.x > width+2*r || screen.y < -2*r || screen.y > height+2*r) continue;
+      ctx.globalAlpha = Math.min(1,5*t,3*(1-t));
+      const fire = ctx.createRadialGradient(screen.x,screen.y,0,screen.x,screen.y,r);
+      fire.addColorStop(0,t < 0.5 ? '#fff8b8' : '#ffb449');
+      fire.addColorStop(0.27,'#ff7822');
+      fire.addColorStop(0.5,'#c8390fc9');
+      fire.addColorStop(0.78,'#33242baa');
+      fire.addColorStop(1,'#211e2500');
+      ctx.fillStyle = fire;
+      ctx.fillRect(screen.x-r,screen.y-r,2*r,2*r);
+      ctx.strokeStyle = '#ffb55a';
+      ctx.lineWidth = Math.min(3, r/60);
+      ctx.beginPath();
+      for (let k = 0; k < 9; k++) {
+        const angle = k*2.4 + i*1.7;
+        const length = r * (0.51 + t * (1+Math.sin(k+i)*0.65));
+        const vx = Math.cos(angle)*length, vy = Math.sin(angle)*length;
+        ctx.moveTo(screen.x + 0.89*vx,screen.y + 0.89*vy);
+        ctx.lineTo(screen.x + vx,screen.y + vy);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (d > 910 && lod > 0) {
+    for (const bay of carrier.bays) {
+      cameraPoint(bay,-208,z+dir*770,view);
+      if (view.depth < 120 || Math.abs(view.side) > rx*view.depth/focal || Math.abs(view.up) > ry*view.depth/focal) continue;
+      perspective(view,screen);
+      glow(ctx,screen.x,screen.y,236*focal/view.depth,carrier.team === 'red' ? '#ff463b5e' : '#009aff73');
+      cameraPoint(bay,-310,z+dir*866,view);
+      if (view.depth > 120) {
+        perspective(view,screen);
+        glow(ctx,screen.x,screen.y,148*focal/view.depth,carrier.team === 'red' ? '#ff59418d' : '#069bff98');
+      }
+    }
+  }
+  if ((x < -2200 && Math.abs(d)>790) || x < -3100 || (x < 1100 && d > 2300)) {
+    const flange = (d < 0 ? -1 : 1) * (x < -3100 && Math.abs(d)<610 ? 395 : 608);
+    for (const s of sides) {
+      cameraPoint(-3102,220*s,z+dir*flange,view);
+      if (view.depth < 120 || Math.abs(view.side) > rx*view.depth/focal || Math.abs(view.up) > ry*view.depth/focal) continue;
+      perspective(view,screen);
+      glow(ctx,screen.x,screen.y,267*focal/view.depth,'#008fffbc');
+      glow(ctx,screen.x,screen.y,127*focal/view.depth,'#2bbcffbc');
+    }
+  }
+  for (const gun of carrier.guns) {
+    if (x < gun.x) continue;
+    cameraPoint(gun.x-6,gun.y,gun.z,view);
+    if (view.depth < 18 || Math.abs(view.side) > rx*view.depth/focal ||
+      Math.abs(view.up) > ry*view.depth/focal || battleTrace(ship,gun)) continue;
+    perspective(view,screen);
+    const r = 30*focal/view.depth;
+    const red = carrier.team === 'red';
+    glow(ctx,screen.x,screen.y,1.65*r,red ? '#ff311d8a' : '#088dff9e');
+    const burst = battle.combat?.shots?.find(shot => shot.shooterId === gun.id);
+    if (burst) {
+      const flash = Math.max(0,1-(battle.time-burst.startTime)/140);
+      if (!flash) continue;
+      glow(ctx,screen.x,screen.y,4.8*r*flash,red ? '#ff5539f4' : '#43dffff4');
+      glow(ctx,screen.x,screen.y,1.9*r*flash,'#ffffff');
+    }
+  }
+  for (const target of carrier.targets) {
+    cameraPoint(target.x, target.y, target.z, view);
+    if (view.depth < 18 || Math.abs(view.side) > rx*view.depth/focal ||
+      Math.abs(view.up) > ry*view.depth/focal || battleTrace(ship, target)) continue;
+    perspective(view, screen);
+    const r = target.radius * focal / view.depth;
+    const health = battle.hp?.[carrier.team] ?? 100;
+    glow(ctx, screen.x, screen.y, 1.7*r, '#ff930943');
+    if (health < 65) {
+      const t = (battle.time || 0) / 160 + target.x;
+      const heat = (65-health) / 65;
+      const scale = 1 + heat * (1.6 + 0.25 * Math.sin(t));
+      glow(ctx, screen.x, screen.y, scale*r, 'rgba(255,84,5,' + heat * 0.92 + ')');
+      ctx.fillStyle = '#ffb94b';
+      for (let i = 0; i < 11*heat; i++) {
+        const a = i*2.4, length = r * (0.8 + Math.abs((t+i)%4) * 0.44);
+        ctx.fillRect(screen.x + length*Math.cos(a), screen.y + length*Math.sin(a), 1.8, 2.2);
+      }
+    }
+  }
+}
+
+function drawBattleSpace(frame) {
+  battleSky(frame);
+  const [blue, red] = BATTLE_CARRIERS;
+  const blueNear = frame.ship.z < 0;
+  drawCarrier(frame, blueNear ? red : blue);
+  drawCarrier(frame, blueNear ? blue : red);
+}
+
+return {drawBattleSpace};
+})();
+
 const gameFlight = (() => {
+const { BATTLE_FIGHTER_RADIUS, battleTrace } = battleWorld;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
 const NITRO_MAX_SPEED = 3000;
@@ -4244,6 +6255,17 @@ const TUBE_PUSHBACK = 1;
 const TUBE_TURN = Math.PI / 90;
 const TUBE_RELEASE_CLEARANCE = TUBE_PUSHBACK + 0.5;
 const MAX_PITCH = 0.45;
+// A full loop at 2400 m/s needs about 20.8 km of vertical clearance.
+const BATTLE_EXTENT = 24000;
+
+// Battle can loop continuously. Keep equivalent angles close to zero for
+// stable trigonometry, without a stop at the vertical or at the half-turn.
+function flightPitch(pitch, battle) {
+  if (!battle) return clamp(pitch, -MAX_PITCH, MAX_PITCH);
+  if (pitch > Math.PI) return pitch - Math.PI * 2;
+  if (pitch < -Math.PI) return pitch + Math.PI * 2;
+  return pitch;
+}
 const STEERING_FADE_SPEED = 2000;
 const MAX_STEERING_LOSS = 0.45;
 const GROUND_IMPACT_DAMAGE = 15;
@@ -5001,7 +7023,7 @@ function applyMissileHit(state, impactX, impactY, rear = false, shielded) {
   const penetrated = damage(state, rear ? REAR_MISSILE_DAMAGE : MISSILE_DAMAGE, 'MISSILE HIT', impactX, impactY, false, shielded);
   if (!penetrated) return false;
   state.heading = (state.heading - impactX * Math.PI / 60 + Math.PI * 2) % (Math.PI * 2);
-  state.pitch = clamp(state.pitch - impactY * Math.PI / 90, -MAX_PITCH, MAX_PITCH);
+  state.pitch = flightPitch(state.pitch - impactY * Math.PI / 90, state.battle);
   return true;
 }
 
@@ -5010,8 +7032,9 @@ function moveHorizontally(state, forwardSpeed, dt, multiplayer = false) {
   const dz = (Math.cos(state.heading) * forwardSpeed - Math.sin(state.heading) * state.lateralSpeed) * dt;
   const targetX = state.x + dx;
   const targetZ = state.z + dz;
-  const nextX = clamp(targetX, -FLIGHT_EXTENT_X, FLIGHT_EXTENT_X);
-  const extentZ = multiplayer ? MULTIPLAYER_EXTENT_Z : FLIGHT_EXTENT_Z;
+  const extentX = state.battle ? BATTLE_EXTENT : FLIGHT_EXTENT_X;
+  const nextX = clamp(targetX, -extentX, extentX);
+  const extentZ = state.battle ? BATTLE_EXTENT : multiplayer ? MULTIPLAYER_EXTENT_Z : FLIGHT_EXTENT_Z;
   const nextZ = clamp(targetZ, -extentZ, extentZ);
   // Stop at the first wall the ship crosses, including diagonal approaches to corners.
   const fractionX = targetX === nextX ? 1 : (nextX - state.x) / dx;
@@ -5397,9 +7420,67 @@ function findSlipstreamLeader(ship, pilots) {
   return leader;
 }
 
+// In a carrier impact retain the velocity along the plating and rebound
+// away from it. Use a full 3D normal, including at the roof and keel.
+function carrierContact(state, previous, dt) {
+  const hit = battleTrace(previous, state, BATTLE_FIGHTER_RADIUS);
+  const wasTouching = state.tubeContact;
+  state.tubeContact = Boolean(hit);
+  if (hit) {
+    const { nx, ny, nz } = hit;
+    const vx = (state.x - previous.x) / dt;
+    const vy = (state.altitude - previous.y) / dt;
+    const vz = (state.z - previous.z) / dt;
+    const approach = Math.max(0, -(vx * nx + vy * ny + vz * nz));
+    const clearance = { x: hit.x + nx, y: hit.y + ny, z: hit.z + nz };
+    // A sloped bevel can meet a second solid at a corner. Back up along
+    // the incoming path if a normal offset would put the wings inside it.
+    if (hit.t > 0 && battleTrace(clearance, clearance, BATTLE_FIGHTER_RADIUS)) {
+      const time = Math.max(0, hit.t * dt - 1 / Math.max(1, Math.hypot(vx,vy,vz)));
+      clearance.x = previous.x + time * vx;
+      clearance.y = previous.y + time * vy;
+      clearance.z = previous.z + time * vz;
+    }
+    state.x = clearance.x;
+    state.altitude = clearance.y;
+    state.z = clearance.z;
+    if (!wasTouching && !(state.contactCooldown > 0)) {
+      const side = nx * Math.cos(state.heading) - nz * Math.sin(state.heading);
+      const along = nx * Math.sin(state.heading) + nz * Math.cos(state.heading);
+      const up = ny * Math.cos(state.pitch) - along * Math.sin(state.pitch);
+      const amount = 10 + 30 * Math.min(1, approach / MAX_SPEED);
+      damage(state, amount, 'HULL IMPACT', -side, -up, false);
+    }
+    state.contactCooldown = 0.25;
+    const impulse = approach * 1.42;
+    const dx = vx + impulse * nx, dy = vy + impulse * ny, dz = vz + impulse * nz;
+    const horizontal = Math.hypot(dx,dz);
+    const speed = Math.hypot(horizontal,dy);
+    if (speed > 0.01 && !state.crashState) {
+      const inverted = Math.cos(state.pitch) < 0;
+      if (horizontal > 0.01) {
+        state.heading = (Math.atan2(dx,dz) + (inverted ? 3 : 2) * Math.PI) % (Math.PI*2);
+      }
+      state.pitch = Math.atan2(dy, inverted ? -horizontal : horizontal);
+    }
+    state.speed = Math.min(flightSpeedLimit(state), speed * IMPACT_SPEED_FACTOR);
+    state.lateralSpeed = state.verticalSpeed = state.slipstreamBoost = 0;
+  }
+  state.boundaryContact = Math.abs(state.x) >= BATTLE_EXTENT || Math.abs(state.z) >= BATTLE_EXTENT
+    || Math.abs(state.altitude) >= BATTLE_EXTENT;
+  if (state.boundaryContact) {
+    state.x = clamp(state.x, 1-BATTLE_EXTENT, BATTLE_EXTENT-1);
+    state.z = clamp(state.z, 1-BATTLE_EXTENT, BATTLE_EXTENT-1);
+    state.altitude = clamp(state.altitude, 1-BATTLE_EXTENT, BATTLE_EXTENT-1);
+    state.speed = state.lateralSpeed = state.verticalSpeed = state.slipstreamBoost = 0;
+  }
+  state.clearance = state.altitude;
+}
+
 function updateFlight(state, input, delta, leader = null, multiplayer = false, course = null, directionalDodge = true, shieldMsAtStepEnd, nitroMsAtStepEnd) {
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
+  if (course?.battle) state.battle = true;
   // Online pilots and bots use the same absolute expiry as the hit events.
   if (shieldMsAtStepEnd != null) state.shieldRemainingMs = Math.max(0, shieldMsAtStepEnd);
   else if (state.shieldRemainingMs > 0) {
@@ -5443,8 +7524,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
   const steering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
-  state.heading = (state.heading + input.yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
-  state.pitch = clamp(state.pitch + input.pitch * 0.42 * dt * steering, -MAX_PITCH, MAX_PITCH);
+  const yaw = course?.battle && Math.cos(state.pitch) < 0 ? -input.yaw : input.yaw;
+  state.heading = (state.heading + yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
+  state.pitch = flightPitch(state.pitch + input.pitch * 0.42 * dt * steering, course?.battle);
   const quickDodge = directionalDodge || course?.version >= 3;
   const strafeResponse = quickDodge ? MULTIPLAYER_DODGE_RESPONSE : MULTIPLAYER_STRAFE_RESPONSE;
   const lateralLimit = directionalDodge ? DODGE_SPEED : quickDodge ? PRIOR_DODGE_SPEED : LATERAL_SPEED;
@@ -5454,7 +7536,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.lateralSpeed += (input.strafe * lateralLimit - state.lateralSpeed) * dodgeBlend;
   state.verticalSpeed = previousLift + (lift * lateralLimit - previousLift) * dodgeBlend;
   if (lift === 0 && Math.abs(state.verticalSpeed) < 0.01) state.verticalSpeed = 0;
-  if (multiplayer && state.tubeContact) {
+  if (multiplayer && !course?.battle && state.tubeContact) {
     // The steering and drift controls can point outwards again on the very
     // next tick. Keep the escape angle until the craft clears the contact.
     const inward = { x: 0, y: 0, z: 0 };
@@ -5462,15 +7544,21 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
   const forwardSpeed = state.speed * Math.cos(state.pitch);
   const travel = moveHorizontally(state, forwardSpeed, dt, multiplayer);
-  state.altitude = Math.min(state.altitude + (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel, 4200);
-  if (state.altitude === 4200) state.verticalSpeed = Math.min(0, state.verticalSpeed);
+  state.altitude += (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel;
+  if (course?.battle) {
+    state.contactCooldown = Math.max(0, (state.contactCooldown ?? 0) - dt);
+    if (dt > 0) carrierContact(state, previous, dt);
+  } else if (state.altitude >= 4200) {
+    state.altitude = 4200;
+    state.verticalSpeed = Math.min(0, state.verticalSpeed);
+  }
   // In multiplayer the tube itself is the terrain, including its floor.
   const hitGround = !multiplayer && dt > 0 && clipMotionAtGround(state, previous, GROUND_CLEARANCE);
-  const tubeImpact = multiplayer && dt > 0 ? clipMotionAtTube(state, previous, course) : null;
+  const tubeImpact = multiplayer && !course?.battle && dt > 0 ? clipMotionAtTube(state, previous, course) : null;
   const hitBoundary = travel < 1 && !hitGround && !tubeImpact;
   const atBoundary = Math.abs(state.x) === FLIGHT_EXTENT_X
     || Math.abs(state.z) === (multiplayer ? MULTIPLAYER_EXTENT_Z : FLIGHT_EXTENT_Z);
-  state.boundaryContact = hitBoundary || (state.boundaryContact && atBoundary);
+  if (!course?.battle) state.boundaryContact = hitBoundary || (state.boundaryContact && atBoundary);
   if (hitBoundary) {
     state.speed = 0;
     state.lateralSpeed = 0;
@@ -5483,6 +7571,9 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const brakingKick = clamp(-acceleration / BRAKING, 0, 1) * 7;
   const targetFov = BASE_FOV + state.speed / MAX_SPEED * 18 + accelerationKick - brakingKick;
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
+  const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
+  state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
+  if (course?.battle) return;
   state.clearance = multiplayer ? tubeClearance(state.x, state.altitude, state.z, null, course)
     : state.altitude - flightGround(state)(state.x, state.z);
   const racingAI = Number.isFinite(state.aiProgress);
@@ -5515,8 +7606,6 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   } else {
     state.trackOffset = Math.abs(state.x - (multiplayer && course ? multiplayerTubeCenterline(state.z, course).x : trackX(state.z)));
   }
-  const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
-  state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
   // The rim and tube can overlap. Slow the ship only once for that contact.
   const hitRim = dt > 0 && !state.crashState && updateRings(state, previous, multiplayer, course);
   if (tubeImpact && !wasTouchingTube && !hitRim) {
@@ -6366,6 +8455,11 @@ function createFlightAudio(document, window) {
     }
     if (!combat?.shots || !pilotId) return;
     for (const shot of combat.shots) {
+      if (shot.defense && shot.targetId === pilotId) {
+        if (!seen.has(shot.id) && combat.time - shot.startTime < 400) play('laser', 0.48);
+        seen.set(shot.id, true);
+        continue;
+      }
       if (shot.shooterId !== pilotId) continue;
       const missile = shot.kind === 'missile';
       const struck = Boolean(shot.hitShip || shot.struck || shot.hits?.size);
@@ -6986,6 +9080,8 @@ return {standardCraftModel, normalizeCraftModelId, craftModelFor};
 })();
 
 const gameRenderer = (() => {
+const { drawBattleSpace } = battleArt;
+const { BATTLE_CARRIERS, battleTrace } = battleWorld;
 const { AI_GATE_COUNT, AI_LAP_LENGTH, aiCoursePoint, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight, trackX } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
 const TAU = Math.PI * 2;
@@ -7523,7 +9619,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, ownCraft = null, laserShots = [], lockedTargetId = null, serverTime, crown = null,
     racePortals = NO_RACE_OBJECTS, racePowerups = NO_RACE_OBJECTS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
-    rearTargets, trackDetailReduced = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS, armedMines = NO_RACE_OBJECTS,
+    battle = null, rearTargets, trackDetailReduced = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS, armedMines = NO_RACE_OBJECTS,
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
@@ -7615,7 +9711,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
           bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer,
         { laserShots, mineBlasts, armedMines, serverTime, racePortals, racePowerups: rearMines, portalRoomId, portalReveal: reveal, course: activeCourse,
-          craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets, trackDetailReduced, localCombat });
+          craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets, trackDetailReduced, localCombat, battle });
         visibleRearLockId = rearRenderer.rearLockId;
       }
     }
@@ -7632,8 +9728,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (Math.abs(roadRange - roadTarget) < 1) roadRange = roadTarget;
     if (Math.abs(gateRange - gateTarget) < 1) gateRange = gateTarget;
     const terrainFadeStart = terrainRange * 0.74;
-    const rivalRange = Math.min(15500, gateRange);
-    const gateDrawRange = multiplayer && !rearView ? 12000 : racingAI ? Math.min(10000, gateRange) : gateRange;
+    const rivalRange = battle ? (rearView ? REAR_VIEW_RANGE : 10500) : Math.min(15500, gateRange);
+    const gateDrawRange = (battle || multiplayer) && !rearView ? 12000 : racingAI ? Math.min(10000, gateRange) : gateRange;
     const runeCache = multiplayer ? multiplayerRuneCache : soloRuneCache;
     frameNumber += 1;
     if (eyeMultiplayer !== multiplayer) terrainChunks.clear();
@@ -7657,7 +9753,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const sinRoll = Math.sin(ship.bank);
     const cosRoll = Math.cos(ship.bank);
     const nextBackgroundKey = [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
-      qualityLevel, width, height, ratio, terrainRange, roadRange, gateRange, Boolean(multiplayer),
+      qualityLevel, width, height, ratio, terrainRange, roadRange, gateRange, Boolean(multiplayer), Boolean(battle),
       multiplayer && trackDetailReduced].join('|');
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
     else {
@@ -7667,7 +9763,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       repeatedBackground = 0;
     }
     const useBackground = backgroundBitmap !== null;
-    const drawScenery = !lightMirror && !useBackground;
+    const drawScenery = !battle && !lightMirror && !useBackground;
 
     function cameraPoint(x, y, z, target = {}) {
       const dx = x - ship.x;
@@ -7740,6 +9836,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     context.rotate(ship.bank);
     context.translate(-width / 2, -middleY);
 
+    if (battle) {
+      context.save();
+      drawBattleSpace({ ctx: context, width, height, cameraPoint, perspective, ship, focal, battle, rearView, qualityLevel });
+      context.restore();
+    }
     if (drawScenery && !multiplayer) {
       const sky = context.createLinearGradient(0, horizon - height, 0, horizon + 50);
       sky.addColorStop(0, '#07111e');
@@ -8331,6 +10432,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     function visibleScenePoint(x, y, z, reuseRay = false) {
+      if (battle) return !battleTrace(ship, {x,y,z});
       if (multiplayer) return visibleTubePoint(x, y, z, reuseRay);
       const distance = Math.hypot(x - ship.x, z - ship.z);
       const samples = Math.max(1, Math.ceil(distance / 120));
@@ -8575,7 +10677,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       if (opacity <= 0) return;
       const screen = { x, y, depth, radius, opacity };
-      const clear = multiplayer || repair
+      const clear = multiplayer || (repair && !battle)
         ? visible(gate, screen) : visibleScenePoint(gate.x, gate.y, gate.z);
       if (clear) gates.push({ gate, screen, centre, armed, isPickup: true, repair });
     }
@@ -8588,7 +10690,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       addPickup(rune, true);
     }
-    for (let index = firstGate; index <= lastGate; index += 1) {
+    for (let index = firstGate; !battle && index <= lastGate; index += 1) {
       if (racingAI) {
         addGate(aiRingAt(index), (index % AI_GATE_COUNT + AI_GATE_COUNT) % AI_GATE_COUNT);
       } else {
@@ -8611,6 +10713,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
     if (!lightMirror && (multiplayer || localCombat)) {
       for (const powerup of racePowerups) {
+        if (battle && powerup.kind === 'repair') { addPickup(powerup, true); continue; }
         if (!Object.hasOwn(POWERUP_STYLE, powerup.kind) || ![powerup.x, powerup.y, powerup.z, powerup.radius].every(Number.isFinite)
           || powerup.radius <= 0) continue;
         addPickup(powerup, false);
@@ -8640,7 +10743,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const craftDetail = lightMirror || (modelQuality === 0 && trackDetailReduced) ? null
       : modelQuality === 2 ? HIGH_CRAFT_DETAIL
       : trackDetailReduced || qualityLevel === 0 || modelQuality === 0 ? MOBILE_CRAFT_DETAIL : MEDIUM_CRAFT_DETAIL;
-    function drawCraft(craft, model, centre, screen, label, human, locked) {
+    function drawCraft(craft, model, centre, screen, label, human, locked, team) {
       const yawSin = Math.sin(craft.heading);
       const yawCos = Math.cos(craft.heading);
       const pitchSin = Math.sin(craft.pitch);
@@ -8780,10 +10883,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
           const tagX = clamp(screen.x, tagWidth / 2 + 8, width - tagWidth / 2 - 8);
           context.fillStyle = '#10202bdd';
           context.fillRect(tagX - tagWidth / 2, tagY - 8, tagWidth, 15);
-          context.strokeStyle = human ? '#91dcff' : '#e8bc79';
+          context.strokeStyle = team === 'red' ? '#ff6b6b' : team || human ? '#91dcff' : '#e8bc79';
           context.lineWidth = 0.8;
           context.strokeRect(tagX - tagWidth / 2, tagY - 8, tagWidth, 15);
-          context.fillStyle = human ? '#d8f5ff' : '#ffe1a4';
+          context.fillStyle = team === 'red' ? '#ffb2ac' : team || human ? '#d8f5ff' : '#ffe1a4';
           context.fillText(label, tagX, tagY, tagWidth - 10);
           if (crown && craft === crownedCraft && tagY > 29) {
             const amount = String(crown.points);
@@ -8838,7 +10941,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const sideNormal = Math.sqrt(1 + sideLimit * sideLimit);
     const topNormal = Math.sqrt(1 + topLimit * topLimit);
     const bottomNormal = Math.sqrt(1 + bottomLimit * bottomLimit);
-    function addCraft(craft, name, human = false, locked = false, modelId = craft?.modelId) {
+    function addCraft(craft, name, human = false, locked = false, modelId = craft?.modelId, team) {
       if (!craft || !Number.isFinite(craft.x) || !Number.isFinite(craft.z) || !Number.isFinite(craft.altitude)
         || !Number.isFinite(craft.heading) || !Number.isFinite(craft.pitch)
         || !Number.isFinite(craft.bank) || !Number.isFinite(craft.speed)) return;
@@ -8854,19 +10957,31 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         || vertical > depth * bottomLimit + radius * bottomNormal) return;
       if (!visibleScenePoint(craft.x, craft.altitude, craft.z)) return;
       const label = !rearView && name && depth < 10000 ? pilotLabel(name) : null;
-      gates.push({ craft, model, centre, label, human, locked, screen: perspective(centre) });
+      gates.push({ craft, model, centre, label, human, locked, team, screen: perspective(centre) });
       return centre;
     }
     addCraft(rival, 'AI');
     addCraft(ownCraft, null, true);
     let lockedCentre;
+    let lockRadius = 80;
+    if (battle && !rearView && lockedTargetId) {
+      for (const carrier of BATTLE_CARRIERS) {
+        const core = carrier.targets.find(target => target.id === lockedTargetId);
+        if (!core) continue;
+        const centre = cameraPoint(core.x, core.y, core.z);
+        if (centre.depth > NEAR_PLANE && !battleTrace(ship, core)) {
+          lockedCentre = centre;
+          lockRadius = core.radius;
+        }
+      }
+    }
     let rearLockDistance = Infinity;
     if (rearView) visibleRearLockId = null;
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
       if (!pilot?.ship || pilot.ship === localShip) continue;
       const locked = !rearView && pilot.id === lockedTargetId;
       if (crown?.id === pilot.id) crownedCraft = pilot.ship;
-      const centre = addCraft(pilot.ship, pilot.name, multiplayer, locked, pilot.modelId ?? pilot.ship.modelId);
+      const centre = addCraft(pilot.ship, pilot.name, multiplayer || Boolean(battle), locked, pilot.modelId ?? pilot.ship.modelId, pilot.team);
       if (centre && locked) lockedCentre = centre;
       if (!rearView || (!multiplayer && !localCombat) || !centre) continue;
       const candidate = rearTargets?.find(target => target.id === pilot.id);
@@ -8883,7 +10998,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     let routeVisible = false;
     for (const object of gates) {
       if (object.craft) {
-        drawCraft(object.craft, object.model, object.centre, object.screen, object.label, object.human, object.locked);
+        drawCraft(object.craft, object.model, object.centre, object.screen, object.label, object.human, object.locked, object.team);
         continue;
       }
       const { gate, index, isPortal, screen } = object;
@@ -9225,9 +11340,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.stroke();
     }
 
-    function drawLaserBolt(bolt, elapsed, boltEnd) {
+    function drawLaserBolt(bolt, elapsed, boltEnd, defense) {
       const tipTime = Math.min(elapsed, boltEnd) / 1000;
-      const trail = Math.min(LASER_TRAIL_MS / 1000, LASER_TRAIL_METRES / Math.hypot(bolt.vx, bolt.vy, bolt.vz));
+      const trail = Math.min(defense ? .11 : LASER_TRAIL_MS / 1000, LASER_TRAIL_METRES / Math.hypot(bolt.vx, bolt.vy, bolt.vz));
       const fade = clamp((boltEnd + LASER_TRAIL_MS - elapsed) / LASER_TRAIL_MS, 0, 1);
       if (!fade) return;
       const tailTime = Math.max(0, tipTime - trail * fade);
@@ -9238,8 +11353,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (!line && !screenTip) return;
       context.globalAlpha = fade;
       if (line) {
-        context.lineWidth = rearView ? 2 : 3.5;
-        context.strokeStyle = LASER_EDGE;
+        context.lineWidth = rearView ? 2 : defense ? 6 : 3.5;
+        context.strokeStyle = defense ? '#ff395f' : LASER_EDGE;
         context.stroke();
         context.lineWidth = rearView ? 0.9 : 1.5;
         context.strokeStyle = LASER_CORE;
@@ -9248,7 +11363,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if (screenTip) {
         context.fillStyle = LASER_CORE;
         context.beginPath();
-        context.arc(screenTip.x, screenTip.y, clamp(focal * 2 / tip.depth, 0.8, rearView ? 2 : 4), 0, TAU);
+        context.arc(screenTip.x, screenTip.y, clamp(focal * (defense ? 5 : 2) / tip.depth, 0.8, rearView ? 2 : defense ? 7 : 4), 0, TAU);
         context.fill();
       }
       context.globalAlpha = 1;
@@ -9408,7 +11523,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         const effectTime = shot.wallImpact || shot.hitShip || shot.flight?.wallImpact ? MISSILE_IMPACT_MS : LASER_TRAIL_MS;
         if (elapsed < 0 || serverTime > shot.endTime + effectTime) continue;
         if (shot.kind === 'missile') drawMissile(shot);
-        else for (const bolt of shot.bolts ?? []) drawLaserBolt(bolt, elapsed, (bolt.endTime ?? shot.endTime) - shot.startTime);
+        else for (const bolt of shot.bolts ?? []) drawLaserBolt(bolt, elapsed, (bolt.endTime ?? shot.endTime) - shot.startTime, shot.defense);
       }
       context.restore();
     }
@@ -9416,7 +11531,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (lockedCentre) {
       const { side, up, depth } = lockedCentre;
       const { x, y } = rolledPoint(side, up, depth);
-      const half = rearView ? clamp(focal * 55 / depth + 5, 6, 16) : clamp(focal * 80 / depth + 8, 16, 100);
+      const half = rearView ? clamp(focal * 55 / depth + 5, 6, 16) : clamp(focal * lockRadius / depth + 8, 16, 100);
       const arm = clamp(half * 0.48, rearView ? 3 : 5, rearView ? 7 : 15);
       context.save();
       context.strokeStyle = '#ffd278';
@@ -10208,7 +12323,7 @@ function createAICombat(initialAggression = 3) {
   };
 }
 
-return {createAICombat};
+return {nose, muzzle, impactDirection, createAICombat};
 })();
 
 const aiRunesModule = (() => {
@@ -11065,7 +13180,7 @@ function trajectoryPose(history, time, transforms = TRANSFORMS, coast = false) {
       const amount = Math.max(0, Math.min(1, (time - before.time) / Math.max(1, after.time - before.time)));
       const pose = {};
       for (const key of transforms) {
-        const difference = key === 'heading' ? headingDifference(before.ship[key], after.ship[key]) : after.ship[key] - before.ship[key];
+        const difference = (key === 'heading' || key === 'pitch') ? headingDifference(before.ship[key], after.ship[key]) : after.ship[key] - before.ship[key];
         pose[key] = before.ship[key] + difference * amount;
       }
       const state = (amount === 1 ? after : before).ship;
@@ -11218,7 +13333,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
   }
 
   function receiveCombat(current, combat, sentAt, receivedAt) {
-    if (!current.laserCombat || !combat || !Number.isFinite(combat.time) || combat.time <= current.combatTime) return;
+    if ((!current.laserCombat && !current.battle) || !combat || !Number.isFinite(combat.time) || combat.time <= current.combatTime) return;
     // A low-latency round trip reduces clock error when the connection jitters.
     // Limit subsequent corrections so a bolt never moves backwards on screen.
     const rtt = receivedAt - sentAt;
@@ -11248,7 +13363,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     } else {
       current.combat = combat;
     }
-    for (const hit of combat.hits) {
+    for (const hit of combat.hits ?? []) {
       if (hit.id > current.laserAck) current.pendingHits.set(hit.id, hit);
     }
     onCombat?.();
@@ -11256,6 +13371,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
 
   function accept(snapshot, sentAt = performance.now()) {
     const receivedAt = performance.now();
+    if (session.battle) {
+      // Battle's cockpit is predicted locally. Buffer only remote fighters,
+      // using exactly the same history and extrapolation as other rooms.
+      snapshot.players = snapshot.battle.pilots;
+      session.battleFire = session.battleFire.filter(([sequence]) => sequence > snapshot.fireAck);
+    }
     // Request midpoints estimate snapshot time without clock synchronization
     // or requiring a new server build during rolling deployments.
     const sampleTime = (sentAt + receivedAt) / 2;
@@ -11310,7 +13431,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       }
       // Version 2 omits unchanged histories only after we acknowledge them.
       const previous = player?.target;
-      if (!session.poseRelay) {
+      if (!session.poseRelay && !session.battle) {
         for (const key of RING_LISTS) ship[key] = ship[key] === undefined ? previous?.[key] || new Set() : new Set(ship[key]);
       }
       const elapsed = previousFrame ? Math.max(0.05, (poseTime - previousFrame.time) / 1000) : 0;
@@ -11343,7 +13464,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         const transforms = session.poseRelay ? RELAY_TRANSFORMS : TRANSFORMS;
         const poseChanged = transforms.some(key => previous[key] !== ship[key]) || previous.crashState !== ship.crashState;
         needsFrame ||= poseChanged || ['score', 'hull', 'speed', 'damageFlash', 'boundaryContact', 'tubeContact', 'motionBlocked'].some(key => previous[key] !== ship[key]);
-        changed ||= previous.crashState !== ship.crashState || (!session.poseRelay && RING_LISTS.some(key =>
+        changed ||= previous.crashState !== ship.crashState || (!session.poseRelay && !session.battle && RING_LISTS.some(key =>
           previous[key] !== ship[key] && (previous[key].size !== ship[key].size || [...ship[key]].some(value => !previous[key].has(value))),
         ));
         player.target = ship;
@@ -11392,7 +13513,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         changed = true;
       }
     }
-    receiveCombat(session, snapshot.combat, sentAt, receivedAt);
+    receiveCombat(session, snapshot.battle?.combat ?? snapshot.combat, sentAt, receivedAt);
     // Rune durations were measured when the server sent this pose. Don't
     // extend their protection by the network delay or the combat replay buffer.
     const measuredAt = Number.isFinite(snapshot.combat?.time) && Number.isFinite(session.combatOffset)
@@ -11411,7 +13532,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
   }
 
   function scheduleSync(current) {
-    if (current !== session || current.committing) return;
+    if (current !== session || current.committing || current.latest?.battle?.winner) return;
     clearTimeout(timer);
     const limit = !document.hidden && current.transportVersion === 2 ? MAX_IN_FLIGHT : 1;
     if (current.pending >= limit) return;
@@ -11453,6 +13574,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         body.input = current.directionalDodge && lift ? { ...input, lift } : input;
       }
       if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
+      if (current.battle) {
+        current.lastBattleSync = began;
+        body.battleFire = current.battleFire;
+      }
       if (current.laserCombat && current.laserAck > 0) body.laserAck = current.laserAck;
       if (current.lethalHit && body.pose?.crashState) body.lethalHit = current.lethalHit;
       if (current.portalEnabled && current.portalAck > 0) body.portalAck = current.portalAck;
@@ -11628,7 +13753,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
   async function entryOrigin(action, body, signal) {
     if (!dual) return primary;
     if (body.code || (action === 'quick-start' && !(body.matchmaking && body.botCount === 5))) {
-      const lookup = action === 'join' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
+      const lookup = action === 'join' || action === 'battle-open' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
       // A fresh pilot should find a waiting group on the fallback region.
       // If both pools are empty, simultaneous starts should pick the same host.
       const search = body.matchmaking ? data => data.invitation?.matchmaking && data.invitation.phase === 'waiting'
@@ -11711,7 +13836,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
             }
           }
           if (body.code) {
-            const lookup = action === 'join' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
+            const lookup = action === 'join' || action === 'battle-open' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
             const room = await probe(alternate, lookup, signal, DISCOVERY_TIMEOUT_MS);
             if (!room.exists && room.invitation?.code !== body.code) throw error;
           }
@@ -11761,7 +13886,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       throw Object.assign(new Error('Update Helios to use this room’s tube.'), { status: 409 });
     }
     const poseRelay = Boolean(readPose && snapshot.poseRelay === true);
-    const ownPilot = snapshot.players.find(player => player.id === playerId);
+    const ownPilot = snapshot.battle ?? snapshot.players.find(player => player.id === playerId);
     if (session) leave();
     preferred = origin;
     verifiedAt = performance.now();
@@ -11770,6 +13895,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       origin, name: ownPilot?.name, pilotKey, resumeKey, resumeId, botSkill: snapshot.botSkill, botAggression: snapshot.botAggression,
       token, playerId, code: snapshot.code, modelId: ownPilot?.modelId, tubeCourse, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
       pending: 0, sequence: 0, lastSuccessfulPoll: 0, failedPolls: 0, controller: new AbortController(),
+      battle: Boolean(snapshot.battle), battleFire: [],
       transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
       lastRevision: snapshot.revision || 0,
       poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
@@ -11808,6 +13934,18 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     const { token, origin } = session;
     reset();
     void call('leave', { token }, { origin }).catch(() => {});
+  }
+
+  function requestBattleUpdate(fire) {
+    if (!session?.battle || session.latest?.battle?.winner) return;
+    for (const weapon of fire) {
+      if (session.battleFire.length >= 16) break;
+      session.battleFire.push([++session.shotSequence, weapon]);
+    }
+    // A short key tap or trigger press can fit between regular updates.
+    // Flush at most once per physics step, including on high-refresh screens.
+    session.nextSync = Math.min(session.nextSync, (session.lastBattleSync ?? 0) + 1000 / 60);
+    scheduleSync(session);
   }
 
   async function startRace() {
@@ -11932,7 +14070,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         const predicted = extrapolatePose(player.coastFrom, displayTime, true);
         player.correction = { began: now, x: predicted.x - desired.x, z: predicted.z - desired.z,
           altitude: predicted.altitude - desired.altitude, heading: headingDifference(desired.heading, predicted.heading),
-          pitch: predicted.pitch - desired.pitch, bank: predicted.bank - desired.bank };
+          pitch: headingDifference(desired.pitch, predicted.pitch), bank: predicted.bank - desired.bank };
         player.coastFrom = null;
       }
       if (player.correction) {
@@ -11956,7 +14094,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       for (const key of transforms) {
         const from = player.ship[key];
         const to = desired[key];
-        const difference = key === 'heading' ? headingDifference(from, to) : to - from;
+        const difference = (key === 'heading' || key === 'pitch') ? headingDifference(from, to) : to - from;
         const tolerance = key === 'heading' || key === 'pitch' || key === 'bank' ? 0.0001 : 0.01;
         changing ||= Math.abs(difference) > tolerance;
         player.ship[key] = Math.abs(difference) > tolerance ? from + difference * blend : to;
@@ -11993,6 +14131,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     get modelId() { return session?.modelId; },
     get code() { return session?.code; },
     status,
+    // Keep racing UI callbacks and battle UI callbacks independent. The
+    // new room retains this transport's request implementation and regions.
+    battleConnection: options => createMultiplayer({ ...options, request, apiOrigin: primary, fallbackOrigin: secondary }),
+    openBattle: (body, options) => enter('battle-open', body, options),
+    requestBattleUpdate,
     quickStatus: options => invitationStatus('quick', options),
     roomStatus: (code, options) => invitationStatus(`room-status?code=${encodeURIComponent(code)}`, options),
     quickStart: (name, expectedCode = null, bots, { signal, matchmaking = false } = {}) => enter('quick-start',
@@ -12010,7 +14153,983 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
 return {MULTIPLAYER_API_ORIGIN, MULTIPLAYER_FALLBACK_ORIGIN, MISSILE_IMPACT_MS, createMultiplayer};
 })();
 
+const battleSim = (() => {
+const {
+  ARROW_STEERING_SCALE, DODGE_SPEED, MAX_HULL, MINE_BLAST_MS, NITRO_DURATION_MS, POWERUP_DURATION_MS,
+  REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL,
+  applyLaserHit, applyMineHit, applyMissileHit, clamp, createFlightState, findSlipstreamLeader,
+  frontReloadBonusMs, mineBlast, mineImpact, runeContact, updateFlight,
+} = gameFlight;
+const { impactDirection, muzzle, nose } = aiCombatModule;
+const { BATTLE_CARRIERS, BATTLE_DISTANCE, BATTLE_FIGHTER_RADIUS, battleSpawn, battleTrace, inBattleHangar } = battleWorld;
+// The same simulation runs in a solo tab and in a server room. Time is in
+// milliseconds except for the fixed physics step, which is in seconds.
+const ARENA = { battle: true };
+const TEAM_SIZE = 6;
+const BOT_LIVES = 10;
+const RESPAWN_MS = 3000;
+const LASER_SPEED = 39000;
+const GUN_SPEED = 5400;
+const GUN_RELOAD_MS = 800;
+const MISSILE_SPEED = 12500;
+const LASER_GAP = 160;
+const LASER_LIFETIME = 8000 / LASER_SPEED * 1000;
+const MISSILE_LIFETIME = 850;
+const MISSILE_TERMINAL_RANGE = 2800;
+const MISSILE_CLOSE_RANGE = 650;
+const MISSILE_CLOSE_FACING = Math.cos(22 * Math.PI / 180);
+const LOCK_RANGE = 7000;
+const RUNE_INTERVAL = 2400;
+const RUNE_RANGE = 3200;
+const RUNE_SPEED = 165;
+const RUNE_TYPES = ['shield', 'nitro', 'repair', 'mine', 'overdrive', 'repair'];
+const BOT_NAMES = {
+  blue: ['Orion', 'Nova', 'Atlas', 'Lyra', 'Vega', 'Rigel'],
+  red: ['Sirius', 'Echo', 'Argo', 'Juno', 'Helix', 'Mira'],
+};
+const NODES = BATTLE_CARRIERS.flatMap(base => base.targets.map(node => ({
+  id: node.id, team: base.team, ship: node, radius: node.radius,
+  carrier: true, internal: node.internal,
+})));
+const BASES = Object.fromEntries(BATTLE_CARRIERS.map(base => [base.team, base]));
+const active = pilot => pilot && !pilot.ship.crashState && pilot.ship.hull > 0;
+const level = value => clamp(Math.round(Number(value) || 3), 1, 5);
+
+function launch(battle, pilot) {
+  if (pilot.bot) pilot.reserve--;
+  pilot.ship = Object.assign(createFlightState(), battleSpawn(pilot.team, pilot.slot), {
+    damageParticipants: TEAM_SIZE, overdriveRemainingMs: 0,
+    score: pilot.stats.killPoints + pilot.stats.actionPoints,
+  });
+  pilot.ship.clearance = pilot.ship.altitude;
+  pilot.life = { stats: pilot.stats, kills: 0 };
+  pilot.last = { laser: -Infinity, missile: -Infinity, rear: -Infinity };
+  pilot.burst = pilot.pickup = pilot.hit = null;
+  pilot.respawnAt = 0;
+  pilot.launchedAt = battle.time;
+  pilot.attackAt = battle.time + 1400 + 241 * pilot.slot;
+  pilot.retreat = false;
+  pilot.lock = null;
+  pilot.rear = [];
+}
+
+function newPilot(battle, team, slot, human = null) {
+  const pilot = {
+    id: 'p' + ++battle.serial, team, slot, bot: !human, reserve: BOT_LIVES,
+    name: human?.name || BOT_NAMES[team][slot],
+    modelId: human?.modelId || String(1 + (slot + (team === 'red' ? 3 : 0)) % TEAM_SIZE).padStart(2, '0'),
+    stats: { kills: 0, deaths: 0, carrierDamage: 0, shotsFired: 0, hitsDealt: 0, hitsReceived: 0,
+      killPoints: 0, actionPoints: 0 },
+  };
+  launch(battle, pilot);
+  return pilot;
+}
+
+function createBattle({ botSkill, botAggression } = {}) {
+  const battle = {
+    time: 0, serial: 0, skill: level(botSkill), aggression: level(botAggression),
+    winner: null, hp: { blue: 100, red: 100 }, players: [], shots: [], mineBlasts: [],
+    runes: [], wave: 0, nextWave: 0,
+    defenses: BATTLE_CARRIERS.flatMap(base => base.guns.map((gun, index) =>
+      ({ base, gun, index, targetId:null, readyAt:0 }))),
+  };
+  for (const { team } of BATTLE_CARRIERS) {
+    for (let slot = 0; slot < TEAM_SIZE; slot++) battle.players.push(newPilot(battle, team, slot));
+  }
+  return battle;
+}
+
+function joinBattle(battle, { team, name = 'Pilot', modelId = '01' } = {}) {
+  if (battle.winner) return null;
+  const seats = battle.players.filter(p => p.bot);
+  if (team !== 'red' && team !== 'blue') {
+    team = seats.filter(p => p.team === 'blue').length * 2 >= seats.length ? 'blue' : 'red';
+  }
+  // Fill the central bays first for a clear view of the other broadside.
+  const bot = [2, 3, 1, 4, 0, 5].map(slot => seats.find(p => p.team === team && p.slot === slot)).find(Boolean);
+  if (!bot) return null;
+  const pilot = newPilot(battle, team, bot.slot, { name, modelId });
+  // Pause the replaced slot rather than minting ten new lives every time
+  // a human leaves. A bot already on the field keeps its hull and location.
+  pilot.relief = bot;
+  battle.players[battle.players.indexOf(bot)] = pilot;
+  return pilot.id;
+}
+
+function leaveBattle(battle, id) {
+  const index = battle.players.findIndex(p => p.id === id && !p.bot);
+  if (index === -1) return;
+  const bot = battle.players[index].relief;
+  bot.burst = bot.lock = null;
+  bot.rear = [];
+  battle.players[index] = bot;
+}
+
+function scan(battle, pilot) {
+  pilot.lock = null;
+  pilot.rear = [];
+  if (!active(pilot)) return;
+  const from = pilot.ship;
+  const facing = nose(from);
+  const sy = Math.sin(from.heading), cy = Math.cos(from.heading);
+  const sp = Math.sin(from.pitch), cp = Math.cos(from.pitch);
+  const sb = Math.sin(from.bank), cb = Math.cos(from.bank);
+  function consider(target) {
+    if (target.team === pilot.team || (!target.carrier && !active(target))) return;
+    const dx = target.ship.x - from.x;
+    const dy = target.ship.altitude - from.altitude;
+    const dz = target.ship.z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance < BATTLE_FIGHTER_RADIUS || distance > LOCK_RANGE) return;
+    const depth = dx * facing.x + dy * facing.y + dz * facing.z;
+    if (depth >= distance * Math.SQRT1_2) {
+      if (distance >= (pilot.lock?.distance ?? Infinity) || battleTrace(from, target.ship)) return;
+      pilot.lock = { id: target.id, distance, missile: true, carrier: !!target.carrier, internal: !!target.internal };
+    } else if (!target.carrier && -depth > BATTLE_FIGHTER_RADIUS + 4 && -depth < REAR_VIEW_RANGE) {
+      const side = dz * sy - dx * cy;
+      const up = dy * cp - (dx * sy + dz * cy) * sp;
+      if (2 * REAR_VIEW_HORIZONTAL_FOCAL * Math.abs(side * cb - up * sb) > -depth
+        || 2 * REAR_VIEW_VERTICAL_FOCAL * Math.abs(up * cb + side * sb) > -depth
+        || battleTrace(from, target.ship)) return;
+      pilot.rear.push({ id: target.id, distance, missile: true });
+    }
+  }
+  for (const p of battle.players) consider(p);
+  for (const node of NODES) consider(node);
+  pilot.rear.sort((a, b) => a.distance - b.distance);
+}
+
+function ready(pilot, weapon) {
+  const boosted = pilot.ship.overdriveRemainingMs > 0;
+  if (weapon === 'rear') return pilot.last.rear + (boosted ? 300 : 2000);
+  const laser = weapon === 'laser';
+  const reload = boosted ? (laser ? LASER_GAP : 500) : (laser ? 1000 : 2000) + frontReloadBonusMs(TEAM_SIZE);
+  return pilot.last[weapon] + reload;
+}
+
+function targetById(battle, id) {
+  return battle.players.find(p => p.id === id && active(p)) ?? NODES.find(n => n.id === id);
+}
+
+// As in Multiplayer, predict a straight-line intercept, capping missile
+// lead at 0.2 seconds. A wall contact interrupts the motion estimate.
+function intercept(point, facing, target, speed) {
+  const forward = { vx: facing.x * speed, vy: facing.y * speed, vz: facing.z * speed };
+  if (!target) return forward;
+  const dx = target.x - point.x, dy = target.altitude - point.altitude, dz = target.z - point.z;
+  const direction = nose(target);
+  const moving = !target.tubeContact && !target.boundaryContact;
+  const vx = moving ? direction.x * target.speed + Math.cos(target.heading) * (target.lateralSpeed || 0) : 0;
+  const vy = moving ? direction.y * target.speed + (target.verticalSpeed || 0) : 0;
+  const vz = moving ? direction.z * target.speed - Math.sin(target.heading) * (target.lateralSpeed || 0) : 0;
+  const v2 = speed ** 2 - vx ** 2 - vy ** 2 - vz ** 2;
+  const along = dx * vx + dy * vy + dz * vz;
+  const eta = (along + Math.sqrt(along ** 2 + v2 * (dx ** 2 + dy ** 2 + dz ** 2))) / v2;
+  const t = speed === MISSILE_SPEED ? Math.min(eta, 0.2) : eta;
+  const x = dx + t * vx, y = dy + t * vy, z = dz + t * vz;
+  const length = Math.hypot(x, y, z);
+  return length > 0 ? { vx: speed * x / length, vy: speed * y / length, vz: speed * z / length } : forward;
+}
+
+function fire(battle, pilot, weapon, burst = false) {
+  if (weapon === 'rear-missile') weapon = 'rear';
+  const { time } = battle;
+  const laser = weapon === 'laser';
+  const rear = weapon === 'rear';
+  if (!laser && !rear && weapon !== 'missile') return false;
+  if (!burst && (time < ready(pilot, weapon) || (laser && pilot.burst))) return false;
+  const lock = rear ? pilot.rear[0] : pilot.lock;
+  const target = lock && targetById(battle, lock.id);
+  if (!target && !laser) return false;
+  const shot = { id: ++battle.serial, shooterId: pilot.id, team: pilot.team, life: pilot.life,
+    startTime: time, endTime: time + (laser ? LASER_LIFETIME : MISSILE_LIFETIME) };
+  const direction = nose(pilot.ship);
+  if (laser) {
+    shot.bolts = [-1, 1].map(side => {
+      const point = muzzle(pilot.ship, side);
+      const endTime = battleTrace(pilot.ship, point) ? time : shot.endTime;
+      return { ...point, ...intercept(point, direction, target?.ship, LASER_SPEED), endTime };
+    });
+    if (shot.bolts.every(bolt => bolt.endTime === time)) return false;
+    shot.checkedAt = time;
+    shot.hits = new Set();
+    if (!burst && !pilot.ship.overdriveRemainingMs) {
+      pilot.burst = { left: 2, next: time + LASER_GAP, targetId: lock?.id };
+    }
+  } else {
+    const point = muzzle(pilot.ship, rear ? 0 : -1, rear);
+    if (battleTrace(pilot.ship, point)) return false;
+    shot.kind = 'missile';
+    shot.rear = rear;
+    shot.targetId = target.id;
+    shot.positions = [{ ...point, ...intercept(point, direction, target.ship, MISSILE_SPEED), time }];
+  }
+  pilot.last[weapon] = time;
+  pilot.stats.shotsFired++;
+  battle.shots.push(shot);
+  return true;
+}
+
+// Each gun covers its own hangar. The two barrels fire half a cycle apart,
+// with a brief acquisition delay so a fast pilot can evade the opening shot.
+function defendHangars(battle) {
+  const { time } = battle;
+  for (const defense of battle.defenses) {
+    const { base, gun } = defense;
+    let target, nearest = Infinity;
+    for (const pilot of battle.players) {
+      const { ship } = pilot;
+      if (pilot.team === gun.team || !active(pilot) || !inBattleHangar(ship,base)) continue;
+      const distance = Math.hypot(ship.x-gun.x,ship.altitude-gun.y,ship.z-gun.z);
+      if (distance >= nearest || battleTrace(gun,ship)) continue;
+      nearest = distance;
+      target = pilot;
+    }
+    if (!target) { defense.targetId = null; continue; }
+    if (defense.targetId === null) {
+      defense.readyAt = Math.max(defense.readyAt,time + 240 + defense.index*GUN_RELOAD_MS/2);
+    }
+    defense.targetId = target.id;
+    if (time < defense.readyAt) continue;
+    defense.readyAt = time + GUN_RELOAD_MS;
+    const { vx,vy,vz } = intercept(gun,{x:1,y:0,z:0},target.ship,GUN_SPEED);
+    // Clip the shot at either open exit as well as solid surfaces. The
+    // client receives the same endpoint even before the next server tick.
+    const roofSlope = 165/1700;
+    const climb = vy+roofSlope*vx;
+    let seconds = 2000/GUN_SPEED;
+    if (vx>0) seconds = Math.min(seconds,(3100-gun.x)/vx);
+    if (climb>0) seconds = Math.min(seconds,(530-(gun.x-1400)*roofSlope-gun.y)/climb);
+    const wall = battleTrace(gun,{x:gun.x+vx*seconds,altitude:gun.y+vy*seconds,z:gun.z+vz*seconds});
+    const endTime = time + seconds*1000*(wall?.t ?? 1);
+    const bolt = { x:gun.x, altitude:gun.y, z:gun.z, vx, vy, vz, endTime };
+    battle.shots.push({ id:++battle.serial, shooterId:gun.id, team:gun.team, defense:true,
+      targetId:target.id, startTime:time, checkedAt:time, endTime, bolts:[bolt], hits:new Set() });
+  }
+}
+
+function recordHit(battle, shot, target, direction) {
+  // Fixed defenses have no pilot, score, kill streak or reinforcement slot.
+  const stats = shot.life?.stats;
+  if (stats) {
+    stats.hitsDealt++;
+    stats.actionPoints += 10;
+  }
+  if (target.carrier) {
+    // Resolve in tenths of one percent so the 500th laser hit always wins
+    // and the last attacker only gets credit for the remaining hull.
+    const hull = Math.round(battle.hp[target.team] * 10);
+    const damage = Math.min(hull, (shot.kind === 'missile' ? 10 : 2) * (target.internal ? 3 : 1));
+    stats.carrierDamage = (Math.round(stats.carrierDamage * 10) + damage) / 10;
+    battle.hp[target.team] = (hull - damage) / 10;
+    if (damage === hull) battle.winner = shot.team;
+    return;
+  }
+  const ship = target.ship;
+  const { impactX, impactY } = shot.kind === 'mine' ? direction : impactDirection(ship, direction);
+  if (shot.kind === 'mine') applyMineHit(ship, direction.damage, impactX, impactY);
+  else if (shot.kind === 'missile') applyMissileHit(ship, impactX, impactY, shot.rear);
+  else applyLaserHit(ship, impactX, impactY);
+  target.stats.hitsReceived++;
+  if (!ship.shieldRemainingMs) target.hit = { impactX, impactY, time: battle.time, kind: shot.kind ?? 'laser' };
+  if (stats && ship.hull <= 0) {
+    stats.kills++;
+    stats.killPoints += 100 * ++shot.life.kills;
+  }
+}
+
+// Continuous collision against moving fighters. Work in the target's frame
+// so a quick dodge across a segment is neither skipped nor counted twice.
+function firstHit(battle, shot, from, dx, dy, dz) {
+  const wall = battleTrace(from, { x: from.x + dx, altitude: from.altitude + dy, z: from.z + dz });
+  let fraction = wall?.t ?? Infinity;
+  let target = null;
+  function test(pilot) {
+    if (pilot.team === shot.team || (!pilot.carrier && !active(pilot))) return;
+    if (shot.defense && (pilot.carrier || !inBattleHangar(pilot.ship,BASES[shot.team]))) return;
+    const before = pilot.before ?? pilot.ship;
+    const x = from.x - before.x, y = from.altitude - before.altitude, z = from.z - before.z;
+    const vx = dx - (pilot.ship.x - before.x);
+    const vy = dy - (pilot.ship.altitude - before.altitude);
+    const vz = dz - (pilot.ship.z - before.z);
+    const outside = x*x + y*y + z*z - (pilot.radius ?? BATTLE_FIGHTER_RADIUS) ** 2;
+    let t = 0;
+    if (outside > 0) {
+      const toward = -(x*vx + y*vy + z*vz);
+      if (toward <= 0) return;
+      const disc = toward*toward - outside * (vx*vx + vy*vy + vz*vz);
+      if (disc < 0) return;
+      t = outside / (toward + Math.sqrt(disc));
+    }
+    if (t > 1 || t >= fraction) return;
+    // A node's hit sphere may touch the other side of a thin hull panel.
+    // Even then the contact point must have a clear path to its centre.
+    const point = { x: from.x + dx*t, altitude: from.altitude + dy*t, z: from.z + dz*t };
+    if (battleTrace(point, pilot.ship)) return;
+    fraction = t;
+    target = pilot;
+  }
+  for (const pilot of battle.players) test(pilot);
+  for (const node of NODES) test(node);
+  return { fraction, target };
+}
+
+function advanceLaser(battle, shot) {
+  const age = (shot.checkedAt - shot.startTime) / 1000;
+  for (const bolt of shot.bolts) {
+    const dt = (Math.min(battle.time, bolt.endTime) - shot.checkedAt) / 1000;
+    if (dt <= 0) continue;
+    const from = { x: bolt.x + bolt.vx * age, altitude: bolt.altitude + bolt.vy * age, z: bolt.z + bolt.vz * age };
+    const { target, fraction } = firstHit(battle, shot, from, bolt.vx * dt, bolt.vy * dt, bolt.vz * dt);
+    if (fraction !== Infinity) bolt.endTime = shot.checkedAt + dt * fraction * 1000;
+    // The two wing bolts count as one laser hit on a target.
+    if (target && !shot.hits.has(target.id)) {
+      shot.hits.add(target.id);
+      recordHit(battle, shot, target, bolt);
+      if (battle.winner) break;
+    }
+  }
+  shot.checkedAt = battle.time;
+  shot.endTime = Math.max(...shot.bolts.map(b => b.endTime));
+}
+
+// Only reward an actual change in lateral or vertical movement. A near
+// miss caused by constant drift, a shield or a hull panel is not a dodge.
+function watchDodge(shot, target, point, distance, lost) {
+  const ship = target.ship;
+  const start = shot.approach ??= {
+    x: ship.x, altitude: ship.altitude, z: ship.z, heading: ship.heading, time: point.time,
+    lateral: ship.lateralSpeed, lift: ship.verticalSpeed, climb: Math.sin(ship.pitch) * ship.speed,
+  };
+  if (Math.hypot(ship.lateralSpeed, ship.verticalSpeed) >= DODGE_SPEED * 0.25) start.steered = true;
+  if (!lost || !start.steered || ship.tubeContact || ship.boundaryContact || ship.shieldRemainingMs
+    || distance > MISSILE_CLOSE_RANGE + BATTLE_FIGHTER_RADIUS || battleTrace(point, ship)) return;
+  const dt = (point.time - start.time) / 1000;
+  const side = (ship.x - start.x) * Math.cos(start.heading) - (ship.z - start.z) * Math.sin(start.heading);
+  const lift = ship.altitude - start.altitude - start.climb * dt;
+  if (dt > 0 && dt <= 0.4 && Math.hypot(side, lift) >= 18
+    && Math.hypot(side - start.lateral * dt, lift - start.lift * dt) >= 18) {
+    target.stats.actionPoints += 25;
+  }
+}
+
+function advanceMissile(battle, shot) {
+  const point = shot.positions.at(-1);
+  const dt = (Math.min(battle.time, shot.endTime) - point.time) / 1000;
+  if (dt <= 0 || shot.hitShip || shot.wallImpact) return;
+  let { vx, vy, vz } = point;
+  const intended = targetById(battle, shot.targetId);
+  if (intended && !shot.lost) {
+    const aim = intended.ship;
+    const dx = aim.x - point.x, dy = aim.altitude - point.altitude, dz = aim.z - point.z;
+    const distance = Math.hypot(dx, dy, dz);
+    const ahead = (dx * vx + dy * vy + dz * vz) / MISSILE_SPEED;
+    const facing = distance <= MISSILE_CLOSE_RANGE ? MISSILE_CLOSE_FACING : 0;
+    shot.lost = (distance > BATTLE_FIGHTER_RADIUS && ahead <= distance * facing) || !!battleTrace(point, aim);
+    if (!intended.carrier && distance <= MISSILE_TERMINAL_RANGE) watchDodge(shot, intended, point, distance, shot.lost);
+    if (!shot.terminal && !shot.lost) {
+      const desired = intercept(point, { x: vx / MISSILE_SPEED, y: vy / MISSILE_SPEED, z: vz / MISSILE_SPEED }, aim, MISSILE_SPEED);
+      const cosine = (desired.vx * vx + desired.vy * vy + desired.vz * vz) / MISSILE_SPEED ** 2;
+      const angle = Math.acos(clamp(cosine, -1, 1));
+      const turn = Math.PI * (shot.rear ? 1 : 0.9) * dt;
+      if (angle <= turn) ({ vx, vy, vz } = desired);
+      else if (cosine > 0) {
+        const oldWeight = Math.sin(angle - turn) / Math.sin(angle);
+        const newWeight = Math.sin(turn) / Math.sin(angle);
+        vx = vx * oldWeight + desired.vx * newWeight;
+        vy = vy * oldWeight + desired.vy * newWeight;
+        vz = vz * oldWeight + desired.vz * newWeight;
+      }
+      shot.terminal = distance <= (shot.rear ? MISSILE_CLOSE_RANGE : MISSILE_TERMINAL_RANGE);
+    }
+  }
+  const { fraction, target } = firstHit(battle, shot, point, vx * dt, vy * dt, vz * dt);
+  const travel = Math.min(fraction, 1) * dt;
+  const next = { x: point.x + vx * travel, altitude: point.altitude + vy * travel, z: point.z + vz * travel,
+    vx, vy, vz, time: point.time + travel * 1000 };
+  shot.positions.push(next);
+  if (shot.positions.length > 2 && next.time - shot.positions[1].time > 180) shot.positions.shift();
+  if (fraction === Infinity) return;
+  shot.endTime = next.time;
+  shot.hitShip = !!target;
+  shot.wallImpact = !target;
+  if (target) recordHit(battle, shot, target, next);
+}
+
+function detonate(battle, rune) {
+  const blast = { ...mineBlast(rune), time: battle.time, id: ++battle.serial };
+  battle.mineBlasts.push(blast);
+  for (const target of battle.players) {
+    if (!active(target) || target.team === rune.mine.team) continue;
+    const impact = mineImpact(blast, target.ship);
+    if (impact && !battleTrace(blast, target.ship)) recordHit(battle, rune.mine, target, impact);
+  }
+}
+
+function updateRunes(battle, dt) {
+  if (battle.time >= battle.nextWave) {
+    // Both sides provide the same resources, from different bays on each
+    // wave. The extra offset each cycle avoids repeating the same lane.
+    const wave = battle.wave++;
+    const index = (wave * 5 + Math.floor(wave / TEAM_SIZE) + 2) % TEAM_SIZE;
+    // Place the starting shield above the launch line. A small climb
+    // collects it, while flying straight out no longer grants immunity.
+    const level = wave === 0 ? 1 : wave % 3;
+    battle.nextWave += RUNE_INTERVAL;
+    for (const base of BATTLE_CARRIERS) {
+      battle.runes.push({ id: ++battle.serial, kind: RUNE_TYPES[wave % RUNE_TYPES.length],
+        x: base.bays[index], y: -195 + level * 175, z: base.z + base.dir * 815,
+        radius: 115, dir: base.dir, travel: 0 });
+    }
+  }
+  battle.runes = battle.runes.filter(rune => {
+    const dz = RUNE_SPEED * dt * rune.dir;
+    rune.z += dz;
+    rune.travel += Math.abs(dz);
+    if (rune.travel >= RUNE_RANGE) return false;
+    for (const pilot of battle.players) {
+      const { ship, before } = pilot;
+      if (!active(pilot) || !before || rune.mine?.team === pilot.team) continue;
+      if (rune.kind === 'repair' && ship.hull >= MAX_HULL) continue;
+      // Move the old ship sample into the rune's new coordinate frame.
+      if (!runeContact({ ...before, z: before.z + dz }, ship, rune) || battleTrace(ship, rune)) continue;
+      if (rune.mine) {
+        detonate(battle, rune);
+        return false;
+      }
+      if (rune.kind === 'repair') {
+        ship.repaired = Math.min(5 + TEAM_SIZE, MAX_HULL - ship.hull);
+        ship.hull = Math.round((ship.hull + ship.repaired) * 100) / 100;
+      } else if (rune.kind === 'shield') ship.shieldRemainingMs = POWERUP_DURATION_MS;
+      else if (rune.kind === 'nitro') ship.nitroRemainingMs = NITRO_DURATION_MS;
+      else if (rune.kind === 'overdrive') ship.overdriveRemainingMs = POWERUP_DURATION_MS;
+      else if (rune.kind === 'mine') rune.mine = { kind: 'mine', team: pilot.team, life: pilot.life };
+      pilot.pickup = { kind: rune.kind, time: battle.time, repair: ship.repaired };
+      pilot.stats.actionPoints += 25;
+      if (!rune.mine) return false;
+    }
+    return true;
+  });
+}
+
+function botInput(battle, pilot) {
+  const { ship, slot, team } = pilot;
+  const { skill, time } = battle;
+  const home = BASES[team];
+  const { dir } = home;
+  const enemyCarrier = BASES[team === 'blue' ? 'red' : 'blue'];
+  const homeGap = (ship.z - home.z) * dir;
+  if (homeGap < 900 && time - pilot.launchedAt < 1400) return { throttle: 1, yaw: 0, pitch: 0, strafe: 0 };
+  const phase = time / (1360 + slot * 97) + slot * 1.7 + dir * 0.7;
+  const axis = n => clamp(n, -1, 1);
+  const turn = n => clamp(n, -ARROW_STEERING_SCALE, ARROW_STEERING_SCALE);
+  // Measure attack runs from the facing hull, not the arena centre. Begin
+  // the turn early enough for the ship's current speed and steering limits.
+  const strike = slot === 0 || slot === 5;
+  const defender = slot === 1 || slot === 4;
+  const node = enemyCarrier.targets[(slot + Math.floor(time / 19000)) % 4];
+  const targetGap = (node.z - ship.z) * dir;
+  const turnDistance = Math.max(1100, ship.speed * 1.35);
+  if (targetGap < turnDistance) pilot.retreat = true;
+  if (targetGap > 6200) pilot.retreat = false;
+  let aim = pilot.retreat
+    ? { x: -900 + 2600 * Math.sin(phase / 5), altitude: dir * 250, z: node.z - dir * 7700 } : node;
+  // Break off pursuit before a rival can lead a bot into either broadside.
+  if (!strike && !pilot.retreat && (ship.z - home.targets[0].z) * dir > turnDistance) {
+    // Interceptors patrol their own approach while a strike wing is still
+    // in the fight. Escorts can break off anywhere along the crossing.
+    const guard = defender && battle.players.some(p => p.team === team && (p.slot === 0 || p.slot === 5) && active(p));
+    if (guard) aim = { x: home.bays[slot] + 2600 * Math.sin(phase/3), altitude: 420 * Math.sin(phase/2),
+      z: home.z + dir * (4700 + 1100 * Math.cos(phase/3)) };
+    let best = guard ? 8200 : 4400;
+    for (const rival of battle.players) {
+      if (rival.team === team || !active(rival)) continue;
+      const r = rival.ship;
+      if (guard && (r.z - home.z) * dir > BATTLE_DISTANCE / 2) continue;
+      const distance = Math.hypot(r.x - ship.x, r.z - ship.z, r.altitude - ship.altitude);
+      if (distance >= best || battleTrace(ship, r)) continue;
+      aim = r;
+      best = distance;
+    }
+  }
+  const dx = aim.x - ship.x;
+  const dz = aim.z - ship.z;
+  const dy = aim.altitude - ship.altitude;
+  const gap = Math.hypot(dx, dz);
+  const heading = Math.atan2(dx, dz) - ship.heading;
+  const error = Math.atan2(Math.sin(heading), Math.cos(heading));
+  const climb = Math.atan2(dy, Math.max(500, gap));
+  const gain = 1.65 + skill * 0.37;
+  const cruise = clamp((gap - 4300) * 0.24, 0, 920);
+  const speed = clamp(425 + skill * 95 + Math.min(280, gap / 8) + cruise - 480 * Math.abs(error), 185, 2000);
+  const dodge = battle.shots.some(s => s.kind === 'missile' && s.targetId === pilot.id
+    && s.endTime > time && time - s.startTime > 360 - skill * 45);
+  return {
+    throttle: axis((speed - ship.speed) / 250), yaw: turn(error * gain), pitch: turn((climb - ship.pitch) * gain),
+    strafe: axis(0.38 * Math.sin(phase) + (dodge ? (slot % 2 ? 0.85 : -0.85) : 0)),
+    lift: axis(dy / 1450 + 0.25 * Math.cos(phase) - (dodge ? 0.6 : 0)),
+  };
+}
+
+function botFire(battle, pilot) {
+  const { time, aggression } = battle;
+  if (time < pilot.attackAt) return;
+  const { lock, slot } = pilot;
+  const boosted = pilot.ship.overdriveRemainingMs > 0;
+  pilot.attackAt = time + (boosted ? 150 : 750 - 100 * aggression + (slot * 37) % 180);
+  const rear = pilot.rear[0];
+  if (rear && rear.distance < 1100 + 550 * aggression) fire(battle, pilot, 'rear');
+  if (!lock || lock.distance > (lock.carrier ? 4450 + 500 * aggression : 2100 + 950 * aggression)) return;
+  const missile = boosted || (Math.floor(time / 900) + slot) % 6 < aggression;
+  const launched = missile && fire(battle, pilot, 'missile');
+  if (!launched || boosted) fire(battle, pilot, 'laser');
+}
+
+function resolveCombat(battle, inputs) {
+  battle.mineBlasts = battle.mineBlasts.filter(blast => battle.time - blast.time < MINE_BLAST_MS);
+  battle.shots = battle.shots.filter(shot => battle.time <= shot.endTime + (shot.kind ? 250 : 100));
+  for (const shot of battle.shots) {
+    if (shot.kind === 'missile') advanceMissile(battle, shot);
+    else advanceLaser(battle, shot);
+    if (battle.winner) return;
+  }
+  defendHangars(battle);
+  for (const pilot of battle.players) {
+    if (!active(pilot)) continue;
+    const { time } = battle;
+    const boosted = pilot.ship.overdriveRemainingMs > 0;
+    if (boosted) pilot.burst = null;
+    if (pilot.bot && time < pilot.attackAt && time < (pilot.burst?.next ?? Infinity)) continue;
+    scan(battle, pilot);
+    const burst = pilot.burst;
+    if (burst && time >= burst.next) {
+      if ((burst.targetId && pilot.lock?.id !== burst.targetId) || !fire(battle, pilot, 'laser', true)
+        || --burst.left === 0) pilot.burst = null;
+      else burst.next = time + LASER_GAP;
+    }
+    if (pilot.bot) botFire(battle, pilot);
+    else {
+      for (const weapon of inputs[pilot.id]?.fire ?? []) fire(battle, pilot, weapon);
+      if (boosted && pilot.lock) {
+        fire(battle, pilot, 'laser');
+        fire(battle, pilot, 'missile');
+      }
+    }
+  }
+}
+
+function stepBattle(battle, inputs = {}, dt = 1 / 60) {
+  if (battle.winner || !(dt > 0)) return;
+  dt = Math.min(dt, 0.05);
+  battle.time += dt * 1000;
+  for (const p of battle.players) {
+    if (p.respawnAt && battle.time >= p.respawnAt - 1e-6 && (!p.bot || p.reserve > 0)) launch(battle, p);
+    if (!active(p)) continue;
+    const s = p.ship;
+    p.before = { x: s.x, altitude: s.altitude, z: s.z };
+    const input = p.bot ? botInput(battle, p) : inputs[p.id];
+    p.input = { throttle: 0, yaw: 0, pitch: 0, strafe: 0, lift: 0, ...input };
+    p.leader = findSlipstreamLeader(s, battle.players);
+  }
+  for (const p of battle.players) {
+    if (!active(p)) continue;
+    p.ship.overdriveRemainingMs = Math.max(0, p.ship.overdriveRemainingMs - dt * 1000);
+    updateFlight(p.ship, p.input, dt, p.leader, true, ARENA);
+  }
+  updateRunes(battle, dt);
+  resolveCombat(battle, inputs);
+  for (const p of battle.players) {
+    p.ship.score = p.stats.killPoints + p.stats.actionPoints;
+    p.ship.streak = p.life.kills;
+    if (active(p) || p.respawnAt) continue;
+    p.stats.deaths++;
+    p.ship.crashState = 'wrecked';
+    p.ship.speed = p.ship.verticalSpeed = p.ship.lateralSpeed = 0;
+    p.respawnAt = battle.time + RESPAWN_MS;
+    p.burst = p.lock = null;
+    p.rear = [];
+  }
+}
+
+function visibleShot(shot) {
+  const { id, shooterId, startTime, endTime, kind, bolts, targetId, positions, wallImpact, hitShip } = shot;
+  if (bolts) return { id, shooterId, startTime, endTime, bolts, struck: !!shot.hits.size,
+    defense:shot.defense, targetId };
+  return { id, shooterId, startTime, endTime, kind, targetId, positions, wallImpact, hitShip };
+}
+
+function visiblePilot({ id, team, slot, name, modelId, bot, ship }) {
+  const { x, altitude, z, heading, pitch, bank, speed, lateralSpeed, verticalSpeed, hull,
+    cameraFov, crashState, shieldRemainingMs, nitroRemainingMs, damageFlash } = ship;
+  return { id, team, slot, name, modelId, bot,
+    ship: { x, altitude, z, heading, pitch, bank, speed, lateralSpeed, verticalSpeed, hull,
+      cameraFov, crashState, shieldRemainingMs, nitroRemainingMs, damageFlash } };
+}
+
+function battleSnapshot(battle, id) {
+  const own = battle.players.find(p => p.id === id);
+  if (!own) return null;
+  const { time, winner, hp, players } = battle;
+  const { team, slot, name, modelId, pickup, stats, hit, burst } = own;
+  const reserves = { blue: 0, red: 0 };
+  for (const p of players) if (p.bot) reserves[p.team] += p.reserve;
+  const { touchingRings, clearedRings, missedRings, collectedRunes, ...ship } = own.ship;
+  scan(battle, own);
+  const hangarThreat = active(own) && battle.defenses.some(gun => gun.targetId === id);
+  const combat = {
+    time, shots: battle.shots.map(visibleShot), mineBlasts: battle.mineBlasts, ...stats,
+    lock: own.lock, rearTargets: own.rear, playerHit: hit, killsThisLife: own.life.kills,
+    hangarThreat, targeted: hangarThreat || (active(own) && players.some(p => active(p) && p.lock?.id === id)),
+    autoFire: {
+      laser: burst ? Math.max(1, burst.next - time) : Math.max(0, ready(own, 'laser') - time),
+      missile: Math.max(0, ready(own, 'missile') - time),
+      'rear-missile': Math.max(0, ready(own, 'rear') - time), portal: 0,
+    },
+  };
+  return {
+    id, team, slot, name, modelId, time, winner, hp: { ...hp }, reserves, ship,
+    respawnMs: Math.max(0, Math.round(own.respawnAt - time)), stats: { ...stats }, pickup, combat,
+    pilots: players.filter(p => p !== own && active(p)).map(visiblePilot),
+    runes: battle.runes.map(({ id, kind, x, y, z, radius }) => ({ id, kind, x, y, z, radius })),
+    armed: battle.runes.filter(rune => rune.mine).map(rune => rune.id),
+  };
+}
+
+return {createBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot};
+})();
+
+const battleNetwork = (() => {
+const { battleTrace, BATTLE_FIGHTER_RADIUS } = battleWorld;
+// Use an independent Multiplayer session so leaving a Battle cannot dispatch
+// racing HUD events or overwrite the player's saved race-room invitation.
+const openBattleRoom = async ({
+  room, code, team = 'auto', name, modelId = '01', botSkill = 3, botAggression = 3,
+  signal, onSnapshot, onError,
+}) => {
+  const invite = code?.trim().toUpperCase();
+  if (invite && !/^[A-Z0-9]{6}$/.test(invite)) throw new Error('Enter a six-character room code.');
+  let input = { throttle: 0, strafe: 0, yaw: 0, pitch: 0, lift: 0 };
+  const axes = Object.keys(input);
+  let peers;
+  const network = room.battleConnection({
+    readInput: () => input,
+    onDisconnect: onError,
+    onSnapshot({ battle }, changed, needsFrame, measuredAt) {
+      peers = new Map(battle.pilots.map(pilot => [pilot.id, pilot]));
+      onSnapshot?.(battle, measuredAt);
+    },
+  });
+  const status = await network.status({ signal });
+  if (!status.battleRooms) throw new Error('This server needs the Battle update.');
+  await network.openBattle({
+    name, team: team || 'auto', modelId, botSkill, botAggression,
+    ...(invite && { code: invite }),
+  }, { signal });
+  return {
+    code: network.code,
+    id: network.playerId,
+    get combatTime() { return network.combatTime; },
+    send({ throttle = 0, strafe = 0, yaw = 0, pitch = 0, lift = 0, fire = [] }) {
+      const before = input;
+      input = { throttle, strafe, yaw, pitch, lift };
+      if (fire.length || axes.some(key => Math.sign(input[key]) !== Math.sign(before[key]))) {
+        network.requestBattleUpdate(fire);
+      }
+    },
+    sample(delta = 1 / 60) {
+      return network.sample(delta).others.map(({ id, ship }) => {
+        const peer = peers.get(id);
+        // During packet loss the shared interpolator coasts ships along
+        // their last velocity. Reject a path through the carrier, even if
+        // the predicted position is already clear of the opposite side.
+        return battleTrace(peer.ship, ship, BATTLE_FIGHTER_RADIUS) ? peer : { ...peer, ship };
+      });
+    },
+    close: network.leave,
+  };
+};
+
+return {openBattleRoom};
+})();
+
+const battleModeModule = (() => {
+const { createRenderer } = gameRenderer;
+const { BATTLE_CARRIERS, BATTLE_DISTANCE, BATTLE_FIGHTER_RADIUS, battleTrace } = battleWorld;
+const { createBattle, stepBattle, joinBattle, battleSnapshot } = battleSim;
+const { openBattleRoom } = battleNetwork;
+const { clamp, updateFlight, findSlipstreamLeader } = gameFlight;
+const arena = { battle: true };
+const colours = { blue: '#69c5ff', red: '#ff776b' };
+const fields = ['x', 'z', 'altitude', 'pitch', 'heading', 'bank', 'cameraFov'];
+
+// Keep the cockpit responsive between server snapshots. Re-simulate the most
+// recent input locally, easing small corrections but never blending a respawn.
+function predict(session, input, delta) {
+  const { snapshot, pilots } = session;
+  const newest = session.authority !== snapshot;
+  const previous = session.view;
+  const ship = newest ? { ...snapshot.ship } : previous;
+  session.authority = snapshot;
+  const leader = findSlipstreamLeader(ship, pilots);
+  const advance = (pose, seconds) => {
+    while (!pose.crashState && seconds > 1e-6) {
+      const dt = Math.min(1/60, seconds);
+      updateFlight(pose, input, dt, leader, true, arena);
+      seconds -= dt;
+    }
+  };
+  advance(ship, newest ? clamp((performance.now() - session.measuredAt) / 1000, 0, 0.15) : delta);
+  session.view = ship;
+  const pose = { ...ship };
+  if (newest) {
+    session.offset = {};
+    const old = session.display;
+    if (old && !old.crashState && !ship.crashState && !ship.tubeContact && !(ship.contactCooldown > 0)
+      && Math.hypot(old.x-ship.x, old.z-ship.z, old.altitude-ship.altitude) < 550) {
+      advance(old, delta);
+      if (!old.tubeContact && !battleTrace(ship, old, BATTLE_FIGHTER_RADIUS)) {
+        for (const key of fields) {
+          const offset = old[key] - ship[key];
+          session.offset[key] = (key === 'heading' || key === 'pitch') ? Math.atan2(Math.sin(offset),Math.cos(offset)) : offset;
+        }
+      }
+    }
+  }
+  if (ship.tubeContact || ship.crashState || ship.contactCooldown > 0) session.offset = {};
+  for (const key of fields) {
+    if (!session.offset[key]) continue;
+    session.offset[key] *= Math.exp(-20 * delta);
+    pose[key] += session.offset[key];
+  }
+  // Prediction must not draw the camera through a closed panel on correction.
+  if (battleTrace(ship, pose, BATTLE_FIGHTER_RADIUS)) {
+    Object.assign(pose, ship);
+    session.offset = {};
+  }
+  session.display = pose;
+  return pose;
+}
+
+function drawRadar(canvas, ship, session) {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,260,260);
+  ctx.save();
+  ctx.translate(130,130);
+  ctx.strokeStyle = '#809cb648';
+  ctx.lineWidth = 1.5;
+  for (const r of [55,109]) {
+    ctx.beginPath();
+    ctx.arc(0,0,r,0,Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(-130,0); ctx.lineTo(130,0); ctx.moveTo(0,-130); ctx.lineTo(0,130);
+  ctx.stroke();
+  const scale = 118 / Math.max(BATTLE_DISTANCE / 2 + 1600, Math.abs(ship.x)+700, Math.abs(ship.z)+700);
+  ctx.scale(scale,-scale);
+  for (const base of BATTLE_CARRIERS) {
+    ctx.fillStyle = colours[base.team];
+    ctx.fillRect(-3050,base.z-640,4450,1280);
+    for (const side of [-1,1]) ctx.fillRect(1400,base.z+side*500-110,1700,220);
+    ctx.fillStyle = '#ffcf73';
+    for (const target of base.targets) if (!target.internal) ctx.fillRect(target.x-110,target.z-110,220,220);
+  }
+  for (const pilot of session.pilots) {
+    const {x,z} = pilot.ship;
+    ctx.fillStyle = colours[pilot.team];
+    ctx.beginPath();
+    ctx.arc(x,z,4.2/scale,0,2*Math.PI);
+    ctx.fill();
+  }
+  ctx.translate(ship.x,ship.z);
+  ctx.rotate(-ship.heading + (Math.cos(ship.pitch) < 0 ? Math.PI : 0));
+  ctx.scale(1/scale,1/scale);
+  ctx.fillStyle = '#ffffff26';
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(40,55); ctx.lineTo(-40,55); ctx.fill();
+  ctx.strokeStyle = '#04101b';
+  ctx.lineWidth = 2;
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.moveTo(0,13); ctx.lineTo(-9,-9); ctx.lineTo(0,-5); ctx.lineTo(9,-9);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+function createBattleMode({ room, settings, prepare, start, exit, focus, offline, notify }) {
+  const get = suffix => document.querySelector('#battle-' + suffix);
+  const dialog = get('dialog'), hud = get('hud'), radar = get('radar');
+  const local = get('local'), online = get('create'), join = get('join'), code = get('code');
+  const title = get('title'), text = get('text'), status = get('status');
+  let session, controller, preview;
+  let team = 'blue';
+  function select(side) {
+    team = side;
+    for (const carrier of BATTLE_CARRIERS) get(carrier.team).setAttribute('aria-pressed', String(carrier.team === team));
+    const finished = session?.snapshot.winner;
+    const carrier = BATTLE_CARRIERS.find(c => finished ? c.team !== finished : c.team === side);
+    preview ??= createRenderer(get('preview'), 4);
+    preview.resize();
+    const ship = { x:1850, altitude:1220, z:carrier.z + 5310*carrier.dir,
+      heading:Math.atan2(-1470, -5310*carrier.dir), pitch:-0.217, bank:0, cameraFov:74, hull:100 };
+    const scene = session?.snapshot ?? { team, time:0, hp:{blue:100,red:100} };
+    const startTime = performance.now();
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    function render() {
+      if (!dialog.open || (finished && session?.snapshot !== scene)) return;
+      const endAge = reduceMotion ? 980 : performance.now() - startTime;
+      preview.render(ship, null, [], false, { battle: { ...scene, endAge, preview:true } });
+      if (finished && !reduceMotion && endAge < 2100) requestAnimationFrame(render);
+    }
+    render();
+  }
+  function show() {
+    prepare();
+    const snap = session?.snapshot;
+    const finished = Boolean(snap?.winner);
+    const count = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
+    title.textContent = finished ? (snap.winner === snap.team ? 'Victory' : 'Defeat') : 'Battle';
+    text.textContent = finished
+      ? (snap.winner === 'blue' ? 'Red' : 'Blue') + ' carrier destroyed · ' +
+        count(snap.stats.shotsFired, 'shot') + ' · ' + count(snap.stats.hitsDealt, 'hit') + ' · ' + count(snap.stats.deaths, 'death')
+      : 'Carriers are 23.4 km apart. Hit the four amber rings on the hull or fly in through the nose. Dodge two guns, hit the inner cores for triple damage and exit through the roof.';
+    get('setup').hidden = Boolean(session);
+    get('actions').hidden = !session;
+    get('resume').textContent = finished ? 'New battle' : 'Resume';
+    get('leave').textContent = finished ? 'Exit' : 'Leave battle';
+    const codeText = session?.network ? 'Room ' + session.network.code + ' · ' : '';
+    status.textContent = session ? (finished ? '' : codeText) + (snap.team === 'blue' ? 'Blue team' : 'Red team') +
+      ' · ' + count(snap.stats.kills, 'kill') + ' · ' + snap.stats.carrierDamage + '% carrier damage'
+      : offline() ? 'Missile 1% · Laser 0.2% · Open the game on the multiplayer server for online rooms.'
+      : 'Missile 1% · Laser 0.2% · Unlimited player lives · 10 launches per bot';
+    if (!dialog.open) dialog.showModal();
+    select(snap?.team ?? team);
+    busy(false);
+    if (!session) local.focus({preventScroll:true});
+  }
+  function busy(waiting) {
+    local.disabled = get('red').disabled = get('blue').disabled = waiting;
+    online.disabled = join.disabled = code.disabled = waiting || offline();
+  }
+  function stop() {
+    controller?.abort();
+    controller = null;
+    session?.network?.close();
+    session = null;
+    hud.hidden = radar.hidden = true;
+    if (dialog.open) dialog.close();
+  }
+  async function launch(networked, invite) {
+    if (controller || session) return;
+    const config = { ...settings(), team };
+    const next = { fire: new Set(), offset:{}, pilots:[], elapsed:0 };
+    const request = controller = new AbortController();
+    busy(true);
+    try {
+      if (networked) {
+        status.textContent = 'Connecting to Multiplayer…';
+        next.network = await openBattleRoom({ ...config, room, code:invite, signal:request.signal,
+          onSnapshot(snapshot, measuredAt) {
+            next.snapshot = snapshot;
+            next.measuredAt = measuredAt;
+          },
+          onError(message) {
+            if (session !== next) return;
+            exit();
+            notify(message || 'Connection lost.');
+          },
+        });
+      } else {
+        next.game = createBattle(config);
+        next.id = joinBattle(next.game, config);
+        next.snapshot = battleSnapshot(next.game, next.id);
+      }
+      if (request.signal.aborted || !dialog.open) { next.network?.close(); return; }
+      next.pilots = next.snapshot.pilots;
+      controller = null;
+      dialog.close();
+      session = next;
+      get('room').textContent = next.network ? 'ROOM ' + next.network.code : '';
+      hud.hidden = radar.hidden = false;
+      start(next.snapshot.ship);
+    } catch (error) {
+      next.network?.close();
+      if (!request.signal.aborted) {
+        status.textContent = error.message || 'Unable to start Battle.';
+        busy(false);
+      }
+    } finally {
+      if (controller === request) controller = null;
+    }
+  }
+  function tick(input, delta) {
+    const s = session;
+    if (dialog.open) input = { throttle:0, yaw:0, pitch:0, strafe:0 };
+    const action = { ...input, fire:[...s.fire] };
+    let ship;
+    if (s.network) {
+      s.network.send(action);
+      s.fire.clear();
+      s.pilots = s.network.sample(delta);
+      ship = predict(s, input, delta);
+    } else if (!dialog.open) {
+      s.elapsed += delta;
+      while (s.elapsed + 1e-9 >= 1/60 && !s.game.winner) {
+        stepBattle(s.game, { [s.id]:action }, 1/60);
+        action.fire.length = 0;
+        s.fire.clear();
+        s.elapsed -= 1/60;
+      }
+      s.snapshot = battleSnapshot(s.game, s.id);
+      s.pilots = s.snapshot.pilots;
+    }
+    if (s.snapshot.winner && !s.ended) {
+      s.ended = true;
+      s.network?.close();
+      show();
+    }
+    return ship ?? s.snapshot.ship;
+  }
+  function readout(ship) {
+    const snap = session.snapshot;
+    for (const side of ['blue','red']) {
+      const hp = snap.hp[side];
+      document.querySelector('#'+side+'-hp').textContent = hp + '%';
+      document.querySelector('#'+side+'-meter').style.transform = 'scaleX(' + hp/100 + ')';
+      document.querySelector('#'+side+'-bots').textContent = 'RES ' + snap.reserves[side];
+    }
+    hud.dataset.team = snap.team;
+    drawRadar(radar, ship, session);
+  }
+  get('start').addEventListener('click', show);
+  get('blue').addEventListener('click', () => select('blue'));
+  get('red').addEventListener('click', () => select('red'));
+  local.addEventListener('click', () => launch(false));
+  online.addEventListener('click', () => launch(true));
+  get('join-form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (/^[A-Z0-9]{6}$/i.test(code.value)) void launch(true, code.value.toUpperCase());
+  });
+  get('resume').addEventListener('click', () => {
+    if (session?.ended) { exit(); show(); }
+    else dialog.close();
+  });
+  get('close').addEventListener('click', () => dialog.close());
+  get('leave').addEventListener('click', exit);
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    controller?.abort();
+    if (session?.ended) exit();
+    else focus();
+  });
+  window.addEventListener('resize', () => { if (dialog.open) select(team); });
+  return { stop, tick, readout, get session() { return session; }, get open() { return dialog.open; } };
+}
+
+return {createBattleMode};
+})();
+
 (() => {
+const { BATTLE_CARRIERS, inBattleHangar } = battleWorld;
+const { createBattleMode } = battleModeModule;
 const { createFlightControls, isRightControl } = gameControls;
 const { createFlightAudio } = gameAudio;
 const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMineHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, flightSpeedLimit, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, terrainHeight, updateFlight, MAX_SPEED, MINE_BLAST_MS, TUBE_COURSE_VERSION } = gameFlight;
@@ -12206,6 +15325,7 @@ let cameraChanges = false;
 let aiRivals = [];
 let aiColors;
 let aiCombat = null;
+let battle = null;
 let aiRunes = null;
 let aiRosterSignature = '';
 let remotePilots = [];
@@ -12566,18 +15686,100 @@ const room = createMultiplayer({
   },
 });
 
+const battleMode = createBattleMode({
+  room, offline: isStaticRoomPage, notify: showToast,
+  settings: () => ({ name: multiplayerPilotName(), modelId: selectedShipModel, botSkill, botAggression }),
+  prepare() {
+    closeMenus();
+    controls.reset();
+    cancelWeaponGestures();
+    flightAudio.stopEngine();
+  },
+  start(ship) {
+    if (room.active) exitRoom();
+    clearTraining();
+    stopAIRace();
+    controls.reset();
+    const old = flight.crashState;
+    battle = battleMode.session;
+    flight = ship;
+    shell.classList.toggle('is-battle', true);
+    resetClock();
+    manualMenu = null;
+    menuStoppedFor = 0;
+    setMenuHidden(true);
+    updateAIRoster();
+    updateDamageDisplay(old);
+    updateReadouts();
+    canvas.focus({ preventScroll: true });
+    redraw();
+  },
+  exit: () => startSoloFlight(),
+  focus() {
+    controls.reset();
+    resetClock();
+    canvas.focus({ preventScroll: true });
+    redraw();
+  },
+});
+
+function stopBattle() {
+  if (!battle) return;
+  battleMode.stop();
+  battle = null;
+  shell.classList.toggle('is-battle', false);
+  shell.classList.toggle('is-targeted', false);
+  shell.classList.toggle('is-crashed', false);
+  window.clearTimeout(cockpitSparkTimer);
+  cockpitSparks.replaceChildren();
+  resetWeaponControls();
+}
+
+function updateBattle(input, delta) {
+  const previousCrash = flight.crashState;
+  const beforeHull = flight.hull;
+  flight = battleMode.tick(input, clamp(delta, 0, 0.1));
+  const { combat, pickup } = battle.snapshot;
+  if (flight.hull < beforeHull && flight.hullWarning === 'HULL IMPACT'
+      && !flight.crashState && battle.snapshot.time >= (battle.impactReady ?? 0)) {
+    battle.impactReady = battle.snapshot.time + 250;
+    showCockpitSparks(flight.impactX, flight.impactY);
+    flightAudio.hit('missile');
+  }
+  if (pickup && battle.lastRune !== pickup.time) {
+    battle.lastRune = pickup.time;
+    confirmRune(pickup.kind, pickup.repair);
+  }
+  const hit = combat.playerHit;
+  if (hit && hit.time !== battle.lastHit) {
+    battle.lastHit = hit.time;
+    flightAudio.hit(hit.kind);
+    if (hit.kind !== 'laser') showCockpitSparks(hit.impactX, hit.impactY);
+  }
+  shell.classList.toggle('is-targeted', Boolean(combat.targeted) && !flight.crashState && !battle.ended);
+  updateDamageDisplay(previousCrash);
+  if (flight.crashState && !battle.ended) {
+    updateText(crashTitle, 'SHIP DOWN');
+    updateText(crashMessage, 'Launching in ' + Math.ceil(battle.snapshot.respawnMs / 1000) + ' s');
+    if (!previousCrash) controls.reset();
+  }
+  sceneDirty = true;
+}
+
 function gunsReady() {
+  if (battleMode.open) return false;
+  if (battle) return !battle.ended && !flight.crashState && !roomDialog.open;
   const pilotStatus = roomPilot()?.status;
   return !room.switching && (room.laserCombat || aiCombat) && trainingFinish.hidden && !roomDialog.open && !flight.crashState && !finishView
     && (!roomMatch || (roomMatch.phase === 'racing' && pilotStatus === 'active'));
 }
 
 function currentCombat() {
-  return aiCombat?.combat ?? room.combat;
+  return battle?.snapshot.combat ?? aiCombat?.combat ?? room.combat;
 }
 
 function missilesAvailable() {
-  return Boolean(aiCombat || room.missileCombat);
+  return Boolean(battle || aiCombat || room.missileCombat);
 }
 
 function weaponsReloadingAfterPortal() {
@@ -12599,6 +15801,10 @@ function fireWeapon(weapon, automatic = false) {
   const lock = weaponLock(weapon);
   if (weapon !== 'laser' && (!missilesAvailable() || !lock)) return;
   if (automatic && !lock) return;
+  if (battle) {
+    battle.fire.add(weapon);
+    return;
+  }
   const targetId = automatic || weapon === 'rear-missile' ? lock.id : undefined;
   if (aiCombat) {
     if (aiCombat.fire(weapon, targetId)) {
@@ -12671,7 +15877,7 @@ function updateAutoFire() {
   const cooldowns = currentCombat()?.autoFire;
   if (!cooldowns || !canUseWeapons()) return;
   const now = performance.now();
-  const overdrive = aiCombat ? flight.overdriveRemainingMs > 0 : now < overdriveEndsAt;
+  const overdrive = (battle || aiCombat) ? flight.overdriveRemainingMs > 0 : now < overdriveEndsAt;
   if (missilesAvailable() && now >= rearMissileRetryAt && cooldowns['rear-missile'] === 0 && rearMissileLock()) {
     rearMissileRetryAt = now + (overdrive ? 100 : AUTO_FIRE_RETRY_MS);
     void fireWeapon('rear-missile', true);
@@ -12882,10 +16088,10 @@ function receiveRacePowerups(pickups, measuredAt = performance.now()) {
 }
 
 function updatePowerupReadout(now = performance.now()) {
-  const show = (room.active || aiCombat) && trainingFinish.hidden && !flight.crashState && !finishView;
-  const shield = show ? Math.ceil((aiCombat ? flight.shieldRemainingMs : shieldEndsAt - now) / 1000) : 0;
-  const overdrive = show ? Math.ceil((aiCombat ? (flight.overdriveRemainingMs ?? 0) : overdriveEndsAt - now) / 1000) : 0;
-  const nitro = show ? Math.ceil((aiCombat ? flight.nitroRemainingMs : nitroEndsAt - now) / 1000) : 0;
+  const show = (room.active || aiCombat || battle) && trainingFinish.hidden && !flight.crashState && !finishView;
+  const shield = show ? Math.ceil(((battle || aiCombat) ? flight.shieldRemainingMs : shieldEndsAt - now) / 1000) : 0;
+  const overdrive = show ? Math.ceil(((battle || aiCombat) ? (flight.overdriveRemainingMs ?? 0) : overdriveEndsAt - now) / 1000) : 0;
+  const nitro = show ? Math.ceil(((battle || aiCombat) ? flight.nitroRemainingMs : nitroEndsAt - now) / 1000) : 0;
   setHidden(shieldPowerup, shield <= 0);
   setHidden(overdrivePowerup, overdrive <= 0);
   setHidden(nitroPowerup, nitro <= 0);
@@ -13135,14 +16341,20 @@ function updateScore() {
 
 function updateReadouts() {
   setHidden(courseMapPanel, (!room.active && !aiCombat) || Boolean(finishView));
+  if (battle) battleMode.readout(flight);
   updateText(clearanceLabel, room.active ? 'WALL CLEARANCE' : 'ALTITUDE');
   updateText(altitudeValue, (flight.clearance / 1000).toFixed(2));
   updateText(speedValue, String(Math.round(flight.speed)).padStart(3, '0'));
-  updateText(headingValue, String(Math.round(flight.heading * 180 / Math.PI % 360)).padStart(3, '0'));
+  const heading = battle ? (flight.heading + (Math.cos(flight.pitch) < 0 ? Math.PI : 0) + 2*Math.PI) % (2*Math.PI) : flight.heading;
+  updateText(headingValue, String(Math.round(heading * 180 / Math.PI % 360)).padStart(3, '0'));
   let status;
   if (finishView) status = 'FINISHED';
   else if (flight.crashState) status = flight.crashState === 'falling' ? 'FALLING' : 'WRECKED';
   else if (flight.damageFlash > 0) status = flight.hullWarning;
+  else if (battle && flight.contactCooldown > 0 && flight.shieldRemainingMs > 0) status = 'SHIELD BLOCK';
+  else if (battle) status = flight.boundaryContact ? 'FLIGHT LIMIT' :
+    battle.snapshot.combat.hangarThreat ? 'HANGAR GUNS' :
+    BATTLE_CARRIERS.some(base => inBattleHangar(flight,base)) ? 'BOW HANGAR' : battle.snapshot.team.toUpperCase() + ' TEAM';
   else if (flight.tubeContact) status = 'TUBE WALL';
   else if (flight.boundaryContact) status = 'FLIGHT LIMIT';
   else if (flight.clearance < 85) status = room.active ? 'NEAR WALL' : 'LOW ALTITUDE';
@@ -13168,7 +16380,7 @@ function rearMissileLock() {
 }
 
 function updateRearMissileReadout() {
-  const solo = !room.active && !aiCombat;
+  const solo = !room.active && !aiCombat && !battle;
   const available = missilesAvailable() && Array.isArray(currentCombat()?.rearTargets);
   const portalReloading = weaponsReloadingAfterPortal();
   const reloading = portalReloading || currentCombat()?.autoFire?.['rear-missile'] > 0;
@@ -13182,13 +16394,13 @@ function updateRearMissileReadout() {
 
 function updateCombatReadout() {
   if (!gunControls || !targetLock) return;
-  const solo = !room.active && !aiCombat;
-  setHidden(gunControls, !solo && !aiCombat && !room.laserCombat);
+  const solo = !room.active && !aiCombat && !battle;
+  setHidden(gunControls, !solo && !battle && !aiCombat && !room.laserCombat);
   const ready = Boolean(gunsReady());
   const lock = ready && currentCombat()?.lock;
   const portalReloading = weaponsReloadingAfterPortal();
   const cooldowns = currentCombat()?.autoFire;
-  const overdrive = aiCombat ? flight.overdriveRemainingMs > 0 : performance.now() < overdriveEndsAt;
+  const overdrive = (battle || aiCombat) ? flight.overdriveRemainingMs > 0 : performance.now() < overdriveEndsAt;
   const missiles = missilesAvailable();
   setHidden(missileButton, !solo && !missiles);
   setDisabled(missileButton, !ready || !missiles);
@@ -13196,10 +16408,10 @@ function updateCombatReadout() {
   missileButton.classList.toggle('is-reloading', cooldowns?.missile > 0 || portalReloading);
   setDisabled(laserButton, !ready);
   laserButton.classList.toggle('is-reloading', portalReloading || (!overdrive && cooldowns?.laser > 0));
-  const pilot = lock && (aiCombat ? aiRivals : remotePilots).find(pilot => pilot.id === lock.id);
+  const pilot = lock && (battle?.pilots ?? (aiCombat ? aiRivals : remotePilots)).find(pilot => pilot.id === lock.id);
   setHidden(targetLock, !solo && !ready);
   targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
-  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock ? pilot?.name || 'LOCKED' : 'NO TARGET');
+  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock?.carrier ? (lock.internal ? 'INNER CORE ×3' : 'CARRIER') : lock ? pilot?.name || 'LOCKED' : 'NO TARGET');
   if (!ready) shell.classList.toggle('is-targeted', false);
 }
 
@@ -13239,6 +16451,10 @@ function updateDamageDisplay(previousCrashState) {
 }
 
 function updateRecoveryControls() {
+  if (battle) {
+    setHidden(recoverFlight, true);
+    return;
+  }
   const wrecked = flight.crashState === 'wrecked';
   const quickRecovery = room.raceRecovery && roomMatch?.phase === 'racing';
   const available = wrecked && (roomMatch ? quickRecovery && roomPilot()?.recoverable
@@ -13349,6 +16565,7 @@ function hasVisibleCombat(combat, time) {
 }
 
 function sceneIsMoving() {
+  if (battle) return !battle.ended && (Boolean(battle.network) || !battleMode.open);
   const combat = currentCombat();
   const serverTime = aiCombat ? combat?.time : room.combatTime;
   const shotsMoving = hasVisibleCombat(combat, serverTime);
@@ -13529,7 +16746,8 @@ function cameraForFrame(moving) {
   for (const field of CAMERA_FIELDS) {
     const previous = cameraBeforeStep[field];
     const delta = flight[field] - previous;
-    const distance = field === 'heading' ? Math.atan2(Math.sin(delta), Math.cos(delta)) : delta;
+    const distance = field === 'heading' || (battle && field === 'pitch')
+      ? Math.atan2(Math.sin(delta), Math.cos(delta)) : delta;
     renderCamera[field] = previous + distance * alpha;
   }
   return renderCamera;
@@ -13552,8 +16770,9 @@ function drawFrame(time, moving) {
   }
   const combat = currentCombat();
   const laserShots = combat?.shots;
+  if (battle) flightAudio.weapons(combat, battle.snapshot.id, battle);
   if (aiCombat) flightAudio.weapons(combat, 'local-player', aiCombat);
-  const serverTime = aiCombat ? combat?.time : room.combatTime;
+  const serverTime = battle ? battle.network?.combatTime ?? battle.snapshot.time : aiCombat ? combat?.time : room.combatTime;
   const viewShip = finishView?.camera ?? cameraForFrame(moving);
   if (renderedPickupMask !== lastPickupMask || renderedPickupCourse !== roomCourse) {
     renderedPickupMask = lastPickupMask;
@@ -13561,9 +16780,10 @@ function drawFrame(time, moving) {
     visibleRacePowerups = racePowerups
       ? multiplayerPowerups(roomCourse, racePowerups.nitroMs != null).filter(pickup => !(lastPickupMask & (1 << pickup.id))) : [];
   }
-  renderer.render(viewShip, null, aiCombat ? aiRivals : remotePilots, room.active, {
+  renderer.render(viewShip, null, battle?.pilots ?? (aiCombat ? aiRivals : remotePilots), room.active, {
+    battle: battle?.snapshot,
     course: roomCourse,
-    localCombat: Boolean(aiCombat),
+    localCombat: Boolean(aiCombat || battle),
     craftQuality: graphics.craftQuality,
     standardCraftOnly: graphics.standardCraftOnly,
     trackDetailReduced: graphics.trackDetailReduced,
@@ -13576,8 +16796,8 @@ function drawFrame(time, moving) {
     rearTargets: gunsReady() && !weaponsReloadingAfterPortal() ? combat?.rearTargets : undefined,
     racePortals: room.portalGates,
     crown: roomMatch?.crown,
-    racePowerups: aiRunes?.visible ?? visibleRacePowerups,
-    armedMines: aiRunes?.armed ?? racePowerups?.armed,
+    racePowerups: battle?.snapshot.runes ?? aiRunes?.visible ?? visibleRacePowerups,
+    armedMines: battle?.snapshot.armed ?? aiRunes?.armed ?? racePowerups?.armed,
     portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
   });
   if (!courseMapPanel.hidden) {
@@ -13624,7 +16844,9 @@ function frame(time, display = true) {
   const activeInput = !flight.crashState && Object.values(input).some(value => value !== 0);
   const wasMoving = sceneIsMoving();
   if (room.active) updateRoomFlight(delta);
-  if (finishView) {
+  if (battle) {
+    if (!battle.ended) updateBattle(roomDialog.open ? NEUTRAL_FLIGHT_INPUT : input, delta);
+  } else if (finishView) {
     advanceFinishView(delta);
   } else if (!room.active || relay) {
     flightTime += Math.min(delta, 0.1);
@@ -13651,7 +16873,7 @@ function frame(time, display = true) {
     }
   }
   updateMenuVisibility(delta);
-  if (flight.crashState || finishView || roomDialog.open) flightAudio.stopEngine();
+  if (flight.crashState || finishView || roomDialog.open || battleMode.open) flightAudio.stopEngine();
   else flightAudio.thrust(flight.speed / MAX_SPEED, input.throttle, flight.hull);
   const moving = sceneIsMoving();
   if (combatWasOnScreen && !moving) sceneDirty = true;
@@ -13662,7 +16884,7 @@ function frame(time, display = true) {
     updateFpsReadout();
   }
   if (display) drawFrame(time, moving || activeInput);
-  const keepAwake = moving || activeInput || (display && sceneDirty) || flight.damageFlash > 0
+  const keepAwake = moving || activeInput || (display && sceneDirty) || (!battle?.ended && flight.damageFlash > 0)
     || (manualMenu === null && menuIsHidden && menuStoppedFor < MENU_REVEAL_DELAY);
   if (!keepAwake || time - lastReadout > 100) {
     updateReadouts();
@@ -13772,6 +16994,7 @@ userToggle.addEventListener('click', () => {
 });
 
 function startSoloFlight(racingAI = false) {
+  stopBattle();
   if (room.active) exitRoom();
   closeMenus();
   controls.reset();
@@ -14510,6 +17733,7 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
       cockpitSparks.replaceChildren();
     }
     manualMenu = null;
+    if (flight.battle) stopBattle();
     clearTraining();
     stopAIRace();
     controls.reset();
@@ -14696,6 +17920,7 @@ document.addEventListener('focusin', event => {
 document.addEventListener('visibilitychange', () => {
   resetClock();
   if (document.hidden) {
+    battle?.network?.send(NEUTRAL_FLIGHT_INPUT);
     cancelWeaponGestures();
     window.clearTimeout(invitationTimer);
     invitationController?.abort();
@@ -14723,6 +17948,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => {
+  stopBattle();
   roomCheckController?.abort();
   roomEntryController?.abort();
   if (room.active) exitRoom();
