@@ -1726,8 +1726,9 @@ const TUBE_PUSHBACK = 1;
 const TUBE_TURN = Math.PI / 90;
 const TUBE_RELEASE_CLEARANCE = TUBE_PUSHBACK + 0.5;
 const MAX_PITCH = 0.45;
-// A full loop at 2400 m/s needs about 20.8 km of vertical clearance.
+// Allow a complete loop even at the stock turn rate and 2400 m/s.
 const BATTLE_EXTENT = 24000;
+const BATTLE_PLAYER_TURN_SCALE = 1.25;
 
 // Battle can loop continuously. Keep equivalent angles close to zero for
 // stable trigonometry, without a stop at the vertical or at the half-turn.
@@ -2994,7 +2995,10 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const boost = previousBoost + (targetBoost - previousBoost) * (1 - Math.exp(-3 * dt));
   state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
-  const steering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
+  const speedSteering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
+  // Share the response across local play, server physics and prediction.
+  // Keep the raw control axes unchanged for banking and network validation.
+  const steering = speedSteering * (course?.battle && !course.bot ? BATTLE_PLAYER_TURN_SCALE : 1);
   const yaw = course?.battle && Math.cos(state.pitch) < 0 ? -input.yaw : input.yaw;
   state.heading = (state.heading + yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
   state.pitch = flightPitch(state.pitch + input.pitch * 0.42 * dt * steering, course?.battle);
@@ -3575,7 +3579,7 @@ function createAICombat(initialAggression = 3) {
 
 return { nose, muzzle, impactDirection };
 })();
-const { createBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot } = (() => {
+const { createBattle, restartBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot } = (() => {
 
 
 
@@ -3583,15 +3587,19 @@ const { createBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot } = ((
 // The same simulation runs in a solo tab and in a server room. Time is in
 // milliseconds except for the fixed physics step, which is in seconds.
 const ARENA = { battle: true };
+const BOT_ARENA = { battle:true, bot:true };
 const TEAM_SIZE = 6;
 const BOT_LIVES = 10;
 const RESPAWN_MS = 3000;
 const LASER_SPEED = 39000;
 const GUN_SPEED = 5400;
-const GUN_RELOAD_MS = 800;
+// Scale rate, not damage. Keep fractional frames between pulses.
+const CARRIER_FIRE_RATE = 1.2;
+const GUN_RELOAD_MS = 800 / CARRIER_FIRE_RATE;
 const TURRET_RANGE = 8500; // Includes the full reach of an unlocked laser against a hull node.
 const TURRET_FOCUS_MS = 1400;
-const TURRET_RELOAD_MS = 270;
+const TURRET_RELOAD_MS = 270 / CARRIER_FIRE_RATE;
+const TURRET_SWEEP_MS = 950 / CARRIER_FIRE_RATE;
 const MISSILE_SPEED = 12500;
 const LASER_GAP = 160;
 const LASER_LIFETIME = 8000 / LASER_SPEED * 1000;
@@ -3638,7 +3646,7 @@ function launch(battle, pilot) {
 
 function newPilot(battle, team, slot, human = null) {
   const pilot = {
-    id: 'p' + ++battle.serial, team, slot, bot: !human, reserve: BOT_LIVES,
+    id: 'p' + ++battle.serial, team, slot, bot: !human, guard:false, reserve: BOT_LIVES,
     name: human?.name || BOT_NAMES[team][slot],
     modelId: human?.modelId || String(1 + (slot + (team === 'red' ? 3 : 0)) % TEAM_SIZE).padStart(2, '0'),
     stats: { kills: 0, deaths: 0, carrierDamage: 0, shotsFired: 0, hitsDealt: 0, hitsReceived: 0,
@@ -3648,9 +3656,27 @@ function newPilot(battle, team, slot, human = null) {
   return pilot;
 }
 
+// Prefer the two inner flanks. Keep assignments through ordinary respawns
+// and promote a replacement only when a slot leaves or runs out of launches.
+function assignGuards(battle) {
+  for (const {team} of BATTLE_CARRIERS) {
+    const bots = battle.players.filter(p => p.team === team && p.bot);
+    const eligible = p => active(p) || p.reserve > 0;
+    const order = [1,4,2,3,0,5];
+    bots.sort((a,b) => Number(b.guard)-Number(a.guard) || order.indexOf(a.slot)-order.indexOf(b.slot));
+    const pair = bots.filter(eligible).slice(0,2);
+    for (const p of bots) {
+      p.guard = pair.includes(p);
+      if (!p.guard) p.flank = 0;
+    }
+    if (pair.length === 2) pair.sort((a,b) => a.slot-b.slot);
+    for (const [i,p] of pair.entries()) p.flank = i ? 1 : -1;
+  }
+}
+
 function createBattle({ botSkill, botAggression } = {}) {
   const battle = {
-    time: 0, serial: 0, skill: level(botSkill), aggression: level(botAggression),
+    round: 1, time: 0, serial: 0, skill: level(botSkill), aggression: level(botAggression),
     winner: null, hp: { blue: 100, red: 100 }, players: [], shots: [], mineBlasts: [],
     runes: [], wave: 0, nextWave: 0,
     batteries: BATTLE_CARRIERS.flatMap(base => base.turrets.map(gun =>
@@ -3661,33 +3687,88 @@ function createBattle({ botSkill, botAggression } = {}) {
   for (const { team } of BATTLE_CARRIERS) {
     for (let slot = 0; slot < TEAM_SIZE; slot++) battle.players.push(newPilot(battle, team, slot));
   }
+  assignGuards(battle);
   return battle;
+}
+
+// A rematch reuses human identities and their bays. Create all other
+// state afresh, including paused bots, ammunition, guard roles and timers.
+function restartBattle(previous) {
+  const next = createBattle({botSkill:previous.skill, botAggression:previous.aggression});
+  next.round = previous.round + 1;
+  next.serial = previous.serial;
+  for (const old of previous.players) {
+    if (old.bot) continue;
+    const index = next.players.findIndex(p => p.team === old.team && p.slot === old.slot);
+    const pilot = newPilot(next,old.team,old.slot,old);
+    pilot.id = old.id;
+    pilot.relief = next.players[index];
+    next.players[index] = pilot;
+  }
+  assignGuards(next);
+  return next;
 }
 
 function joinBattle(battle, { team, name = 'Pilot', modelId = '01' } = {}) {
   if (battle.winner) return null;
-  const seats = battle.players.filter(p => p.bot);
+  const seats = battle.players.filter(p => p.bot && !p.retiring);
   if (team !== 'red' && team !== 'blue') {
     team = seats.filter(p => p.team === 'blue').length * 2 >= seats.length ? 'blue' : 'red';
   }
-  // Fill the central bays first for a clear view of the other broadside.
-  const bot = [2, 3, 1, 4, 0, 5].map(slot => seats.find(p => p.team === team && p.slot === slot)).find(Boolean);
+  // Fill central bays first and leave the patrol in place when players join.
+  const slots = [2,3,1,4,0,5].map(slot => seats.find(p => p.team === team && p.slot === slot)).filter(Boolean);
+  const bot = slots.find(p => !active(p)) ?? slots.find(p => !p.guard) ?? slots[0];
   if (!bot) return null;
   const pilot = newPilot(battle, team, bot.slot, { name, modelId });
-  // Pause the replaced slot rather than minting ten new lives every time
-  // a human leaves. A bot already on the field keeps its hull and location.
+  // A live arrival reserves one seat, but no ship vanishes in flight.
+  // At kickoff or when a bot is already down, use that seat immediately.
   pilot.relief = bot;
-  battle.players[battle.players.indexOf(bot)] = pilot;
+  if (battle.time > 0 && active(bot)) {
+    bot.retiring = true;
+    battle.players.push(pilot);
+  } else {
+    battle.players[battle.players.indexOf(bot)] = pilot;
+  }
+  assignGuards(battle);
   return pilot.id;
 }
 
 function leaveBattle(battle, id) {
   const index = battle.players.findIndex(p => p.id === id && !p.bot);
   if (index === -1) return;
-  const bot = battle.players[index].relief;
-  bot.burst = bot.lock = null;
-  bot.rear = [];
-  battle.players[index] = bot;
+  const pilot = battle.players[index];
+  const bot = pilot.relief;
+  const pending = bot.retiring ? pilot : pendingArrival(battle,pilot.team);
+  if (pending) {
+    // The team just freed a seat. Cancel one pending retirement even
+    // when the person who left was already here before the new arrival.
+    pending.relief.retiring = false;
+    pending.relief = bot;
+    pending.slot = bot.slot;
+    battle.players.splice(index,1);
+  } else {
+    bot.burst = bot.lock = null;
+    bot.rear = [];
+    battle.players[index] = bot;
+  }
+  assignGuards(battle);
+}
+
+function pendingArrival(battle, team) {
+  return battle.players.find(p => p.team === team && !p.bot && p.relief?.retiring);
+}
+
+function retireCasualty(battle, bot) {
+  // The first actual loss settles a pending seat, regardless of the bay
+  // used for launch. Keep its remaining lives and respawn timer for leave.
+  const arrival = bot.retiring ? battle.players.find(p => p.relief === bot)
+    : pendingArrival(battle,bot.team);
+  if (!arrival) return false;
+  arrival.relief.retiring = false;
+  arrival.relief = bot;
+  arrival.slot = bot.slot;
+  battle.players.splice(battle.players.indexOf(bot),1);
+  return true;
 }
 
 function scan(battle, pilot) {
@@ -3815,8 +3896,8 @@ function defendHangars(battle) {
       defense.readyAt = Math.max(defense.readyAt,time + 240 + defense.index*GUN_RELOAD_MS/2);
     }
     defense.targetId = target.id;
-    if (time < defense.readyAt) continue;
-    defense.readyAt = time + GUN_RELOAD_MS;
+    if (time + 1e-6 < defense.readyAt) continue;
+    defense.readyAt += GUN_RELOAD_MS;
     defensePulse(battle, gun, target, false);
   }
 }
@@ -3895,8 +3976,8 @@ function defendExterior(battle, dt) {
           battery.readyAt = Math.max(battery.readyAt, time + (pass ? 340 : 500));
           battery.targetId = pilot.id;
         }
-        if (time >= battery.readyAt) {
-          battery.readyAt = time + (focused ? TURRET_RELOAD_MS : 950);
+        if (time + 1e-6 >= battery.readyAt) {
+          battery.readyAt += focused ? TURRET_RELOAD_MS : TURRET_SWEEP_MS;
           defensePulse(battle, battery.gun, pilot, true);
           pilot.uncoveredSince = null;
         }
@@ -4116,6 +4197,72 @@ function updateRunes(battle, dt) {
   });
 }
 
+// Patrol opposite ends of the flight deck. The intercept point is tied
+// to the carrier even when the guns are aimed at a much more distant ship.
+function guardInput(battle, pilot, home) {
+  const {ship:s, flank} = pilot;
+  const {dir} = home;
+  const depth = (s.z-home.z)*dir;
+  const phase = battle.time/2450 + (flank > 0 ? Math.PI : 0);
+  let x = flank*1550 + 950*Math.sin(phase);
+  let d = 2650 + 950*Math.cos(phase);
+  let y = 450*Math.sin(phase*.65);
+  let target, best = Infinity;
+  for (const rival of battle.players) {
+    if (rival.team === home.team || !active(rival)) continue;
+    const r = rival.ship;
+    const range = Math.hypot(Math.max(0,Math.abs(r.x)-3000),r.altitude,r.z-home.z);
+    if (range > TURRET_RANGE) continue;
+    const distance = Math.hypot(s.x-r.x,s.altitude-r.altitude,s.z-r.z);
+    const priority = distance + range*.4 + (r.x*flank < 0 ? 800 : 0);
+    if (priority >= best) continue;
+    const score = priority + (battleTrace(s,r) ? 4500 : 0);
+    if (score < best) { best = score; target = r; }
+  }
+  if (target) {
+    const forward = (target.z-home.z)*dir;
+    x = clamp(target.x+flank*720,-3400,3400);
+    d = (forward < -450 ? -1 : 1)*clamp(Math.abs(forward)*.64,1700,3400);
+    y = clamp(target.altitude*.75+flank*240,-1550,1550);
+  }
+  // Go over the bridge to reach an attacker on the far side. Climb
+  // clear before crossing the hull, then descend on the other side.
+  const crossing = depth*d < 0 || Math.abs(depth) < 1300;
+  if (crossing) {
+    y = 1650;
+    if (s.altitude < 1180) d = (depth < 0 ? -1 : 1)*1700;
+  }
+  const dx = x-s.x, dz = home.z+d*dir-s.z, dy = y-s.altitude;
+  const gap = Math.hypot(dx,dz);
+  const sy = Math.sin(s.heading), cy = Math.cos(s.heading);
+  const braking = s.speed*s.speed/1200;
+  const stop = depth+dir*cy*Math.cos(s.pitch)*braking;
+  const returning = Math.hypot(s.x,depth,s.altitude) > 4850 ||
+    (s.altitude < 1150 && Math.abs(stop)<1300) || crossing;
+  // Strafe to hold station while looking at an intruder. Break off to
+  // regain the patrol area instead of following a retreating target.
+  const aim = !returning && target && !battleTrace(s,target) ? target : null;
+  const ax = aim ? aim.x-s.x : dx, az = aim ? aim.z-s.z : dz;
+  const ay = aim ? aim.altitude-s.altitude : dy;
+  const heading = Math.atan2(ax,az)-s.heading;
+  const error = Math.atan2(Math.sin(heading),Math.cos(heading));
+  const climb = Math.atan2(ay,Math.max(250,Math.hypot(ax,az)));
+  const gain = 1.65+battle.skill*.37;
+  const turn = n => clamp(n,-ARROW_STEERING_SCALE,ARROW_STEERING_SCALE);
+  const axis = n => clamp(n,-1,1);
+  const speed = Math.min(1050,gap*.65);
+  const response = speed/Math.max(gap,1);
+  const forward = Math.max(0,(dx*sy+dz*cy)*response);
+  const dodge = !returning && battle.shots.some(shot => shot.kind === 'missile'
+    && shot.targetId === pilot.id && shot.endTime > battle.time);
+  return {
+    yaw:turn(error*gain), pitch:turn((climb-s.pitch)*gain),
+    throttle:axis((forward-s.speed)/180),
+    strafe:axis((dx*cy-dz*sy)*response/DODGE_SPEED + (dodge ? .75*flank : 0)),
+    lift:axis((dy*.95-s.speed*Math.sin(s.pitch))/DODGE_SPEED),
+  };
+}
+
 function botInput(battle, pilot) {
   const { ship, slot, team } = pilot;
   const { skill, time } = battle;
@@ -4124,38 +4271,21 @@ function botInput(battle, pilot) {
   const enemyCarrier = BASES[team === 'blue' ? 'red' : 'blue'];
   const homeGap = (ship.z - home.z) * dir;
   if (homeGap < 900 && time - pilot.launchedAt < 1400) return { throttle: 1, yaw: 0, pitch: 0, strafe: 0 };
+  if (pilot.guard) return guardInput(battle,pilot,home);
   const phase = time / (1360 + slot * 97) + slot * 1.7 + dir * 0.7;
   const axis = n => clamp(n, -1, 1);
   const turn = n => clamp(n, -ARROW_STEERING_SCALE, ARROW_STEERING_SCALE);
   // Measure attack runs from the facing hull, not the arena centre. Begin
   // the turn early enough for the ship's current speed and steering limits.
-  const strike = slot === 0 || slot === 5;
-  const defender = slot === 1 || slot === 4;
   const node = enemyCarrier.targets[(slot + Math.floor(time / 19000)) % 4];
   const targetGap = (node.z - ship.z) * dir;
   const turnDistance = Math.max(1100, ship.speed * 1.35);
   if (targetGap < turnDistance) pilot.retreat = true;
   if (targetGap > 6200) pilot.retreat = false;
-  let aim = pilot.retreat
+  const aim = pilot.retreat
     ? { x: -900 + 2600 * Math.sin(phase / 5), altitude: dir * 250, z: node.z - dir * 7700 } : node;
-  // Break off pursuit before a rival can lead a bot into either broadside.
-  if (!strike && !pilot.retreat && (ship.z - home.targets[0].z) * dir > turnDistance) {
-    // Interceptors patrol their own approach while a strike wing is still
-    // in the fight. Escorts can break off anywhere along the crossing.
-    const guard = defender && battle.players.some(p => p.team === team && (p.slot === 0 || p.slot === 5) && active(p));
-    if (guard) aim = { x: home.bays[slot] + 2600 * Math.sin(phase/3), altitude: 420 * Math.sin(phase/2),
-      z: home.z + dir * (4700 + 1100 * Math.cos(phase/3)) };
-    let best = guard ? 8200 : 4400;
-    for (const rival of battle.players) {
-      if (rival.team === team || !active(rival)) continue;
-      const r = rival.ship;
-      if (guard && (r.z - home.z) * dir > BATTLE_DISTANCE / 2) continue;
-      const distance = Math.hypot(r.x - ship.x, r.z - ship.z, r.altitude - ship.altitude);
-      if (distance >= best || battleTrace(ship, r)) continue;
-      aim = r;
-      best = distance;
-    }
-  }
+  // Escorts still fire at the nearest visible fighter. Stay on the
+  // attack run so the enemy patrol cannot lure the whole wing away.
   const dx = aim.x - ship.x;
   const dz = aim.z - ship.z;
   const dy = aim.altitude - ship.altitude;
@@ -4239,10 +4369,11 @@ function stepBattle(battle, inputs = {}, dt = 1 / 60) {
   for (const p of battle.players) {
     if (!active(p)) continue;
     p.ship.overdriveRemainingMs = Math.max(0, p.ship.overdriveRemainingMs - dt * 1000);
-    updateFlight(p.ship, p.input, dt, p.leader, true, ARENA);
+    updateFlight(p.ship, p.input, dt, p.leader, true, p.bot ? BOT_ARENA : ARENA);
   }
   updateRunes(battle, dt);
   resolveCombat(battle, inputs, dt);
+  let losses;
   for (const p of battle.players) {
     p.ship.score = p.stats.killPoints + p.stats.actionPoints;
     p.ship.streak = p.life.kills;
@@ -4251,8 +4382,13 @@ function stepBattle(battle, inputs = {}, dt = 1 / 60) {
     p.ship.crashState = 'wrecked';
     p.ship.speed = p.ship.verticalSpeed = p.ship.lateralSpeed = 0;
     p.respawnAt = battle.time + RESPAWN_MS;
+    if (p.bot) (losses ??= []).push(p);
     p.burst = p.lock = null;
     p.rear = [];
+  }
+  if (losses) {
+    for (const bot of losses) retireCasualty(battle, bot);
+    assignGuards(battle);
   }
 }
 
@@ -4277,7 +4413,7 @@ function battleSnapshot(battle, id) {
   const { time, winner, hp, players } = battle;
   const { team, slot, name, modelId, pickup, stats, hit, burst } = own;
   const reserves = { blue: 0, red: 0 };
-  for (const p of players) if (p.bot) reserves[p.team] += p.reserve;
+  for (const p of players) if (p.bot && !p.retiring) reserves[p.team] += p.reserve;
   const { touchingRings, clearedRings, missedRings, collectedRunes, ...ship } = own.ship;
   scan(battle, own);
   const tracking = active(own) ? battle.batteries.filter(b => b.targetId === id).map(b => b.gun.id) : [];
@@ -4295,7 +4431,7 @@ function battleSnapshot(battle, id) {
     },
   };
   return {
-    id, team, slot, name, modelId, time, winner, hp: { ...hp }, reserves, ship,
+    id, team, slot, name, modelId, round:battle.round, time, winner, hp: { ...hp }, reserves, ship,
     respawnMs: Math.max(0, Math.round(own.respawnAt - time)), stats: { ...stats }, pickup, combat,
     pilots: players.filter(p => p !== own && active(p)).map(visiblePilot),
     runes: battle.runes.map(({ id, kind, x, y, z, radius }) => ({ id, kind, x, y, z, radius })),
@@ -4303,7 +4439,7 @@ function battleSnapshot(battle, id) {
   };
 }
 
-return { createBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot };
+return { createBattle, restartBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot };
 })();
 // Global race records:
 import { createHash } from 'node:crypto';
@@ -4563,6 +4699,7 @@ const PLAYER_TIMEOUT = 45 * 1000;
 const INPUT_TIMEOUT = 500;
 const RESPAWN_DELAY = 3000;
 const QUICK_COUNTDOWN_MS = 3000;
+const BATTLE_REMATCH_MS = 5000;
 const RACE_WAIT_MS = 5000;
 const QUICK_RECOVERY_MS = 20000;
 const CROWN_INTERVAL = 10000;
@@ -6811,6 +6948,19 @@ function createMultiplayerService({
       }
       accumulated = Math.max(0, accumulated - STEP);
     }
+    // The countdown runs on the room clock, even while physics is frozen.
+    // Finish catch-up before resetting so the new ships launch at time zero.
+    for (const room of rooms.values()) {
+      if (room.battleRestartAt == null || now < room.battleRestartAt) continue;
+      room.battle = restartBattle(room.battle);
+      room.battleRestartAt = null;
+      for (const pilot of room.players.values()) {
+        pilot.input = NEUTRAL_INPUT;
+        pilot.lastInput = now;
+        pilot.queuedFire = [];
+        pilot.fireAck = 0;
+      }
+    }
   }
 
   const timer = setInterval(tick, 1000 / 60);
@@ -7059,22 +7209,39 @@ function createMultiplayerService({
   // Battle and racing share discovery, access checks, room codes, session
   // expiry, input limits and the same fixed-step clock. The battle simulation
   // owns bot slots and respawns, so only humans need transport records.
-  function battleUpdate(room, player) {
+  function defaultBattle(team) {
+    for (const room of rooms.values()) {
+      if (!room.battleDefault || room.battle.winner || room.players.size >= 2 * ROOM_CAPACITY) continue;
+      // A pilot joining mid-flight can briefly share a bay with a bot.
+      // Count human pilots only, including those waiting for a respawn.
+      if (team === 'auto' || room.battle.players.filter(p => !p.bot && p.team === team).length < ROOM_CAPACITY) return room;
+    }
+    return null;
+  }
+
+  function battleUpdate(room, player, now) {
+    const battle = battleSnapshot(room.battle, player.id);
+    if (battle.winner) {
+      battle.rematchMs = room.battleRestartAt == null ? null : Math.max(0, Math.ceil(room.battleRestartAt - now));
+    }
     return { code: room.code, revision: ++snapshotRevision, transportVersion: 2,
-      fireAck: player.fireAck, battle: battleSnapshot(room.battle, player.id) };
+      fireAck: player.fireAck, battle };
   }
 
   function enterBattle(body, now) {
     const joining = Object.hasOwn(body, 'code');
-    checkKeys(body, ['name', 'team', 'modelId', 'botSkill', 'botAggression', ...(joining ? ['code'] : [])]);
+    const shared = body.defaultRoom === true;
+    checkKeys(body, ['name', 'team', 'modelId', 'botSkill', 'botAggression', ...(joining ? ['code'] : shared ? ['defaultRoom'] : [])]);
     const name = playerName(body.name);
     const { team, modelId, botSkill, botAggression } = body;
     if (!['blue', 'red', 'auto'].includes(team)) throw new RequestError(400, 'Select a team.');
     entryCapabilities({ modelId, botSkill, botAggression }, []);
-    const room = joining ? rooms.get(roomCode(body.code)) : newRoom(now, { botSkill, botAggression });
-    if (!joining) {
+    let room = joining ? rooms.get(roomCode(body.code)) : shared ? defaultBattle(team) : null;
+    if (!room && !joining) {
+      room = newRoom(now, { botSkill, botAggression });
       // Never advertise a carrier battle as a private race invitation.
       room.activationId = null;
+      room.battleDefault = shared;
       room.battle = createBattle({ botSkill, botAggression });
     }
     if (!room?.battle) throw new RequestError(404, 'Battle room not found. Check the code.');
@@ -7086,17 +7253,31 @@ function createMultiplayerService({
       rateStart: now, rateCount: 0, lastSeen: now, lastInput: now, lastSequence: 0,
       poseRelay: false, input: NEUTRAL_INPUT, queuedFire: [], fireAck: 0 };
     registerPlayer(room, player);
-    return { token: player.token, playerId: id, directionalDodge: true, ...battleUpdate(room, player) };
+    return { token: player.token, playerId: id, directionalDodge: true, ...battleUpdate(room, player, now) };
   }
 
   function syncBattle(room, player, body, input, now) {
-    checkKeys(body, ['token', 'input', 'sequence', 'ack', 'battleFire']);
+    const hasRound = Object.hasOwn(body, 'battleRound');
+    const round = hasRound ? body.battleRound : 1;
+    const rematch = body.battleRematch === true;
+    checkKeys(body, ['token', 'input', 'sequence', 'ack', 'battleFire',
+      ...(hasRound ? ['battleRound'] : []), ...(rematch ? ['battleRematch'] : [])]);
+    if (!Number.isSafeInteger(round) || round < 1 || (rematch && !hasRound)) {
+      throw new RequestError(400, 'Invalid Battle round.');
+    }
     const fire = body.battleFire;
     if (!Array.isArray(fire) || fire.length > 16 || fire.some((event, index) =>
       !Array.isArray(event) || event.length !== 2 || !Number.isSafeInteger(event[0]) || event[0] < 1
       || (index && event[0] !== fire[index - 1][0] + 1)
       || !['laser', 'missile', 'rear', 'rear-missile'].includes(event[1]))) {
       throw new RequestError(400, 'Invalid Battle fire request.');
+    }
+    // Delayed polls from the previous round must never steer, fire, or
+    // trigger another rematch. Reply with the current round so peers catch up.
+    if (round !== room.battle.round || room.battle.winner) {
+      if (round === room.battle.round && rematch) room.battleRestartAt ??= now + BATTLE_REMATCH_MS;
+      player.lastSeen = now;
+      return battleUpdate(room, player, now);
     }
     // Newer polls include all unacknowledged shots. Consume each event once
     // even if a response was lost or simultaneous requests arrive out of order.
@@ -7112,7 +7293,7 @@ function createMultiplayerService({
       player.lastInput = now;
     }
     player.lastSeen = now;
-    return battleUpdate(room, player);
+    return battleUpdate(room, player, now);
   }
 
   async function handle(request, response, pathname) {
@@ -7140,8 +7321,10 @@ function createMultiplayerService({
       return true;
     }
     if (action === 'status' && request.method === 'GET') {
+      expire(performance.now());
       sendJson(response, 200, {
         available: true, battleRooms: true, flightBounds: true, quickMultiplayer: true, matchmaking: true, flightTube: true,
+        battleRematch: true, battleDefault: { blue: Boolean(defaultBattle('blue')), red: Boolean(defaultBattle('red')) },
         pilotKey: true, leaderboards: Boolean(records), recordStorage: records?.storage,
         poseRelay: true, poseTimeline: true, hullRelay: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
         missileCombat: true, missileFlight: true, racePortals: true, raceRecovery: true, raceMines: true,
@@ -7336,7 +7519,11 @@ function createMultiplayerService({
         const timed = relay && Object.hasOwn(body, 'sampleTime');
         const keys = sequenced ? ['token', content, 'sequence', 'ack'] : ['token', content];
         const hasBattleFire = Object.hasOwn(body, 'battleFire');
-        if (hasBattleFire) keys.push('battleFire');
+        if (hasBattleFire) {
+          keys.push('battleFire');
+          if (Object.hasOwn(body, 'battleRound')) keys.push('battleRound');
+          if (Object.hasOwn(body, 'battleRematch')) keys.push('battleRematch');
+        }
         if (timed) keys.push('sampleTime', 'motionBlocked');
         const hasFinish = timed && Object.hasOwn(body, 'finishFrom');
         if (hasFinish) keys.push('finishFrom');
