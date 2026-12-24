@@ -13352,7 +13352,7 @@ const MAX_VISUAL_AHEAD_MS = 150;
 const PEER_COAST_MS = 300;
 const PEER_BRAKE_MS = 200;
 const PEER_CORRECTION_MS = 400;
-const FIRST_RELAY_RETRY_MS = 125;
+const FIRST_FLIGHT_RETRY_MS = 125;
 const VISUAL_BUFFER_SIZE = 32;
 const PEER_BUFFER_MS = 125;
 const MAX_PEER_JITTER_MS = 350;
@@ -13604,6 +13604,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     onCombat?.();
   }
 
+  function measureCombatTime(current, combat, sentAt, receivedAt) {
+    receiveCombat(current, combat, sentAt, receivedAt);
+    return Number.isFinite(combat?.time) && Number.isFinite(current.combatOffset)
+      ? Math.min(receivedAt, combat.time + current.combatOffset) : (sentAt + receivedAt) / 2;
+  }
+
   function accept(snapshot, sentAt = performance.now()) {
     const receivedAt = performance.now();
     if (session.battle) {
@@ -13628,9 +13634,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       snapshot.players = snapshot.battle.pilots;
       session.battleFire = session.battleFire.filter(([sequence]) => sequence > snapshot.fireAck);
     }
-    // Request midpoints estimate snapshot time without clock synchronization
-    // or requiring a new server build during rolling deployments.
-    const sampleTime = (sentAt + receivedAt) / 2;
+    // Battle includes one simulation timestamp for the cockpit and every
+    // fighter. Keep their trajectories on that clock even if replies bunch up.
+    const sampleTime = session.battle
+      ? measureCombatTime(session, snapshot.battle.combat, sentAt, receivedAt)
+      : (sentAt + receivedAt) / 2;
     const observedRtt = receivedAt - sentAt;
     session.rtt = Math.max(observedRtt, session.rtt * 0.98);
     if (session.lastSampleTime !== null) session.gap = Math.max(50, sampleTime - session.lastSampleTime, session.gap * 0.98);
@@ -13764,13 +13772,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         changed = true;
       }
     }
-    receiveCombat(session, snapshot.battle?.combat ?? snapshot.combat, sentAt, receivedAt);
-    // Rune durations were measured when the server sent this pose. Don't
-    // extend their protection by the network delay or the combat replay buffer.
-    const measuredAt = Number.isFinite(snapshot.combat?.time) && Number.isFinite(session.combatOffset)
-      ? Math.min(receivedAt, snapshot.combat.time + session.combatOffset) : sampleTime;
-    session.measuredAt = measuredAt;
-    onSnapshot?.(snapshot, changed, needsFrame || changed, measuredAt);
+    // Keep the race's combat callback after portal processing. Rune timers
+    // use the server sample, without the visual delay of projectile playback.
+    session.measuredAt = session.battle ? sampleTime : measureCombatTime(session, snapshot.combat, sentAt, receivedAt);
+    onSnapshot?.(snapshot, changed, needsFrame || changed, session.measuredAt, sentAt);
   }
 
   function reset() {
@@ -13880,7 +13885,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       }
       if (sequence > current.lastSuccessfulPoll) {
         current.failedPolls += 1;
-        current.retryAfter = performance.now() + (current.poseRelay && current.failedPolls === 1 ? FIRST_RELAY_RETRY_MS : 500);
+        // One dropped update should not exhaust Battle's 500 ms input timeout.
+        const retrySoon = (current.poseRelay || current.battle) && current.failedPolls === 1;
+        current.retryAfter = performance.now() + (retrySoon ? FIRST_FLIGHT_RETRY_MS : 500);
       }
     } finally {
       current.pending -= 1;
@@ -14315,11 +14322,18 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     const blend = 1 - Math.exp(-35 * dt);
     let changing = false;
     if (!session) return { own: undefined, others: [], changing: false };
+    const battle = session.latest.battle;
+    // A launch pose already contains ejection speed. Until the simulation
+    // starts, repeated snapshots must leave every fighter in its own bay.
+    if (battle && (battle.time === 0 || battle.winner)) {
+      return { own: undefined, others: battle.pilots, changing: false };
+    }
     const now = performance.now();
     const targetDelay = Math.min(550, session.rtt / 2 + session.gap + 25);
     // A distant server needs more buffering, rather than a longer unsafe
     // extrapolation. Adjust the time line gently as network jitter changes.
-    const maximumAdjustment = dt * 500;
+    // A sudden latency spike should not halve a fighter's apparent speed.
+    const maximumAdjustment = dt * (session.battle ? 80 : 500);
     const shift = (value, target) => value + Math.max(-maximumAdjustment, Math.min(maximumAdjustment, target - value));
     if (!session.poseRelay) session.ownDelay = shift(session.ownDelay, Math.max(0, targetDelay - MAX_VISUAL_AHEAD_MS));
     session.remoteDelay = shift(session.remoteDelay, Math.max(75, targetDelay));
@@ -15303,10 +15317,19 @@ const openBattleRoom = async ({
   const neutral = { throttle: 0, strafe: 0, yaw: 0, pitch: 0, lift: 0 };
   const axes = Object.keys(neutral);
   let input = neutral, peers, round, finished;
+  let inputDelay = 0, lastSent = -Infinity;
   const network = room.battleConnection({
     readInput: () => input,
     onDisconnect: onError,
-    onSnapshot({ battle }, changed, needsFrame, measuredAt) {
+    onSnapshot({ battle }, changed, needsFrame, measuredAt, sentAt) {
+      // Estimate the delay between moving a stick and the server seeing it.
+      // Replies can be reordered, and room entry can include a cold start.
+      if (battle.round !== round) inputDelay = 0;
+      else if (sentAt > lastSent && Number.isFinite(measuredAt) && !battle.winner) {
+        const travel = Math.max(0, Math.min(measuredAt - sentAt, 150));
+        inputDelay += (travel - inputDelay) * 0.08;
+      }
+      if (Number.isFinite(sentAt)) lastSent = Math.max(lastSent, sentAt);
       finished = Boolean(battle.winner);
       if (finished || battle.round !== round) input = neutral;
       round = battle.round;
@@ -15324,6 +15347,7 @@ const openBattleRoom = async ({
     code: network.code,
     id: network.playerId,
     get combatTime() { return network.combatTime; },
+    get inputDelay() { return inputDelay; },
     rematch: network.rematch,
     send({ throttle = 0, strafe = 0, yaw = 0, pitch = 0, lift = 0, fire = [] }) {
       if (finished) return;
@@ -15354,36 +15378,83 @@ const { createRenderer } = gameRenderer;
 const { BATTLE_CARRIERS, BATTLE_DISTANCE, BATTLE_FIGHTER_RADIUS, battleTrace } = battleWorld;
 const { createBattle, restartBattle, stepBattle, joinBattle, battleSnapshot } = battleSim;
 const { openBattleRoom } = battleNetwork;
-const { clamp, updateFlight, findSlipstreamLeader } = gameFlight;
+const { updateFlight, findSlipstreamLeader } = gameFlight;
 const arena = { battle: true };
 const colours = { blue: '#69c5ff', red: '#ff776b' };
 const fields = ['x', 'z', 'altitude', 'pitch', 'heading', 'bank', 'cameraFov'];
 
-// Keep the cockpit responsive between server snapshots. Re-simulate the most
-// recent input locally, easing small corrections but never blending a respawn.
-function predict(session, input, delta) {
-  const { snapshot, pilots } = session;
-  const newest = session.authority !== snapshot;
-  const previous = session.view;
-  const ship = newest ? { ...snapshot.ship } : previous;
-  session.authority = snapshot;
-  const leader = findSlipstreamLeader(ship, pilots);
-  const advance = (pose, seconds) => {
-    while (!pose.crashState && seconds > 1e-6) {
-      const dt = Math.min(1/60, seconds);
-      updateFlight(pose, input, dt, leader, true, arena);
-      seconds -= dt;
+// Replay only steering, never fire events. Keep the time each command covered
+// so a delayed response can't apply a new turn to an entire round trip.
+const HISTORY_MS = 500;
+const coast = { yaw:0, pitch:0, throttle:0, strafe:0, lift:0 };
+function advance(pose, input, seconds, leader) {
+  while (!pose.crashState && seconds > 1e-6) {
+    const dt = Math.min(1/60, seconds);
+    updateFlight(pose, input, dt, leader, true, arena);
+    seconds -= dt;
+  }
+}
+
+function replay(ship, history, from, until, leader) {
+  // There was no active stick before joining or relaunching.
+  if (history[0].at > from) {
+    const end = Math.min(history[0].at, until);
+    advance(ship, coast, (end - from) / 1000, leader);
+    from = end;
+  }
+  for (let i = 0; i < history.length && from < until; i++) {
+    const end = Math.min(history[i+1]?.at ?? until, until);
+    if (end > from) {
+      advance(ship, history[i].input, (end - from) / 1000, leader);
+      from = end;
     }
-  };
-  advance(ship, newest ? clamp((performance.now() - session.measuredAt) / 1000, 0, 0.15) : delta);
+  }
+}
+
+function predictBattleFlight(session, input, delta, now = performance.now()) {
+  const { snapshot, pilots } = session;
+  const resumed = now - session.lastFrame > HISTORY_MS;
+  session.lastFrame = now;
+  const newest = resumed || session.authority !== snapshot;
+  const ship = newest ? { ...snapshot.ship } : session.view;
+  const reset = resumed || !session.authority || ship.crashState || session.authority.ship.crashState
+    || session.authority.round !== snapshot.round
+    || snapshot.stats?.deaths !== session.authority.stats?.deaths;
+  session.authority = snapshot;
+  const history = session.inputHistory ??= [];
+  if (reset) history.length = 0;
+  while (history.length > 1 && history[1].at <= now - HISTORY_MS) history.shift();
+  const last = history.at(-1)?.input;
+  if (!last || input.yaw !== last.yaw || input.pitch !== last.pitch || input.throttle !== last.throttle
+    || input.strafe !== last.strafe || input.lift !== last.lift) {
+    history.push({ at: now - delta * 1000, input });
+  }
+  const leader = findSlipstreamLeader(ship, pilots);
+  if (newest) {
+    const lag = session.network?.inputDelay ?? 0;
+    const from = Math.max(now - HISTORY_MS, session.measuredAt - lag);
+    const at = now - lag;
+    replay(ship, history, from, at, leader);
+    // Aim where this input will take effect. Only the orientation leads
+    // the simulation, so a long uplink cannot move us into a wall early.
+    if (lag && !ship.crashState && !ship.tubeContact && !(ship.contactCooldown > 0)) {
+      const aim = { ...ship };
+      replay(aim, history, Math.max(from, at), now, leader);
+      if (!aim.crashState && !(aim.contactCooldown > 0)) {
+        ship.heading = aim.heading;
+        ship.pitch = aim.pitch;
+        ship.bank = aim.bank;
+      }
+    }
+  } else advance(ship, input, delta, leader);
   session.view = ship;
   const pose = { ...ship };
   if (newest) {
     session.offset = {};
-    const old = session.display;
-    if (old && !old.crashState && !ship.crashState && !ship.tubeContact && !(ship.contactCooldown > 0)
+    const old = session.display && { ...session.display };
+    if (!reset && old && !old.crashState && !ship.crashState && !ship.tubeContact && !(ship.contactCooldown > 0)
       && Math.hypot(old.x-ship.x, old.z-ship.z, old.altitude-ship.altitude) < 550) {
-      advance(old, delta);
+      advance(old, input, delta, leader);
       if (!old.tubeContact && !battleTrace(ship, old, BATTLE_FIGHTER_RADIUS)) {
         for (const key of fields) {
           const offset = old[key] - ship[key];
@@ -15393,9 +15464,13 @@ function predict(session, input, delta) {
     }
   }
   if (ship.tubeContact || ship.crashState || ship.contactCooldown > 0) session.offset = {};
+  // Ease steering corrections more slowly than translation, especially when
+  // an old packet arrives just as the pilot reverses a turn.
+  const angularDecay = Math.exp(-4 * delta), motionDecay = Math.exp(-8 * delta);
   for (const key of fields) {
     if (!session.offset[key]) continue;
-    session.offset[key] *= Math.exp(-20 * delta);
+    const angular = key === 'heading' || key === 'pitch';
+    session.offset[key] *= angular ? angularDecay : motionDecay;
     pose[key] += session.offset[key];
   }
   // Prediction must not draw the camera through a closed panel on correction.
@@ -15589,7 +15664,7 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
       if (controller === request) controller = null;
     }
   }
-  function tick(input, delta) {
+  function tick(input, delta, frameTime) {
     const s = session;
     if (dialog.open) input = { throttle:0, yaw:0, pitch:0, strafe:0 };
     const action = { ...input, fire:[...s.fire] };
@@ -15598,7 +15673,7 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
       s.network.send(action);
       s.fire.clear();
       s.pilots = s.network.sample(delta);
-      ship = predict(s, input, delta);
+      ship = predictBattleFlight(s, input, delta, frameTime);
     } else if (!dialog.open) {
       s.elapsed += delta;
       while (s.elapsed + 1e-9 >= 1/60 && !s.game.winner) {
@@ -15684,7 +15759,7 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
   return { stop, tick, readout, drawIndicators, get session() { return session; }, get open() { return dialog.open; } };
 }
 
-return {createBattleMode};
+return {predictBattleFlight, createBattleMode};
 })();
 
 (() => {
@@ -16299,10 +16374,10 @@ function stopBattle() {
   resetWeaponControls();
 }
 
-function updateBattle(input, delta) {
+function updateBattle(input, delta, time) {
   const previousCrash = flight.crashState;
   const beforeHull = flight.hull;
-  flight = battleMode.tick(input, clamp(delta, 0, 0.1));
+  flight = battleMode.tick(input, clamp(delta, 0, 0.1), time);
   const { combat, pickup } = battle.snapshot;
   if (flight.hull < beforeHull && flight.hullWarning === 'HULL IMPACT'
       && !flight.crashState && battle.snapshot.time >= (battle.impactReady ?? 0)) {
@@ -17410,7 +17485,7 @@ function frame(time, display = true) {
   const wasMoving = sceneIsMoving();
   if (room.active) updateRoomFlight(delta);
   if (battle) {
-    if (!battle.ended) updateBattle(roomDialog.open ? NEUTRAL_FLIGHT_INPUT : input, delta);
+    if (!battle.ended) updateBattle(roomDialog.open ? NEUTRAL_FLIGHT_INPUT : input, delta, time);
   } else if (finishView) {
     advanceFinishView(delta);
   } else if (!room.active || relay) {
