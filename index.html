@@ -14463,6 +14463,13 @@ const TURRET_RELOAD_MS = 270 / CARRIER_FIRE_RATE;
 const TURRET_SWEEP_MS = 950 / CARRIER_FIRE_RATE;
 const MISSILE_SPEED = 12500;
 const LASER_GAP = 160;
+// Halve the whole fighter cooldown, including the six-pilot modifier.
+// The spacing of shots within a laser burst and carrier guns are independent.
+const FIGHTER_RELOAD_MS = {
+  laser: (1000 + frontReloadBonusMs(TEAM_SIZE)) / 2,
+  missile: (2000 + frontReloadBonusMs(TEAM_SIZE)) / 2,
+  rear: 2000 / 2,
+};
 const LASER_LIFETIME = 8000 / LASER_SPEED * 1000;
 const MISSILE_LIFETIME = 850;
 const MISSILE_TERMINAL_RANGE = 2800;
@@ -14472,7 +14479,7 @@ const LOCK_RANGE = 7000;
 const RUNE_INTERVAL = 2400;
 const RUNE_RANGE = 3200;
 const RUNE_SPEED = 165;
-const RUNE_TYPES = ['shield', 'nitro', 'repair', 'mine', 'overdrive', 'repair'];
+const RUNE_TYPES = ['shield', 'nitro', 'repair', 'mine', 'repair'];
 const BOT_NAMES = {
   blue: ['Orion', 'Nova', 'Atlas', 'Lyra', 'Vega', 'Rigel'],
   red: ['Sirius', 'Echo', 'Argo', 'Juno', 'Helix', 'Mira'],
@@ -14666,12 +14673,10 @@ function scan(battle, pilot) {
   pilot.rear.sort((a, b) => a.distance - b.distance);
 }
 
-function ready(pilot, weapon) {
-  const boosted = pilot.ship.overdriveRemainingMs > 0;
-  if (weapon === 'rear') return pilot.last.rear + (boosted ? 300 : 2000);
-  const laser = weapon === 'laser';
-  const reload = boosted ? (laser ? LASER_GAP : 500) : (laser ? 1000 : 2000) + frontReloadBonusMs(TEAM_SIZE);
-  return pilot.last[weapon] + reload;
+function reloadRemaining(pilot, weapon, time) {
+  const remaining = pilot.last[weapon] + FIGHTER_RELOAD_MS[weapon] - time;
+  // A 60 Hz step can leave a tiny rounding residue at the ready frame.
+  return remaining > 1e-6 ? remaining : 0;
 }
 
 function targetById(battle, id) {
@@ -14704,7 +14709,7 @@ function fire(battle, pilot, weapon, burst = false) {
   const laser = weapon === 'laser';
   const rear = weapon === 'rear';
   if (!laser && !rear && weapon !== 'missile') return false;
-  if (!burst && (time < ready(pilot, weapon) || (laser && pilot.burst))) return false;
+  if (!burst && (reloadRemaining(pilot, weapon, time) > 0 || (laser && pilot.burst))) return false;
   const lock = rear ? pilot.rear[0] : pilot.lock;
   const target = lock && targetById(battle, lock.id);
   if (!target && !laser) return false;
@@ -14720,7 +14725,7 @@ function fire(battle, pilot, weapon, burst = false) {
     if (shot.bolts.every(bolt => bolt.endTime === time)) return false;
     shot.checkedAt = time;
     shot.hits = new Set();
-    if (!burst && !pilot.ship.overdriveRemainingMs) {
+    if (!burst) {
       pilot.burst = { left: 2, next: time + LASER_GAP, targetId: lock?.id };
     }
   } else {
@@ -15048,7 +15053,6 @@ function updateRunes(battle, dt) {
         ship.hull = Math.round((ship.hull + ship.repaired) * 100) / 100;
       } else if (rune.kind === 'shield') ship.shieldRemainingMs = POWERUP_DURATION_MS;
       else if (rune.kind === 'nitro') ship.nitroRemainingMs = NITRO_DURATION_MS;
-      else if (rune.kind === 'overdrive') ship.overdriveRemainingMs = POWERUP_DURATION_MS;
       else if (rune.kind === 'mine') rune.mine = { kind: 'mine', team: pilot.team, life: pilot.life };
       pilot.pickup = { kind: rune.kind, time: battle.time, repair: ship.repaired };
       pilot.stats.actionPoints += 25;
@@ -15170,14 +15174,13 @@ function botFire(battle, pilot) {
   const { time, aggression } = battle;
   if (time < pilot.attackAt) return;
   const { lock, slot } = pilot;
-  const boosted = pilot.ship.overdriveRemainingMs > 0;
-  pilot.attackAt = time + (boosted ? 150 : 750 - 100 * aggression + (slot * 37) % 180);
+  pilot.attackAt = time + 750 - 100 * aggression + (slot * 37) % 180;
   const rear = pilot.rear[0];
   if (rear && rear.distance < 1100 + 550 * aggression) fire(battle, pilot, 'rear');
   if (!lock || lock.distance > (lock.carrier ? 4450 + 500 * aggression : 2100 + 950 * aggression)) return;
-  const missile = boosted || (Math.floor(time / 900) + slot) % 6 < aggression;
+  const missile = (Math.floor(time / 900) + slot) % 6 < aggression;
   const launched = missile && fire(battle, pilot, 'missile');
-  if (!launched || boosted) fire(battle, pilot, 'laser');
+  if (!launched) fire(battle, pilot, 'laser');
 }
 
 function resolveCombat(battle, inputs, dt) {
@@ -15193,8 +15196,6 @@ function resolveCombat(battle, inputs, dt) {
   for (const pilot of battle.players) {
     if (!active(pilot)) continue;
     const { time } = battle;
-    const boosted = pilot.ship.overdriveRemainingMs > 0;
-    if (boosted) pilot.burst = null;
     if (pilot.bot && time < pilot.attackAt && time < (pilot.burst?.next ?? Infinity)) continue;
     scan(battle, pilot);
     const burst = pilot.burst;
@@ -15206,10 +15207,6 @@ function resolveCombat(battle, inputs, dt) {
     if (pilot.bot) botFire(battle, pilot);
     else {
       for (const weapon of inputs[pilot.id]?.fire ?? []) fire(battle, pilot, weapon);
-      if (boosted && pilot.lock) {
-        fire(battle, pilot, 'laser');
-        fire(battle, pilot, 'missile');
-      }
     }
   }
 }
@@ -15229,7 +15226,6 @@ function stepBattle(battle, inputs = {}, dt = 1 / 60) {
   }
   for (const p of battle.players) {
     if (!active(p)) continue;
-    p.ship.overdriveRemainingMs = Math.max(0, p.ship.overdriveRemainingMs - dt * 1000);
     updateFlight(p.ship, p.input, dt, p.leader, true, p.bot ? BOT_ARENA : ARENA);
   }
   updateRunes(battle, dt);
@@ -15286,9 +15282,9 @@ function battleSnapshot(battle, id) {
     tracking, exteriorThreat, hangarThreat,
     targeted: exteriorThreat || hangarThreat || (active(own) && players.some(p => active(p) && p.lock?.id === id)),
     autoFire: {
-      laser: burst ? Math.max(1, burst.next - time) : Math.max(0, ready(own, 'laser') - time),
-      missile: Math.max(0, ready(own, 'missile') - time),
-      'rear-missile': Math.max(0, ready(own, 'rear') - time), portal: 0,
+      laser: burst ? Math.max(1, burst.next - time) : reloadRemaining(own, 'laser', time),
+      missile: reloadRemaining(own, 'missile', time),
+      'rear-missile': reloadRemaining(own, 'rear', time), portal: 0,
     },
   };
   return {
