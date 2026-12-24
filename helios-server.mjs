@@ -4803,6 +4803,39 @@ function sendJson(response, status, value, compressed = null) {
   response.end(compressed ?? JSON.stringify(value));
 }
 
+// The cockpit, hit detection and combat clock retain full precision. Round
+// only data used to draw remote objects. Never mutate the simulation's
+// bolts or guidance history, which are shared with the snapshot.
+function trimBattleView(battle) {
+  const cm = n => Math.round(n * 100) / 100;
+  const position = p => ({ x: cm(p.x), altitude: cm(p.altitude), z: cm(p.z) });
+  const velocity = p => ({ vx: cm(p.vx), vy: cm(p.vy), vz: cm(p.vz) });
+  for (const { ship } of battle.pilots) {
+    Object.assign(ship, position(ship));
+    for (const key of ['speed', 'lateralSpeed', 'verticalSpeed']) ship[key] = cm(ship[key]);
+    for (const key of ['heading', 'pitch', 'bank', 'cameraFov']) ship[key] = Math.round(ship[key] * 1e5) / 1e5;
+  }
+  for (const rune of battle.runes) {
+    rune.x = cm(rune.x);
+    rune.y = cm(rune.y);
+    rune.z = cm(rune.z);
+  }
+  for (const shot of battle.combat.shots) {
+    shot.startTime = cm(shot.startTime);
+    shot.endTime = cm(shot.endTime);
+    if (shot.bolts) {
+      shot.bolts = shot.bolts.map(b => ({ ...position(b), ...velocity(b), endTime: cm(b.endTime) }));
+    } else if (shot.positions) {
+      // Every past point is interpolated. Only the tip is extrapolated.
+      shot.positions = shot.positions.map((p, i, path) => {
+        const point = { ...position(p), time: cm(p.time) };
+        if (i === path.length - 1) Object.assign(point, velocity(p));
+        return point;
+      });
+    }
+  }
+}
+
 // Only recurring public battle snapshots are compressed. Room-entry secrets
 // never share a compression stream with player-controlled data. Run zlib off
 // the simulation thread, falling back to ordinary JSON on an encoding error.
@@ -7217,6 +7250,7 @@ function createMultiplayerService({
 
   function battleUpdate(room, player, now) {
     const battle = battleSnapshot(room.battle, player.id);
+    trimBattleView(battle);
     if (battle.winner) {
       battle.rematchMs = room.battleRestartAt == null ? null : Math.max(0, Math.ceil(room.battleRestartAt - now));
     }

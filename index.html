@@ -4630,18 +4630,70 @@ function randomSequence(seed) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
 }
 
+// A browser can deny an auxiliary canvas even when the cockpit is healthy.
+// Don't keep asking for a new surface on every panel of every frame.
+let retryBuffersAt = 0;
+function createRenderBuffer(width, height, draw, { dom = false, alpha = true } = {}) {
+  if (performance.now() < retryBuffersAt) return null;
+  let canvas;
+  try {
+    if (typeof OffscreenCanvas === 'function') canvas = new OffscreenCanvas(width, height);
+    else if (dom && typeof document !== 'undefined') {
+      canvas = Object.assign(document.createElement('canvas'), { width, height });
+    } else return null;
+    const paint = canvas.getContext('2d', { alpha });
+    if (paint) {
+      draw(paint);
+      return canvas;
+    }
+  } catch {
+    // Creating the backing store or ImageData can also fail during painting.
+  }
+  if (canvas) canvas.width = 0;
+  retryBuffersAt = performance.now() + 3000;
+  return null;
+}
+
 // Bake the small mechanical details once per material. The carrier has real
 // open apertures and independent 3D plates, including the six launch channels.
 // Keeping rivets and seams in local texture space avoids thousands of vector
 // draw calls per frame and makes the plating stay put through a flyby.
 const materials = new Map();
 function texture(key, width, height, paint) {
-  if (materials.has(key)) return materials.get(key);
-  const canvas = new OffscreenCanvas(width,height);
-  const ctx = canvas.getContext('2d');
-  paint(ctx);
-  materials.set(key,canvas);
-  return canvas;
+  if (!materials.has(key)) materials.set(key, { key, width, height, paint });
+  return materials.get(key);
+}
+
+// Keep at most 32 MiB of RGBA panel textures across both carriers and all
+// cameras. Cache each scale independently so a distant ship can keep its
+// small image without pinning the entire chain of full-resolution panels.
+const MAX_TEXTURE_PIXELS = 8 * 1024 * 1024;
+const bitmaps = new Map();
+let texturePixels = 0;
+function panelBitmap(material, level = 0) {
+  const key = material.key + ':' + level;
+  const cached = bitmaps.get(key);
+  if (cached) {
+    bitmaps.delete(key);
+    bitmaps.set(key,cached);
+    return cached;
+  }
+  const larger = level ? panelBitmap(material, level-1) : null;
+  if ((level && !larger) || performance.now() < retryBuffersAt) return larger;
+  const w = Math.ceil(material.width / 2**level), h = Math.ceil(material.height / 2**level);
+  while (texturePixels + w*h > MAX_TEXTURE_PIXELS && bitmaps.size) {
+    const [oldKey, old] = bitmaps.entries().next().value;
+    bitmaps.delete(oldKey);
+    texturePixels -= old.width * old.height;
+    old.width = 0;
+  }
+  // A panel may request its grain pattern while it is being painted.
+  texturePixels += w*h;
+  const bitmap = createRenderBuffer(w,h,larger
+    ? paint => paint.drawImage(larger,0,0,w,h) : material.paint);
+  if (bitmap) bitmaps.set(key,bitmap);
+  else texturePixels -= w*h;
+  return bitmap ?? larger;
 }
 
 function workshop(ctx, seed) {
@@ -4723,7 +4775,7 @@ function workshop(ctx, seed) {
     ctx.restore();
   }
   function patina(x,y,w,h) {
-    const noise = texture('grain',256,256,paint => {
+    const noise = panelBitmap(texture('grain',256,256,paint => {
       const pixels = paint.createImageData(256,256);
       for (let i=0;i<pixels.data.length;i+=4) {
         const bright = rand()>.48;
@@ -4733,7 +4785,8 @@ function workshop(ctx, seed) {
         pixels.data[i+3]=rand()*28;
       }
       paint.putImageData(pixels,0,0);
-    });
+    }));
+    if (!noise) return;
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';
     rect(x,y,w,h,ctx.createPattern(noise,'repeat'));
@@ -5889,11 +5942,16 @@ function drawPlanet(ctx, ship, cameraPoint, width, height, focal, centerY, resol
   const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
   let layer = skyLayers.get(ctx);
   if (!layer || layer.canvas.width !== w || layer.canvas.height !== h) {
-    const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w,h)
-      : Object.assign(document.createElement('canvas'), { width:w, height:h });
-    const paint = canvas.getContext('2d');
-    const image = paint.createImageData(w,h);
-    layer = { canvas, paint, image, pixels:new Uint32Array(image.data.buffer) };
+    if (layer) {
+      layer.canvas.width = 0;
+      skyLayers.delete(ctx);
+    }
+    const canvas = createRenderBuffer(w,h, paint => {
+      const image = paint.createImageData(w,h);
+      layer = { paint, image, pixels:new Uint32Array(image.data.buffer) };
+    }, { dom:true });
+    if (!canvas) return;
+    layer.canvas = canvas;
     skyLayers.set(ctx,layer);
   }
   const key = [ship.heading,ship.pitch,roll,focal,width,height,centerY].join('|');
@@ -5956,10 +6014,10 @@ function battleSky({ ctx, width, height, ship, cameraPoint, perspective, focal, 
     if (p.depth > 0.1) {
       perspective(p, screen);
       const r = rad * 0.9;
-      if (typeof OffscreenCanvas === 'function') {
-        const haze = texture('sky-glow', 256, 256, paint => glow(paint,128,128,128,'#1434629c'));
-        ctx.drawImage(haze,screen.x-r,screen.y-r,2*r,2*r);
-      } else glow(ctx,screen.x,screen.y,r,'#1434629c');
+      const haze = typeof OffscreenCanvas === 'function'
+        && panelBitmap(texture('sky-glow', 256, 256, paint => glow(paint,128,128,128,'#1434629c')));
+      if (haze) ctx.drawImage(haze,screen.x-r,screen.y-r,2*r,2*r);
+      else glow(ctx,screen.x,screen.y,r,'#1434629c');
     }
   }
   const count = rearView ? 1024 : width < 820 ? 2350 : skyStars.length;
@@ -6058,19 +6116,17 @@ function drawCarrier(frame, carrier) {
   const useSkins = typeof OffscreenCanvas === 'function' && ctx.transform && ctx.drawImage;
   function paintSurface({image,corners}) {
     if (!path(corners)) return true;
-    let bitmap = image();
+    const panel = image();
     const distance = Math.min(points[0].depth,points[1].depth,points[2].depth,points[3].depth);
     const axis = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
-    const density = Math.max(axis(corners[0],corners[1])/bitmap.width,
-      axis(corners[0],corners[3])/bitmap.height);
+    const density = Math.max(axis(corners[0],corners[1])/panel.width,
+      axis(corners[0],corners[3])/panel.height);
     const step = distance/(density*focal);
-    for (let i=1; i*1.65<step && Math.min(bitmap.width,bitmap.height)>30; i*=2) {
-      if (!bitmap.mip) {
-        bitmap.mip = new OffscreenCanvas(Math.ceil(bitmap.width/2),Math.ceil(bitmap.height/2));
-        bitmap.mip.getContext('2d').drawImage(bitmap,0,0,bitmap.mip.width,bitmap.mip.height);
-      }
-      bitmap=bitmap.mip;
-    }
+    let level = 0;
+    const shortest = Math.min(panel.width,panel.height);
+    for (let i=1; i*1.65<step && shortest > 30*i; i*=2) level++;
+    const bitmap = panelBitmap(panel,level);
+    if (!bitmap) return false; // Draw the panel's vector faces instead.
     const tolerance = lod === 2 ? 1.95 : 3.5;
     const projected = p => {
       const xLimit = rx*p.depth/focal, yLimit = ry*p.depth/focal;
@@ -6360,7 +6416,7 @@ function drawBattleSpace(frame) {
   drawCarrier(frame, blueNear ? blue : red);
 }
 
-return {drawBattleSpace};
+return {createRenderBuffer, drawBattleSpace};
 })();
 
 const gameFlight = (() => {
@@ -7848,59 +7904,151 @@ const THUMB_TRAVEL = 0.29;
 function bindStick(pad, move, release, onDoubleTap) {
   let press = null;
   let lastTap = null;
+  let pendingTouches;
+  let thumbTravel = pad.clientWidth * THUMB_TRAVEL;
   const distance = (event, point) => Math.hypot(event.clientX - point.x, event.clientY - point.y);
 
+  // Touch.identifier and PointerEvent.pointerId are independent. Match the
+  // initiating finger on this pad, including simultaneous touches.
+  function pairTouch(touches) {
+    if (press.type !== 'touch' || press.touchId !== undefined) return;
+    let nearest;
+    for (const touch of Array.from(touches ?? [])) {
+      if (!nearest || distance(touch, press) < distance(nearest, press)) nearest = touch;
+    }
+    press.touchId = nearest?.identifier;
+  }
+
+  // Read geometry once per press, before moving the thumb. Reading layout
+  // after every CSS update forces a reflow for both fingers on a tablet.
+  function measure() {
+    const bounds = pad.getBoundingClientRect();
+    const style = press.type === 'touch' ? window.getComputedStyle?.(pad) : null;
+    const scale = Number.parseFloat(style?.getPropertyValue('--stick-touch-scale')) || 1;
+    const travel = Number.parseFloat(style?.getPropertyValue('--stick-touch-travel')) || THUMB_TRAVEL;
+    thumbTravel = pad.clientWidth * THUMB_TRAVEL;
+    return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2,
+      radius: bounds.width * travel * scale };
+  }
+
+  function drag(event) {
+    if (!press || event.pointerId !== press.id) return;
+    if (event.type === 'pointermove' && press.type === 'mouse' && event.buttons === 0) {
+      end(event);
+      return;
+    }
+    if (press.tap && distance(event, press) > TAP_TRAVEL_PX) press.tap = false;
+    const { x, y, radius } = press.geometry ??= measure();
+    if (radius > 0) move((event.clientX - x) / radius, (event.clientY - y) / radius);
+  }
+
+  function clearPress() {
+    const id = press?.id;
+    press = null;
+    pendingTouches = undefined;
+    if (id !== undefined && pad.hasPointerCapture?.(id)) {
+      try { pad.releasePointerCapture(id); } catch { /* Pointer already cancelled. */ }
+    }
+  }
+
+  function end(event) {
+    if (!press || event.pointerId !== press.id) return;
+    const now = performance.now();
+    if (event.type === 'pointerup' && press.tap && now - press.time <= TAP_DURATION_MS && distance(event, press) <= TAP_TRAVEL_PX) {
+      lastTap = { x: press.x, y: press.y, type: press.type, time: now };
+    }
+    clearPress();
+    release();
+  }
+
   pad.addEventListener("pointerdown", event => {
-    if (event.button !== 0 || press) return;
+    if (event.button !== 0) return;
     event.preventDefault();
+    if (press) {
+      // A reused pointer ID or a new primary touch starts a fresh gesture
+      // even if the browser dropped every end event of the previous one.
+      const freshTouch = press.type === 'touch' && event.pointerType === 'touch' && event.isPrimary;
+      const dropped = press.captured && !pad.hasPointerCapture(press.id);
+      if (event.pointerId !== press.id && !freshTouch && !dropped) return;
+      clearPress();
+    }
     if (event.pointerType !== 'touch') pad.focus({ preventScroll: true });
     const now = performance.now();
     const doubleTap = lastTap && lastTap.type === event.pointerType
       && now - lastTap.time <= DOUBLE_TAP_GAP_MS && distance(event, lastTap) <= DOUBLE_TAP_DISTANCE_PX;
     lastTap = null;
-    const style = event.pointerType === 'touch' ? window.getComputedStyle?.(pad) : null;
-    const touchScale = Number.parseFloat(style?.getPropertyValue('--stick-touch-scale')) || 1;
-    // Tablets use the entire touch radius, while the thumb stays inside the visible pad.
-    const travel = (Number.parseFloat(style?.getPropertyValue('--stick-touch-travel')) || THUMB_TRAVEL) * touchScale;
     press = { id: event.pointerId, type: event.pointerType, x: event.clientX, y: event.clientY, time: now,
-      tap: Boolean(onDoubleTap) && !doubleTap, travel };
-    pad.setPointerCapture(event.pointerId);
-    move(event, travel);
+      tap: Boolean(onDoubleTap) && !doubleTap };
+    if (pendingTouches) pairTouch(pendingTouches);
+    pendingTouches = undefined;
+    try {
+      pad.setPointerCapture?.(event.pointerId);
+      press.captured = pad.hasPointerCapture?.(event.pointerId);
+    } catch {
+      // A cancelled native pointer can be gone before capture is granted.
+      // The document listeners below also handle uncaptured pointers.
+    }
+    drag(event);
     if (doubleTap) onDoubleTap();
   });
-  pad.addEventListener("pointermove", event => {
-    if (event.pointerId !== press?.id) return;
-    if (press.tap && distance(event, press) > TAP_TRAVEL_PX) press.tap = false;
-    move(event, press.travel);
-  });
-  function end(event) {
-    if (event.pointerId !== press?.id) return;
-    const now = performance.now();
-    if (event.type === 'pointerup' && press.tap && now - press.time <= TAP_DURATION_MS && distance(event, press) <= TAP_TRAVEL_PX) {
-      lastTap = { x: press.x, y: press.y, type: press.type, time: now };
-    }
-    press = null;
-    release();
-  }
+  pad.addEventListener("pointermove", drag);
   pad.addEventListener("pointerup", end);
   pad.addEventListener("pointercancel", end);
-  pad.addEventListener("lostpointercapture", end);
+  pad.addEventListener("lostpointercapture", event => {
+    // An inner hit area may lose implicit capture to its parent stick.
+    if (event.target === pad) end(event);
+  });
+  document.addEventListener("pointermove", event => {
+    if (press?.id === event.pointerId && event.target !== pad && !pad.contains?.(event.target)) drag(event);
+  }, true);
+  document.addEventListener("pointerup", end, true);
+  document.addEventListener("pointercancel", end, true);
   pad.addEventListener("contextmenu", event => event.preventDefault());
   // WebKit can still start text selection or double-tap zoom after a Pointer
   // Event is handled. Cancel the native touch gesture only over the sticks.
   const stopNativeGesture = event => {
     if (event.cancelable) event.preventDefault();
   };
-  pad.addEventListener("touchstart", stopNativeGesture, { passive: false });
-  pad.addEventListener("touchend", stopNativeGesture, { passive: false });
+  pad.addEventListener("touchstart", event => {
+    stopNativeGesture(event);
+    if (press) pairTouch(event.changedTouches);
+    else pendingTouches = event.changedTouches;
+  }, { passive: false });
+
+  function checkTouches(event) {
+    if (press?.type !== 'touch') return;
+    const id = press.touchId;
+    const changed = id === undefined ? null : Array.from(event.changedTouches ?? []).find(t => t.identifier === id);
+    if (id !== undefined) {
+      if (event.touches && Array.from(event.touches).some(t => t.identifier === id)) return;
+      if (!event.touches && !changed) return;
+    } else if (event.touches?.length !== 0) {
+      // Only the pad whose last touch ended can release an unpaired pointer.
+      if (event.currentTarget !== pad || event.targetTouches?.length) return;
+    }
+    end({ pointerId: press.id, type: changed && event.type === 'touchend' ? 'pointerup' : 'pointercancel',
+      clientX: changed?.clientX, clientY: changed?.clientY });
+  }
+  const finishTouch = event => {
+    pendingTouches = undefined;
+    stopNativeGesture(event);
+    checkTouches(event);
+  };
+  for (const type of ['touchend', 'touchcancel']) {
+    pad.addEventListener(type, finishTouch, { passive: false });
+    document.addEventListener(type, checkTouches, { capture: true, passive: true });
+  }
 
   return {
     get active() { return press !== null; },
+    get thumbTravel() { return thumbTravel; },
+    resize() {
+      thumbTravel = pad.clientWidth * THUMB_TRAVEL;
+      if (press) press.geometry = null;
+    },
     reset() {
-      const id = press?.id;
-      press = null;
+      clearPress();
       lastTap = null;
-      if (id !== undefined && pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
     },
   };
 }
@@ -7951,7 +8099,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
       button.classList.toggle("is-active", active.has(button.dataset.flightAction));
     }
     const input = readInputs(active);
-    const movementTravel = movementPad.clientWidth * THUMB_TRAVEL;
+    const movementTravel = movementStick.thumbTravel;
     const movementHorizontal = clamp(movementX + axis(active, "right", "left"));
     const movementVertical = clamp(movementY - axis(active, "forward", "backward"));
     const movementMagnitude = Math.max(1, Math.hypot(movementHorizontal, movementVertical));
@@ -7961,7 +8109,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     const yaw = clamp(input.yaw);
     const pitch = clamp(input.pitch);
     const magnitude = Math.max(1, Math.hypot(yaw, pitch));
-    const travel = lookPad.clientWidth * THUMB_TRAVEL;
+    const travel = lookStick.thumbTravel;
     thumb.style.setProperty("--stick-x", `${yaw / magnitude * travel}px`);
     thumb.style.setProperty("--stick-y", `${-pitch / magnitude * travel}px`);
     lookPad.classList.toggle("is-active", lookStick.active || input.yaw !== 0 || input.pitch !== 0);
@@ -7987,11 +8135,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     renderInputs();
   }
 
-  function setMovement(event, travelFraction) {
-    const bounds = movementPad.getBoundingClientRect();
-    const travel = bounds.width * travelFraction;
-    const dx = (event.clientX - bounds.left - bounds.width / 2) / travel;
-    const dy = (event.clientY - bounds.top - bounds.height / 2) / travel;
+  function setMovement(dx, dy) {
     const distance = Math.hypot(dx, dy);
     if (distance < 0.06) {
       movementX = 0;
@@ -8049,11 +8193,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     button.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 
-  function setLook(event, travelFraction) {
-    const bounds = lookPad.getBoundingClientRect();
-    const travel = bounds.width * travelFraction;
-    const dx = (event.clientX - bounds.left - bounds.width / 2) / travel;
-    const dy = (event.clientY - bounds.top - bounds.height / 2) / travel;
+  function setLook(dx, dy) {
     const distance = Math.hypot(dx, dy);
     const divisor = Math.max(1, distance);
     lookX = distance < 0.06 ? 0 : dx / divisor;
@@ -8094,10 +8234,19 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     if (isTyping(event.target)) reset();
   });
   window.addEventListener("blur", reset);
+  window.addEventListener("pagehide", reset);
+  document.addEventListener("freeze", reset);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) reset();
   });
-  window.addEventListener("resize", renderInputs);
+  function resize() {
+    movementStick.resize();
+    lookStick.resize();
+    renderInputs();
+  }
+  window.addEventListener("resize", resize);
+  window.visualViewport?.addEventListener("resize", resize);
+  window.visualViewport?.addEventListener("scroll", resize);
   renderInputs();
   return { read, reset };
 }
@@ -9246,7 +9395,7 @@ return {standardCraftModel, normalizeCraftModelId, craftModelFor};
 })();
 
 const gameRenderer = (() => {
-const { drawBattleSpace } = battleArt;
+const { createRenderBuffer, drawBattleSpace } = battleArt;
 const { BATTLE_CARRIERS, battleTrace } = battleWorld;
 const { AI_GATE_COUNT, AI_LAP_LENGTH, aiCoursePoint, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight, trackX } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
@@ -9781,31 +9930,46 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     size: 0.5 + (i % 4) * 0.26,
   }));
 
+  function releaseBackground() {
+    if (backgroundBitmap) backgroundBitmap.width = 0;
+    backgroundBitmap = null;
+  }
+
+  function drawVignette(paint) {
+    const shade = paint.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
+    shade.addColorStop(0, 'rgba(0,8,16,0)');
+    shade.addColorStop(1, 'rgba(0,8,16,0.55)');
+    paint.fillStyle = shade;
+    paint.fillRect(0, 0, width, height);
+  }
+
   function resize() {
     rearRenderer?.resize();
     lastRearTime = -Infinity;
     visibleRearLockId = null;
-    backgroundBitmap = null;
+    releaseBackground();
     backgroundKey = '';
     const bounds = canvas.getBoundingClientRect();
+    const sameSize = width === bounds.width && height === bounds.height;
     width = bounds.width;
     height = bounds.height;
     ratio = Math.min(window.devicePixelRatio || 1, quality.pixels) * resolutionScale;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    const w = Math.round(width * ratio), h = Math.round(height * ratio);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     resolutionDirty = false;
-    // A static edge shade is a reusable image, not a fresh full-screen radial
-    // gradient raster on every flight frame. Keep a fallback for older engines.
+    // The soft shadow has no fine details. Bound its cache to 4 MiB even on
+    // high-DPI tablets and reuse it across changes in backing resolution.
+    const scale = Math.min(1, 1024 / Math.max(w, h));
+    const vw = Math.round(w * scale), vh = Math.round(h * scale);
+    if (sameSize && vignette?.width === vw && vignette.height === vh) return;
+    if (vignette) vignette.width = 0;
     vignette = null;
-    if (typeof OffscreenCanvas !== 'undefined' && canvas.width && canvas.height) {
-      vignette = new OffscreenCanvas(canvas.width, canvas.height);
-      const paint = vignette.getContext('2d');
-      paint.setTransform(ratio, 0, 0, ratio, 0, 0);
-      const shade = paint.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
-      shade.addColorStop(0, 'rgba(0,8,16,0)');
-      shade.addColorStop(1, 'rgba(0,8,16,0.55)');
-      paint.fillStyle = shade;
-      paint.fillRect(0, 0, width, height);
+    if (vw && vh) {
+      vignette = createRenderBuffer(vw, vh, paint => {
+        paint.setTransform(vw / width, 0, 0, vh / height, 0, 0);
+        drawVignette(paint);
+      });
     }
   }
 
@@ -9816,7 +9980,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const previousStep = quality.step;
     qualityLevel = nextLevel;
     quality = QUALITY_TIERS[qualityLevel];
-    backgroundBitmap = null;
+    releaseBackground();
     backgroundKey = '';
     // The outdoor terrain still uses a uniform grid.
     if (quality.step !== previousStep) terrainChunks.clear();
@@ -9850,7 +10014,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       eyeVersion += 1;
       roadGeometry.clear();
       roadVertices.clear();
-      backgroundBitmap = null;
+      releaseBackground();
       backgroundKey = '';
       lastRearTime = -Infinity;
     }
@@ -9866,7 +10030,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       tubeSections.clear();
       tubeSlices.clear();
       multiplayerRuneCache.clear();
-      backgroundBitmap = null;
+      releaseBackground();
       backgroundKey = '';
       eyeVersion += 1;
       lastRearTime = -Infinity;
@@ -9976,7 +10140,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
     else {
       if (stationaryRings.size) stationaryRings.clear();
-      backgroundBitmap = null;
+      releaseBackground();
       backgroundKey = nextBackgroundKey;
       repeatedBackground = 0;
     }
@@ -10711,18 +10875,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     // A moving camera never copies pixels or builds a backup surface. Bound the
     // optional opaque bitmap to16MB even on very large/high-DPI displays.
     if (drawScenery && repeatedBackground >= 2 && canvas.width * canvas.height <= 4000000) {
-      let bitmap = null;
-      if (typeof OffscreenCanvas !== 'undefined') bitmap = new OffscreenCanvas(canvas.width, canvas.height);
-      else if (typeof document !== 'undefined') {
-        bitmap = document.createElement('canvas');
-        bitmap.width = canvas.width;
-        bitmap.height = canvas.height;
-      }
-      const paint = bitmap?.getContext('2d', { alpha: false });
-      if (paint) {
-        paint.drawImage(canvas, 0, 0);
-        backgroundBitmap = bitmap;
-      }
+      backgroundBitmap = createRenderBuffer(canvas.width, canvas.height,
+        paint => paint.drawImage(canvas, 0, 0), { dom: true, alpha: false });
     }
 
     function gatePoint(gate, side, up) {
@@ -11442,13 +11596,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     if (lightMirror) return;
     if (vignette) context.drawImage(vignette, 0, 0, width, height);
-    else {
-      const shade = context.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
-      shade.addColorStop(0, 'rgba(0,8,16,0)');
-      shade.addColorStop(1, 'rgba(0,8,16,0.55)');
-      context.fillStyle = shade;
-      context.fillRect(0, 0, width, height);
-    }
+    else drawVignette(context);
 
     function appendVisibleSpan(tail, tip, beginPath = false) {
       if (tip.depth < NEAR_PLANE && tail.depth < NEAR_PLANE) return false;
@@ -13323,6 +13471,8 @@ return {createAccountMenu};
 const multiplayer = (() => {
 const POLL_MS = 50;
 const BATTLE_RESULT_POLL_MS = 300;
+const BATTLE_SYNC_TIMEOUT_MS = 1200;
+const BATTLE_RECONNECT_MS = 25000;
 const MAX_IN_FLIGHT = 4;
 const REQUEST_TIMEOUT_MS = 3500;
 const PUBLIC_STATUS_TIMEOUT_MS = 8000;
@@ -13845,7 +13995,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       if (current.portalEnabled && current.portalAck > 0) body.portalAck = current.portalAck;
       if (current.rematchId != null) body.rematchId = current.rematchId;
       if (current.pendingMissileAcks.size) body.missileAcks = [...current.pendingMissileAcks].slice(0, 32);
-      const response = call('sync', body, { signal: current.controller.signal });
+      // A batch of stalled downloads must not occupy all four flight
+      // slots for the normal lobby timeout.
+      const response = call('sync', body, { signal: current.controller.signal,
+        timeoutMs: current.battle ? BATTLE_SYNC_TIMEOUT_MS : REQUEST_TIMEOUT_MS });
       // Fill a bounded pipeline instead of waiting an entire round trip before
       // sending fresh input. Legacy servers remain strictly sequential.
       scheduleSync(current);
@@ -13854,6 +14007,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       if (current.battle && snapshot.battle.round < current.latest.battle.round) return;
       if (body.lethalHit && body.lethalHit === current.lethalHit) current.lethalHit = null;
       for (const id of body.missileAcks ?? []) current.pendingMissileAcks.delete(id);
+      if (current.battle && began - current.lastResponse > BATTLE_SYNC_TIMEOUT_MS) {
+        // Don't interpolate peers across a disconnected interval or let a
+        // suspended tab skew the combat clock after it comes back.
+        players.clear();
+        Object.assign(current, playbackState());
+      }
       current.lastResponse = performance.now();
       if (current.migrating && !current.committing) {
         current.migrating.abort();
@@ -13878,16 +14037,22 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         void migrate(current, sessionGone);
         return;
       }
-      if ([401, 403, 404, 410].includes(error.status) || elapsed > 7000) {
+      // Battle keeps this pilot for 45 s. Retry the same room on a brief
+      // outage. An old request timing out on wake must get a fresh attempt.
+      const expired = current.battle && (temporaryFailure(error) || error.name === 'AbortError')
+        ? began - current.lastResponse >= BATTLE_RECONNECT_MS : elapsed > 7000;
+      if ([401, 403, 404, 410].includes(error.status) || expired) {
         reset();
         onDisconnect?.('Connection to the room was lost. Join again with its code.');
         return;
       }
       if (sequence > current.lastSuccessfulPoll) {
         current.failedPolls += 1;
-        // One dropped update should not exhaust Battle's 500 ms input timeout.
-        const retrySoon = (current.poseRelay || current.battle) && current.failedPolls === 1;
-        current.retryAfter = performance.now() + (retrySoon ? FIRST_FLIGHT_RETRY_MS : 500);
+        // Three short losses can still fit inside the server's 500 ms input
+        // window. Back off during a longer interruption.
+        const retryMs = current.battle && current.failedPolls <= 3 ? 90
+          : current.poseRelay && current.failedPolls === 1 ? FIRST_FLIGHT_RETRY_MS : 500;
+        current.retryAfter = performance.now() + retryMs;
       }
     } finally {
       current.pending -= 1;
@@ -15409,6 +15574,9 @@ function replay(ship, history, from, until, leader) {
 
 function predictBattleFlight(session, input, delta, now = performance.now()) {
   const { snapshot, pilots } = session;
+  // The server releases the axes 500 ms after the last command. If
+  // replies stop, coast too, instead of predicting a turn for many seconds.
+  if (now - session.measuredAt > HISTORY_MS) input = coast;
   const resumed = now - session.lastFrame > HISTORY_MS;
   session.lastFrame = now;
   const newest = resumed || session.authority !== snapshot;
@@ -15480,6 +15648,7 @@ function predictBattleFlight(session, input, delta, now = performance.now()) {
 
 function drawRadar(canvas, ship, session) {
   const ctx = canvas.getContext('2d');
+  if (!ctx) return;
   ctx.clearRect(0,0,260,260);
   ctx.save();
   ctx.translate(130,130);
@@ -15528,6 +15697,11 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
   const local = get('local'), online = get('create'), join = get('join'), code = get('code');
   const title = get('title'), text = get('text'), status = get('status');
   const rematch = get('rematch'), resume = get('resume');
+  const roomLabel = get('room');
+  const sides = ['blue', 'red'].map(side => ({
+    side, hp: document.querySelector('#'+side+'-hp'), meter: document.querySelector('#'+side+'-meter'),
+    reserve: document.querySelector('#'+side+'-bots'),
+  }));
   let session, controller, preview, previewFrame;
   let team = 'blue';
   function select(side) {
@@ -15601,7 +15775,8 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
     s.pilots = s.snapshot.pilots;
     s.audioScope = {};
     dialog.close();
-    get('room').textContent = s.network ? 'ROOM ' + s.network.code : '';
+    s.reconnecting = false;
+    roomLabel.textContent = s.network ? 'ROOM ' + s.network.code : '';
     hud.hidden = radar.hidden = false;
     start(s.snapshot.ship);
   }
@@ -15666,7 +15841,14 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
     const action = { ...input, fire:[...s.fire] };
     let ship;
     if (s.network) {
-      s.network.send(action);
+      const reconnecting = frameTime - s.measuredAt > 1000;
+      if (s.reconnecting !== reconnecting) {
+        s.reconnecting = reconnecting;
+        roomLabel.textContent = reconnecting ? 'RECONNECTING…' : 'ROOM ' + s.network.code;
+      }
+      // Replies can stop even while the uplink still works. In that case
+      // tell the server to coast as well, and don't queue offline volleys.
+      s.network.send(frameTime - s.measuredAt > HISTORY_MS ? coast : action);
       s.fire.clear();
       s.pilots = s.network.sample(delta);
       ship = predictBattleFlight(s, input, delta, frameTime);
@@ -15708,13 +15890,16 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
   }
   function readout(ship) {
     const snap = session.snapshot;
-    for (const side of ['blue','red']) {
-      const hp = snap.hp[side];
-      document.querySelector('#'+side+'-hp').textContent = hp + '%';
-      document.querySelector('#'+side+'-meter').style.transform = 'scaleX(' + hp/100 + ')';
-      document.querySelector('#'+side+'-bots').textContent = 'RES ' + snap.reserves[side];
+    for (const { side, hp, meter, reserve } of sides) {
+      const health = snap.hp[side] + '%';
+      if (hp.textContent !== health) {
+        hp.textContent = health;
+        meter.style.transform = 'scaleX(' + snap.hp[side]/100 + ')';
+      }
+      const count = 'RES ' + snap.reserves[side];
+      if (reserve.textContent !== count) reserve.textContent = count;
     }
-    hud.dataset.team = snap.team;
+    if (hud.dataset.team !== snap.team) hud.dataset.team = snap.team;
     drawRadar(radar, ship, session);
   }
   get('start').addEventListener('click', show);
@@ -18583,7 +18768,15 @@ document.addEventListener('visibilitychange', () => {
     redraw();
   }
 });
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', event => {
+  // Safari can temporarily park the live document in the back/forward
+  // cache. Keep the Battle token until the page is actually discarded.
+  if (event.persisted && battle) {
+    battle.network?.send(NEUTRAL_FLIGHT_INPUT);
+    cancelWeaponGestures();
+    stopFrames();
+    return;
+  }
   stopBattle();
   roomCheckController?.abort();
   roomEntryController?.abort();
@@ -18594,6 +18787,13 @@ window.addEventListener('pagehide', () => {
   window.clearTimeout(defaultRoomInviteTimer);
   defaultRoomController?.abort();
   stopFrames();
+});
+
+window.addEventListener('pageshow', event => {
+  if (event.persisted && battle) {
+    resetClock();
+    redraw();
+  }
 });
 
 function resizeGame() {
