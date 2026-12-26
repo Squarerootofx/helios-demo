@@ -191,6 +191,7 @@ input {
 }
 
 .menu-button:focus-visible,
+.multiplayer-mode:focus-visible,
 .menu-toggle:focus-visible,
 .setting-row:focus-visible,
 .toggle-setting input:focus-visible,
@@ -201,7 +202,8 @@ input {
   outline-offset: 2px;
 }
 
-.menu-button svg {
+.menu-button svg,
+.multiplayer-mode svg {
   width: 17px;
   height: 17px;
   fill: none;
@@ -239,16 +241,8 @@ input {
   color: var(--text);
 }
 
-.battle-start-button {
-  border-color: #866337;
-  background: #392b20;
-  color: #ffcf86;
-}
-.battle-start-button:hover, .is-battle .battle-start-button {
-  background: #51402b;
-  border-color: #dfad67;
-  color: #ffe1aa;
-}
+.multiplayer-toggle[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+
 #battle-dialog {
   width: min(510px, 95vw);
   max-height: 95dvh;
@@ -370,7 +364,7 @@ input {
   .battle-side { gap: 4px; }
 }
 @media (max-width: 600px) {
-  .top-menu :is(.new-game-button,.battle-start-button,.ai-start-button,.multiplayer-toggle) :is(svg,.plus-icon) { display:none; }
+  .top-menu :is(.new-game-button,.ai-start-button,.multiplayer-toggle) :is(svg,.plus-icon) { display:none; }
   #battle-hud { top: calc(var(--hud-top) + 46px); left: 9px; width: min(124px, 32vw); font-size: 9px; }
   #battle-hud small { font-size: 8px; }
   #battle-radar { width: min(90px, 23vw, 23dvh); }
@@ -379,7 +373,6 @@ input {
   .site-shell .top-menu { flex-wrap: wrap; justify-content: flex-end; gap: 3px; height: auto; }
   .site-shell .top-menu .menu-button { min-height: 35px; padding-inline: 5px; font-size: 11px; }
   .site-shell .topbar { padding-right: 8px; }
-  .site-shell:has(.battle-start-button) { --menu-content-height: 88px; }
   #battle-dialog :is(button,input) { font-size: 12px; }
   #battle-hud { padding: 4px; }
 }
@@ -1225,7 +1218,67 @@ input {
 }
 
 .dropdown.multiplayer-menu {
-  width: min(200px, calc(100vw - 28px));
+  width: 292px;
+  max-height: calc(100dvh - var(--menu-height) - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 7px;
+}
+
+#multiplayer-room {
+  margin-bottom: 5px;
+  padding: 6px 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.multiplayer-mode:not([hidden]) {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 11px 12px 11px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.multiplayer-mode:is(:hover, :focus-visible) { background: var(--panel-hover); }
+.multiplayer-mode svg {
+  width: 38px;
+  height: 38px;
+  padding: 9px;
+  border-radius: 9px;
+  background: #143d40;
+  color: #8bf1df;
+}
+
+#battle-start svg { background: #412e20; color: #ffcc7f; }
+.multiplayer-mode strong { display: block; font-size: 14px; }
+.multiplayer-mode small { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); }
+.multiplayer-mode::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border: solid var(--muted);
+  border-width: 1.5px 1.5px 0 0;
+}
+
+@media (max-width: 600px) {
+  .menu-group:has(> .multiplayer-menu) { position: static; }
+  .dropdown.multiplayer-menu {
+    top: calc(100% + 6px);
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: 320px;
+    margin-inline: auto;
+  }
 }
 
 .dropdown-title {
@@ -3681,10 +3734,6 @@ input {
 }
 
 @media (max-width: 420px) {
-  .site-shell {
-    --menu-content-height: 104px;
-  }
-
   .topbar {
     gap: 8px;
   }
@@ -3697,6 +3746,10 @@ input {
     height: auto;
     min-width: 0;
   }
+}
+
+@media (max-width: 359px) {
+  .site-shell { --menu-content-height: 88px; }
 }
 
 @media (any-pointer: coarse) {
@@ -3727,11 +3780,11 @@ input {
     padding-right: max(var(--menu-gutter), var(--menu-safe-right));
   }
 
-  .menu-group:has(> .settings-dropdown, > .user-dropdown) {
+  .menu-group:has(> .settings-dropdown, > .user-dropdown, > .multiplayer-menu) {
     position: static;
   }
 
-  .dropdown:is(.settings-dropdown, .user-dropdown) {
+  .dropdown:is(.settings-dropdown, .user-dropdown, .multiplayer-menu) {
     top: var(--mobile-dropdown-top);
     right: var(--menu-safe-right);
     left: var(--menu-safe-left);
@@ -3979,23 +4032,30 @@ input {
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m10 2 6 15-6-3-6 3 6-15Z"/><path d="M10 7v7"/></svg>
             <span>Race AI</span>
           </button>
-          <button class="menu-button battle-start-button" id="battle-start" type="button" aria-haspopup="dialog" aria-controls="battle-dialog" title="6 vs 6 carrier battle">
-            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 2l4 1 9 10-3 3L3 6zM12 17l5-5m-2 3 3 3M12 6l2-3 4-1-1 4-3 2M8 13l-3 3m-2-4 5 5m-3-2-3 3"/></svg>
-            <span>Battle</span>
-          </button>
           <div class="menu-group">
-            <button class="menu-button multiplayer-toggle" id="multiplayer-toggle" type="button" aria-haspopup="dialog" aria-controls="multiplayer-dialog">
+            <button class="menu-button multiplayer-toggle" id="multiplayer-toggle" type="button" aria-expanded="false" aria-controls="multiplayer-menu">
               <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="7" cy="6" r="2.6"/><path d="M2.5 16v-1.5a4.5 4.5 0 0 1 9 0V16M13 3.8a2.6 2.6 0 0 1 0 5.1M14.5 11a4 4 0 0 1 3 3.9V16"/></svg>
               <span>Multiplayer</span>
+              <svg class="chevron" aria-hidden="true" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg>
             </button>
-            <section class="dropdown multiplayer-menu" id="multiplayer-menu" aria-label="Multiplayer room" hidden>
-              <div class="multiplayer-room-details">
-                <div><span class="multiplayer-room-caption">Room</span><strong id="multiplayer-room-code">------</strong></div>
-                <div><span class="multiplayer-room-caption">Pilots</span><strong id="multiplayer-count">1</strong></div>
+            <section class="dropdown multiplayer-menu" id="multiplayer-menu" aria-label="Multiplayer" hidden>
+              <div id="multiplayer-room" hidden>
+                <div class="multiplayer-room-details">
+                  <div><span class="multiplayer-room-caption">Room</span><strong id="multiplayer-room-code">------</strong></div>
+                  <div><span class="multiplayer-room-caption">Pilots</span><strong id="multiplayer-count">1</strong></div>
+                </div>
+                <button class="multiplayer-start-race" id="multiplayer-start-race" type="button" aria-describedby="multiplayer-race-status" disabled hidden>Start race</button>
+                <p class="multiplayer-race-status" id="multiplayer-race-status" role="status" aria-atomic="true" hidden></p>
+                <button class="multiplayer-leave" id="multiplayer-leave" type="button">Leave room</button>
               </div>
-              <button class="multiplayer-start-race" id="multiplayer-start-race" type="button" aria-describedby="multiplayer-race-status" disabled hidden>Start race</button>
-              <p class="multiplayer-race-status" id="multiplayer-race-status" role="status" aria-atomic="true" hidden></p>
-              <button class="multiplayer-leave" id="multiplayer-leave" type="button">Leave room</button>
+              <button class="multiplayer-mode" id="battle-start" type="button" aria-haspopup="dialog" aria-controls="battle-dialog" aria-labelledby="battle-label" aria-describedby="battle-hint">
+                <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 2l4 1 9 10-3 3L3 6zM12 17l5-5m-2 3 3 3M12 6l2-3 4-1-1 4-3 2M8 13l-3 3m-2-4 5 5m-3-2-3 3"/></svg>
+                <span><strong id="battle-label">Battle</strong><small id="battle-hint">6 vs 6 · Destroy the enemy carrier</small></span>
+              </button>
+              <button class="multiplayer-mode" id="racing-start" type="button" aria-haspopup="dialog" aria-controls="multiplayer-dialog" aria-labelledby="racing-label" aria-describedby="racing-hint">
+                <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 18V3h13v10H4"/><path fill="currentColor" stroke="none" d="M4 3h4.33v5H4zm4.33 5h4.34v5H8.33zm4.34-5H17v5h-4.33z"/></svg>
+                <span><strong id="racing-label">Racing</strong><small id="racing-hint">Up to 6 pilots · Tunnel race</small></span>
+              </button>
             </section>
           </div>
 
@@ -4353,7 +4413,7 @@ input {
               <path d="M8 4h20l-1 10c-.5 6-4 10-9 10S9.5 20 9 14L8 4Zm1 4H3c0 7 3 10 7 10M27 8h6c0 7-3 10-7 10m-8 6v5m-7 5h14l-2-4H13Z"/>
               <path d="m18 7 1.6 3.6 4 .5-3 2.7.8 4-3.4-2-3.4 2 .8-4-3-2.7 4-.5Z" fill="currentColor" stroke="none"/>
             </svg>
-            <div><span>Global leaderboard</span><h2 id="multiplayer-title">Multiplayer</h2></div>
+            <div><span>Global leaderboard</span><h2 id="multiplayer-title">Racing</h2></div>
           </div>
           <button class="multiplayer-close records-refresh" id="records-refresh" type="button" title="Refresh leaderboard" aria-label="Refresh leaderboard">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/></svg>
@@ -9404,10 +9464,324 @@ function craftModelFor(modelId = X_WING_ID) {
 return {standardCraftModel, normalizeCraftModelId, craftModelFor};
 })();
 
+const venusLandscape = (() => {
+const { clamp, terrainHeight, trackX } = gameFlight;
+const { createRenderBuffer } = battleArt;
+const TAU = 2 * Math.PI;
+const mix = (a, b, t) => a + (b - a) * t;
+const fade = x => x * x * (3 - 2 * x);
+const fog = [204, 118, 69];
+
+function venusColor(tint, haze) {
+  const channel = i => Math.round(clamp(mix(tint[i], fog[i], haze), 0, 255));
+  return 'rgb(' + channel(0) + ',' + channel(1) + ',' + channel(2) + ')';
+}
+
+// Small tileable noise field shared by the horizontal cloud layer and the
+// molten surface. Its coordinates stay fixed to the sky or the lava bed.
+function grain(x, y) {
+  let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+function noise(x, y, columns, rows) {
+  x *= columns;
+  y *= rows;
+  const i = Math.floor(x), j = Math.floor(y);
+  const a = i & (columns - 1), b = (i + 1) & (columns - 1);
+  const c = j & (rows - 1), d = (j + 1) & (rows - 1);
+  const u = fade(x - i), v = fade(y - j);
+  return mix(mix(grain(a, c), grain(b, c), u), mix(grain(a, d), grain(b, d), u), v);
+}
+
+let clouds;
+function cloudLayer() {
+  const w = 1024, h = 160;
+  return createRenderBuffer(w, h, ctx => {
+    const image = ctx.createImageData(w, h);
+    const data = image.data;
+    for (let y = 0, i = 0; y < h; y++) {
+      const v = y / h;
+      const density = Math.sin(v * Math.PI);
+      for (let x = 0; x < w; x++, i += 4) {
+        const u = x / w;
+        const t = v + 0.105 * noise(u, v, 8, 4) + 0.034 * noise(u, v, 32, 16);
+        const f = 0.54 * noise(u, t, 16, 8) + 0.27 * noise(u, t, 32, 32)
+          + 0.13 * noise(u, t, 128, 64) + 0.06 * noise(u, t, 512, 128);
+        const lit = f < 0.47;
+        data[i] = lit ? 255 : 81;
+        data[i + 1] = lit ? 208 : 31;
+        data[i + 2] = lit ? 110 : 30;
+        data[i + 3] = density * Math.abs(f - 0.47) * 380;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }, { dom: true });
+}
+
+function drawVenusSky(ctx, width, height, horizon, focal, heading, rear) {
+  const sky = ctx.createLinearGradient(0, horizon - focal * 0.64, 0, horizon + 1);
+  sky.addColorStop(0, '#301926');
+  sky.addColorStop(0.38, '#85372b');
+  sky.addColorStop(0.7, '#dc682f');
+  sky.addColorStop(0.92, '#ffb449');
+  sky.addColorStop(1, '#ffda85');
+  ctx.fillStyle = sky;
+  ctx.fillRect(-width, -height, width * 3, height * 3);
+
+  const angle = Math.atan2(Math.sin(0.125 - heading), Math.cos(0.125 - heading));
+  if (Math.abs(angle) < 1.3) {
+    const x = width / 2 + Math.tan(angle) * focal;
+    const y = horizon - 0.175 * focal;
+    const radius = focal * 0.038;
+    const sun = ctx.createRadialGradient(x, y, 0, x, y, radius * 8);
+    sun.addColorStop(0, '#fffee1');
+    sun.addColorStop(0.119, '#fff8b9');
+    sun.addColorStop(0.13, '#fff79edf');
+    sun.addColorStop(0.22, '#ffdb66b0');
+    sun.addColorStop(0.5, '#ffb83e60');
+    sun.addColorStop(1, '#ffa73800');
+    ctx.fillStyle = sun;
+    ctx.fillRect(x - radius * 8, y - radius * 8, 16 * radius, 16 * radius);
+  }
+  if (!rear && typeof ctx.drawImage === 'function') {
+    if (clouds === undefined) clouds = cloudLayer();
+    if (clouds) {
+      const span = TAU * focal;
+      const base = width / 2 - (heading / TAU % 1) * span;
+      const from = base + Math.floor((-width - base) / span) * span;
+      for (let x = from; x < width * 2; x += span) {
+        ctx.drawImage(clouds, x, horizon - focal * 0.53, span, focal * 0.54);
+      }
+    }
+  }
+
+  // Successive hazy ridges continue behind the actual height mesh. Sample
+  // from azimuth, so the calderas do not slide across the sky on a turn.
+  const step = Math.max(4, width / (rear ? 48 : 176));
+  const ridges = ['rgb(238,146,64)', 'rgb(219,121,57)', 'rgb(189,91,53)'];
+  for (let layer = 0; layer < 3; layer++) {
+    ctx.beginPath();
+    ctx.moveTo(-width, horizon + focal * 0.12);
+    for (let x = -width; x <= width * 2 + step; x += step) {
+      const a = heading + Math.atan((x - width / 2) / focal);
+      const u = a / TAU, v = (layer + 1) * 0.217;
+      const ridge = 0.062 * noise(u, v, 32, 4) + 0.018 * noise(u, v, 128, 4) + 0.006 * noise(u, v, 512, 4);
+      const flank = Math.max(0, 1 - 4.2 * Math.abs(Math.sin(a - 0.906)));
+      const volcano = layer === 0 ? 0.124 * Math.min(0.77, flank * flank) : 0;
+      ctx.lineTo(x, horizon - focal * (ridge + volcano - layer * 0.023));
+    }
+    ctx.lineTo(width * 2 + step, horizon + focal * 0.12);
+    ctx.closePath();
+    ctx.fillStyle = ridges[layer];
+    ctx.fill();
+  }
+  const dust = ctx.createLinearGradient(0, horizon - 0.045 * focal, 0, horizon + 0.34 * focal);
+  dust.addColorStop(0, 'rgba(255,186,88,0)');
+  dust.addColorStop(0.2, '#cc7645');
+  dust.addColorStop(1, '#54282a');
+  ctx.fillStyle = dust;
+  ctx.fillRect(-width, horizon - 0.045 * focal, width * 3, height * 3);
+}
+
+// One repeating molten texture. Domain warping stretches the hot fissures
+// along the flow and leaves islands of darker, cooling crust near the banks.
+let molten;
+const textureLength = 1280;
+function lavaTexture() {
+  const w = 160, h = 640;
+  const palette = [[59, 23, 27], [123, 29, 16], [218, 45, 7], [255, 86, 4], [255, 146, 10], [255, 201, 44], [255, 245, 136]];
+  return createRenderBuffer(w, h, ctx => {
+    const image = ctx.createImageData(w, h);
+    for (let y = 0, i = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++, i += 4) {
+        const u = x / w;
+        const bend = noise(u, v, 4, 8) + 0.32 * noise(u, v, 8, 32);
+        const s = u + 0.21 * bend + 0.025 * noise(u, v, 32, 64);
+        const swirl = noise(s, v, 16, 32);
+        const crust = 0.54 * noise(s, v, 8, 32) + 0.32 * swirl + 0.14 * noise(s, v, 64, 256);
+        const fissure = Math.max(0, 1 - 9 * Math.abs(crust - 0.47));
+        const heat = 0.61 + (0.52 - crust) * 1.9 + 0.22 * fissure + (bend - 0.6) * 0.23
+          - 0.51 * Math.pow(Math.abs(u * 2 - 1), 2.8);
+        const t = clamp(heat * 6, 0, 5.999);
+        const index = Math.floor(t);
+        for (let c = 0; c < 3; c++) image.data[i + c] = mix(palette[index][c], palette[index + 1][c], t - index);
+        image.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }, { dom: true, alpha: false });
+}
+
+// Affine triangles interpolate a small patch of the texture between actual
+// projected cross-sections. The underlying mesh also works without a buffer.
+function paintTriangle(ctx, a, b, c, y, height, flip) {
+  const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.closePath();
+  ctx.clip();
+  ctx.transform(bx, by, cx, cy, a.x, a.y);
+  if (flip) ctx.transform(-1, 0, 0, -1, 1, 1);
+  ctx.drawImage(molten, 0, y, molten.width, height, 0, 0, 1, 1);
+  ctx.restore();
+}
+
+function crossSection(z) {
+  const x = trackX(z);
+  const floor = terrainHeight(x, z);
+  const center = x + 20 * Math.sin(z / 190) + 9 * Math.sin(z / 81);
+  const width = 74 + 15 * Math.sin(z / 220) + 10 * Math.cos(z / 63);
+  const point = (x, y) => ({ x, y, z });
+  function shore(side) {
+    const n = grain(z, side), detail = grain(z, 18 * side);
+    const lip = center + side * (width + 28 * (n - 0.5));
+    const ridge = lip + side * (25 + 40 * detail);
+    const apron = x + side * (242 + 94 * n);
+    return [
+      point(lip, floor + 2),
+      point(lip + side * (1 + n * n * 13), floor + 4 + 8 * detail),
+      point(ridge, terrainHeight(ridge, z) + 9 + 22 * n),
+      point(apron, terrainHeight(apron, z) + 1),
+    ];
+  }
+  return { left: shore(-1), right: shore(1), hot: point(center + 23 * Math.sin(z / 62), floor + 2) };
+}
+
+// The toes of the basalt shelves protrude into the flow in small clusters.
+// Anchor each rock to a pair of shore vertices, even on a steep bend.
+function basalt(rocks, p, q, side, t, offset, size) {
+  const x = mix(p.x, q.x, t) + offset * side;
+  const z = mix(p.z, q.z, t);
+  const corner = (dx, dy, dz) => ({
+    x: x + side * size * dx,
+    y: mix(p.y, q.y, t + dz * size / (q.z - p.z)) + size * dy,
+    z: z + size * dz,
+  });
+  const toe = corner(-0.86, 0, -0.28), front = corner(-0.2, 0, -1);
+  const back = corner(0.14, 0, 1), outer = corner(1.22, 0.16, 0.14);
+  const peak = corner(0.21, 0.68, -0.17), lip = corner(-0.56, 0.37, 0.18);
+  rocks.push(
+    { shape: [toe, lip, back], tint: [175, 49, 21] },
+    { shape: [front, toe, lip, peak], tint: [94, 33, 22] },
+    { shape: [lip, peak, back], tint: [53, 25, 24] },
+    { shape: [outer, peak, back], tint: [32, 21, 26] },
+    { shape: [outer, front, peak], tint: [48, 29, 31] },
+  );
+}
+
+function createLavaStream() {
+  const sections = new Map();
+  const segments = new Map();
+  function section(z) {
+    if (!sections.has(z)) sections.set(z, crossSection(z));
+    return sections.get(z);
+  }
+  function segment(z, step) {
+    const key = z * 2 + Number(step === 80);
+    if (!segments.has(key)) {
+      const station = z + step / 2, x = trackX(station);
+      segments.set(key, { z, step, x, y: terrainHeight(x, station) + 3, station });
+    }
+    return segments.get(key);
+  }
+  function build(s) {
+    const a = section(s.z), b = section(s.z + s.step);
+    s.bed = [a.left[0], a.right[0], b.right[0], b.left[0]];
+    s.current = [a.left[0], a.hot, b.hot, b.left[0]];
+    s.banks = [];
+    s.rocks = [];
+    for (const side of ['left', 'right']) {
+      const p = a[side], q = b[side];
+      const light = grain(s.z, side === 'left' ? 4 : 7);
+      const heat = 45 * light;
+      // A broken obsidian lip, a bright lava-facing wall and a cooler slope.
+      s.banks.push(
+        { shape: [p[2], p[3], q[3]], tint: [66 + heat / 2, 37 + heat / 4, 35 + heat / 6] },
+        { shape: [q[3], q[2], p[2]], tint: [46 + heat / 2, 28 + heat / 6, 31] },
+        { shape: [p[1], p[2], q[1]], tint: [105 + heat, 37 + heat / 3, 24] },
+        { shape: [q[1], p[2], q[2]], tint: [65 + heat, 31, 28] },
+        { shape: [p[0], p[1], q[1], q[0]], tint: [128 + 2 * heat, 31 + heat, 13] },
+      );
+      const sign = side === 'left' ? -1 : 1;
+      const seed = grain(s.z, 19 * sign);
+      if (seed > 0.32) {
+        basalt(s.rocks, p[0], q[0], sign, 0.42, 1, 7 + 20 * seed);
+        basalt(s.rocks, p[0], q[0], sign, 0.73, -6 * light, 5 + 9 * light);
+        if (seed > 0.72) basalt(s.rocks, p[0], q[0], sign, 0.31, -26, 4 + light * 4);
+      }
+    }
+  }
+  function draw({ ctx, ship, range, rear, step, cameraPoint, projectTerrain, visible, polygon, focal, width, height }) {
+    const spans = [];
+    const extent = Math.min(range, rear ? 5000 : 12500);
+    const first = Math.floor((ship.z - extent) / step) * step;
+    const limit = ship.z + extent;
+    const slope = Math.hypot(width * 0.5, height * 0.56) / focal;
+    for (let z = first; z < limit; z += step) {
+      const s = segment(z, step);
+      const p = s.view = cameraPoint(s.x, s.y, s.station, s.view);
+      if (p.depth < -300 || p.depth > extent || Math.abs(p.side) > p.depth * slope + 430
+        || Math.abs(p.up) > p.depth * slope + 290) continue;
+      s.center ??= { x: s.x, y: s.y, z: s.station };
+      if (!visible(s.center, p)) continue;
+      if (!s.bed) build(s);
+      spans.push(s);
+    }
+    spans.sort((a, b) => b.view.depth - a.view.depth);
+    const textured = !rear && typeof ctx.transform === 'function' && typeof ctx.clip === 'function';
+    if (textured && molten === undefined) molten = lavaTexture();
+    for (const s of spans) {
+      const d = Math.max(0, s.view.depth);
+      const haze = clamp(d / extent, 0, 1) ** 0.85;
+      const alpha = clamp((extent - d) / 1800, 0, 1);
+      const paint = (shape, rgb) => {
+        const points = projectTerrain(shape);
+        if (points.length >= 3) polygon(points, venusColor(rgb, haze));
+      };
+      ctx.globalAlpha = alpha;
+      const surface = projectTerrain(s.bed);
+      if (surface.length >= 3 && polygon(surface, venusColor([255, 100, 5], haze))) {
+        if (textured && molten && d < 3400 && s.bed.every(point => point.screen)) {
+          const [a,b,c,e] = surface;
+          const y = ((s.z % textureLength + textureLength) % textureLength) * molten.height / textureLength;
+          const h = step * molten.height / textureLength;
+          ctx.globalAlpha = alpha * (1 - haze) * clamp((3400 - d) / 800, 0, 1);
+          paintTriangle(ctx, a,b,e, y,h, false);
+          paintTriangle(ctx, c,e,b, y,h, true);
+          ctx.globalAlpha = alpha;
+        } else if (d < 4800) paint(s.current, [255, 156, 17]);
+      }
+      if (d < 6500) {
+        ctx.globalAlpha = alpha * clamp((6500 - d) / 2100, 0, 1);
+        for (const face of s.banks) paint(face.shape, face.tint);
+        if (!rear && d < 2750) {
+          ctx.globalAlpha = alpha * clamp((2750 - d) / 850, 0, 1);
+          for (const face of s.rocks) paint(face.shape, face.tint);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+    if (segments.size > 480) {
+      for (const [key, s] of segments) if (Math.abs(s.z - ship.z) > extent + 320 || s.step !== step) segments.delete(key);
+      for (const z of sections.keys()) if (Math.abs(z - ship.z) > extent + 480) sections.delete(z);
+    }
+  }
+  return { draw, clear() { sections.clear(); segments.clear(); } };
+}
+
+return {venusColor, drawVenusSky, createLavaStream};
+})();
+
 const gameRenderer = (() => {
 const { createRenderBuffer, drawBattleSpace } = battleArt;
+const { createLavaStream, drawVenusSky, venusColor } = venusLandscape;
 const { BATTLE_CARRIERS, battleTrace } = battleWorld;
-const { AI_GATE_COUNT, AI_LAP_LENGTH, aiCoursePoint, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight, trackX } = gameFlight;
+const { AI_GATE_COUNT, AI_LAP_LENGTH, aiCoursePoint, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
 const TAU = Math.PI * 2;
 const CHUNK_SIZE = 1600;
@@ -9485,11 +9859,11 @@ const tubeBeamBounds = new WeakMap();
 // Every grid step divides the fixed world chunk size, including at negative
 // coordinates. A tier always uses one uniform grid, so chunk edges stay joined.
 const QUALITY_TIERS = [
-  { step: 400, range: 4800, road: 9000, gates: 7000, roadStep: 160, pixels: 0.75, ringMin: 12, ringMax: 20, glow: 0, stars: 48 },
-  { step: 320, range: 6400, road: 15000, gates: 11000, roadStep: 160, pixels: 1, ringMin: 16, ringMax: 32, glow: 3, stars: 80 },
-  { step: 200, range: 9600, road: 28000, gates: 19000, roadStep: 80, pixels: 1.75, ringMin: 20, ringMax: 64, glow: 9, stars: 125 },
-  { step: 160, range: 10800, road: 30000, gates: 21000, roadStep: 80, pixels: 2, ringMin: 20, ringMax: 80, glow: 11, stars: 155 },
-  { step: 160, range: 12000, road: 32000, gates: 23000, roadStep: 80, pixels: 2.25, ringMin: 24, ringMax: 96, glow: 13, stars: 180 },
+  { step: 400, range: 4800, scenery: 9000, gates: 7000, streamStep: 160, pixels: 0.75, ringMin: 12, ringMax: 20, glow: 0, stars: 48 },
+  { step: 320, range: 6400, scenery: 15000, gates: 11000, streamStep: 160, pixels: 1, ringMin: 16, ringMax: 32, glow: 3, stars: 80 },
+  { step: 200, range: 9600, scenery: 28000, gates: 19000, streamStep: 80, pixels: 1.75, ringMin: 20, ringMax: 64, glow: 9, stars: 125 },
+  { step: 160, range: 10800, scenery: 30000, gates: 21000, streamStep: 80, pixels: 2, ringMin: 20, ringMax: 80, glow: 11, stars: 155 },
+  { step: 160, range: 12000, scenery: 32000, gates: 23000, streamStep: 80, pixels: 2.25, ringMin: 24, ringMax: 96, glow: 13, stars: 180 },
 ];
 const mix = (a, b, t) => a + (b - a) * t;
 const color = ([r, g, b], fog = 0) =>
@@ -9781,7 +10155,7 @@ function makeTerrainChunk(chunkX, chunkZ, step, canyon) {
           Math.abs(c.y - elevation), Math.abs(d.y - elevation),
         )),
         corners: [a, b, c, d],
-        tint: [94 + highland * 55 + light, 64 + highland * 32 + light * 0.8, 71 + highland * 13 + light * 0.65],
+        tint: [72 + highland * 67 + light * 1.6, 39 + highland * 35 + light * 0.83, 37 + highland * 14 + light * 0.42],
       });
     }
   }
@@ -9851,8 +10225,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   // Adjacent sections share the same ring of vertices at their boundary.
   const tubeSections = new Map();
   const tubeSlices = new Map();
-  const roadVertices = new Map();
-  const roadGeometry = new Map();
+  const lava = createLavaStream();
   const soloRuneCache = new Map();
   const multiplayerRuneCache = new Map();
   // Keep the static topology and projection buffers per mesh. Drawing a ship
@@ -9907,7 +10280,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let qualityLevel = Number.isFinite(initialLevel) ? clamp(Math.round(initialLevel), 0, QUALITY_TIERS.length - 1) : 2;
   let quality = QUALITY_TIERS[qualityLevel];
   let terrainRange = rearView ? REAR_VIEW_RANGE : quality.range;
-  let roadRange = rearView ? REAR_VIEW_RANGE : quality.road;
+  let sceneryRange = rearView ? REAR_VIEW_RANGE : quality.scenery;
   let gateRange = rearView ? REAR_VIEW_RANGE : quality.gates;
   let visibleRearLockId = null;
   let lastRearTargetIds = '';
@@ -10022,8 +10395,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       renderAI = racingAI;
       terrainChunks.clear();
       eyeVersion += 1;
-      roadGeometry.clear();
-      roadVertices.clear();
+      lava.clear();
       releaseBackground();
       backgroundKey = '';
       lastRearTime = -Infinity;
@@ -10110,14 +10482,14 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const blend = frameNumber === 0 ? 1 : 1 - Math.exp(-6 * clamp((now - lastRenderTime) / 1000, 0, 0.1));
     lastRenderTime = now;
     const terrainTarget = rearView ? REAR_VIEW_RANGE : quality.range;
-    const roadTarget = rearView ? REAR_VIEW_RANGE : quality.road;
+    const sceneryTarget = rearView ? REAR_VIEW_RANGE : quality.scenery;
     const gateTarget = rearView ? REAR_VIEW_RANGE : quality.gates;
     terrainRange = mix(terrainRange, terrainTarget, blend);
-    roadRange = mix(roadRange, roadTarget, blend);
+    sceneryRange = mix(sceneryRange, sceneryTarget, blend);
     gateRange = mix(gateRange, gateTarget, blend);
     // End sub-pixel easing tails so an otherwise static view can be cached.
     if (Math.abs(terrainRange - terrainTarget) < 1) terrainRange = terrainTarget;
-    if (Math.abs(roadRange - roadTarget) < 1) roadRange = roadTarget;
+    if (Math.abs(sceneryRange - sceneryTarget) < 1) sceneryRange = sceneryTarget;
     if (Math.abs(gateRange - gateTarget) < 1) gateRange = gateTarget;
     const terrainFadeStart = terrainRange * 0.74;
     const rivalRange = battle ? (rearView ? REAR_VIEW_RANGE : 10500) : Math.min(15500, gateRange);
@@ -10145,7 +10517,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const sinRoll = Math.sin(ship.bank);
     const cosRoll = Math.cos(ship.bank);
     const nextBackgroundKey = [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
-      qualityLevel, width, height, ratio, terrainRange, roadRange, gateRange, Boolean(multiplayer), Boolean(battle),
+      qualityLevel, width, height, ratio, terrainRange, sceneryRange, gateRange, Boolean(multiplayer), Boolean(battle),
       multiplayer && trackDetailReduced].join('|');
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
     else {
@@ -10233,7 +10605,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       drawBattleSpace({ ctx: context, width, height, cameraPoint, perspective, ship, focal, battle, rearView, qualityLevel });
       context.restore();
     }
-    if (drawScenery && !multiplayer) {
+    if (drawScenery && !multiplayer && !racingAI) {
+      drawVenusSky(context, width, height, horizon, focal, ship.heading, rearView);
+    } else if (drawScenery && racingAI) {
       const sky = context.createLinearGradient(0, horizon - height, 0, horizon + 50);
       sky.addColorStop(0, '#07111e');
       sky.addColorStop(0.5, '#152b3d');
@@ -10573,7 +10947,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         context.globalAlpha = 1 - haze * haze;
         const fog = distance / terrainRange * 0.84;
         const bandRange = trackDetailReduced || qualityLevel === 0 ? 2100 : 3600;
-        if (polygon(points, color(cell.tint, fog)) && racingAI && !rearView && distance < bandRange) {
+        if (!racingAI) {
+          polygon(points, venusColor(cell.tint, fog));
+        } else if (polygon(points, color(cell.tint, fog)) && !rearView && distance < bandRange) {
           // Build bands lazily, only for visible near-field rock. A reduced
           // mirror never builds or draws the detailed terrain.
           cell.bands ??= rockBands(cell);
@@ -10587,62 +10963,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.globalAlpha = 1;
     }
 
-    // Roads use world positions and surface height, so turns and strafing move
-    // the track in perspective. Visibility samples hide it behind hills.
-    function roadVertex(z, lateral, lift = 3) {
-      const key = `${z},${lateral},${lift}`;
-      let point = roadVertices.get(key);
-      if (!point) {
-        const derivative = (trackX(z + 1) - trackX(z - 1)) / 2;
-        const normalX = 1 / Math.sqrt(1 + derivative * derivative);
-        const x = trackX(z) + lateral * normalX;
-        const adjustedZ = z - lateral * derivative * normalX;
-        point = { x, y: terrainHeight(x, adjustedZ) + lift, z: adjustedZ, station: z };
-        roadVertices.set(key, point);
-      }
-      return point;
-    }
-
-    function projectRoadPoint(point) {
-      if (point.frame !== frameNumber) {
-        point.frame = frameNumber;
-        point.camera = cameraPoint(point.x, point.y, point.z, point.camera);
-        point.screen = point.camera.depth >= NEAR_PLANE ? perspective(point.camera, point.screen || undefined) : null;
-      }
-      return point;
-    }
-
-    function roadSegment(z, step, details = false) {
-      const key = `${step},${z}`;
-      let segment = roadGeometry.get(key);
-      if (segment && (!details || segment.body)) return segment;
-      if (!segment) {
-        segment = { z, centre: roadVertex(z + step / 2, 0) };
-        roadGeometry.set(key, segment);
-      }
-      if (!details) return segment;
-      const patch = points => ({ points, screen: new Array(points.length) });
-      Object.assign(segment, {
-        body: patch([roadVertex(z, -88), roadVertex(z, 88), roadVertex(z + step, 88), roadVertex(z + step, -88)]),
-        edges: [-1, 1].map(side => patch([
-          roadVertex(z, side * 80, 4), roadVertex(z, side * 84, 4),
-          roadVertex(z + step, side * 84, 4), roadVertex(z + step, side * 80, 4),
-        ])),
-        dash: Math.abs(Math.floor(z / 80) % 2) === 0 ? patch([
-          roadVertex(z + 10, -3, 5), roadVertex(z + 10, 3, 5),
-          roadVertex(z + 65, 3, 5), roadVertex(z + 65, -3, 5),
-        ]) : null,
-      });
-      return segment;
-    }
-
-    function projectRoadPatch(patch) {
-      for (let i = 0; i < patch.points.length; i += 1) patch.screen[i] = projectRoadPoint(patch.points[i]).screen;
-      return patch.screen;
-    }
-
     function visible(point, screen = point.screen) {
-      if (!screen || screen.depth > Math.max(roadRange, gateDrawRange, rivalRange)) return false;
+      if (!screen || screen.depth > Math.max(sceneryRange, gateDrawRange, rivalRange)) return false;
       const samples = multiplayer ? Math.max(4, Math.ceil(screen.depth / 275)) : Math.max(18, Math.ceil(screen.depth / 1400));
       const cached = stillEye ? visibilityCache.get(point) : null;
       if (cached && cached.eye === eyeVersion && cached.samples === samples && cached.x === point.x && cached.y === point.y && cached.z === point.z) return cached.visible;
@@ -10854,31 +11176,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     if (drawScenery && !multiplayer && !racingAI) {
-      const roadSegments = [];
-      const roadStep = quality.roadStep;
-      const station = ship.z;
-      const span = roadRange;
-      const first = Math.floor((station - span) / roadStep) * roadStep;
-      const last = station + span;
-      for (let z = first; z < last; z += roadStep) {
-        const segment = roadSegment(z, roadStep);
-        const centre = projectRoadPoint(segment.centre);
-        if (!centre.screen || centre.screen.x < -width * 0.4 || centre.screen.x > width * 1.4 || !visible(centre)) continue;
-        if (!segment.body) roadSegment(z, roadStep, true);
-        segment.depth = centre.screen.depth;
-        roadSegments.push(segment);
-      }
-      roadSegments.sort((a, b) => b.depth - a.depth);
-
-      for (const segment of roadSegments) {
-        const fog = clamp(Math.pow(segment.depth / (span + 1000), 0.8), 0, 0.96);
-        context.globalAlpha = clamp((span - segment.depth) / Math.min(2500, span * 0.25), 0, 1);
-        polygon(projectRoadPatch(segment.body), color([43, 51, 59], fog));
-        for (const edge of segment.edges) polygon(projectRoadPatch(edge), color([115, 222, 204], fog));
-        // A dash every other section gives a clear visual cue for forward speed.
-        if (segment.dash) polygon(projectRoadPatch(segment.dash), color([232, 185, 120], fog));
-      }
-      context.globalAlpha = 1;
+      lava.draw({ ctx: context, ship, range: sceneryRange, rear: rearView, step: quality.streamStep,
+        cameraPoint, projectTerrain, visible, polygon, focal, width, height });
     }
 
     // Capture only the background, before any gates or spacecraft are painted.
@@ -11964,9 +12263,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     if (frameNumber % 120 === 0) {
-      const keep = roadRange + 2000;
-      for (const [key, segment] of roadGeometry) if (Math.abs(segment.z - station) > keep) roadGeometry.delete(key);
-      for (const [key, point] of roadVertices) if (Math.abs(point.station - station) > keep) roadVertices.delete(key);
+      const keep = sceneryRange + 2000;
       for (const [index, rune] of runeCache) if (Math.abs(rune.z - ship.z) > keep) runeCache.delete(index);
     }
   }
@@ -17859,7 +18156,7 @@ function closeMenus() {
   roomMenu.hidden = true;
   settingsToggle.setAttribute('aria-expanded', 'false');
   userToggle.setAttribute('aria-expanded', 'false');
-  if (room.active) roomToggle.setAttribute('aria-expanded', 'false');
+  roomToggle.setAttribute('aria-expanded', 'false');
   accountMenu.clearPassword();
 }
 
@@ -18140,14 +18437,9 @@ function multiplayerPilotName() {
 
 function updateRoomMenuButton() {
   roomMenu.hidden = true;
-  roomToggle.setAttribute('aria-controls', room.active ? 'multiplayer-menu' : 'multiplayer-dialog');
-  if (room.active) {
-    roomToggle.removeAttribute('aria-haspopup');
-    roomToggle.setAttribute('aria-expanded', 'false');
-  } else {
-    roomToggle.setAttribute('aria-haspopup', 'dialog');
-    roomToggle.removeAttribute('aria-expanded');
-  }
+  roomToggle.setAttribute('aria-expanded', 'false');
+  document.querySelector('#multiplayer-room').hidden = !room.active;
+  document.querySelector('#racing-start').hidden = room.active;
   updatePrivateRaceButton();
 }
 
@@ -18579,7 +18871,7 @@ function showMultiplayerDialog(mode = 'multiplayer') {
   const ai = mode === 'ai';
   roomDialog.dataset.mode = mode;
   roomDialog.scrollTop = 0;
-  updateText(document.querySelector('#multiplayer-title'), ai ? 'Race AI' : 'Multiplayer');
+  updateText(document.querySelector('#multiplayer-title'), ai ? 'Race AI' : 'Racing');
   updateText(document.querySelector('#records-name'), multiplayerPilotName());
   document.querySelector('#records-multiplayer').hidden = ai;
   document.querySelector('#records-start-ai').hidden = !ai;
@@ -18739,10 +19031,8 @@ async function enterRoom(code, quickAction = null, inviteCode = null, switchRoom
   }
 }
 
-roomToggle.addEventListener('click', () => {
-  if (room.active) toggleMenu(roomMenu, roomToggle);
-  else openRoomDialog();
-});
+roomToggle.addEventListener('click', () => toggleMenu(roomMenu, roomToggle));
+document.querySelector('#racing-start').addEventListener('click', () => openRoomDialog());
 roomFewerBots.addEventListener('click', () => {
   botCount = Math.max(0, botCount - 1);
   setRoomControls();
@@ -18844,7 +19134,10 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Escape') {
-    if (manualMenu === true && !roomDialog.open && trainingFinish.hidden) closeGameMenu();
+    if (!roomMenu.hidden) {
+      closeMenus();
+      roomToggle.focus({ preventScroll: true });
+    } else if (manualMenu === true && !roomDialog.open && !battleMode.open && trainingFinish.hidden) closeGameMenu();
     else closeMenus();
   }
   if (isRightControl(event)) {
