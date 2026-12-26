@@ -1508,36 +1508,16 @@ input {
   overscroll-behavior: contain;
 }
 
-.graphics-status {
-  margin: 5px 8px 2px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.graphics-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.graphics-heading strong {
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
+.graphics-setting {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 112px);
+  border-bottom: 1px solid var(--line);
 }
 
 #graphics-detail {
+  display: block;
+  margin-top: 3px;
   color: var(--accent);
   font-size: 11px;
-  white-space: nowrap;
-}
-
-.graphics-status p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.4;
 }
 
 .profile-label {
@@ -4141,6 +4121,21 @@ input {
                 <span><strong>Display</strong><small id="fullscreen-description">Enter full screen</small></span>
                 <span class="row-action">Open</span>
               </button>
+              <div class="ship-setting graphics-setting">
+                <div>
+                  <label for="graphics-quality">Graphics</label>
+                  <span id="graphics-detail">Active · Low</span>
+                </div>
+                <select id="graphics-quality" aria-describedby="graphics-detail graphics-help">
+                  <option value="auto">Auto</option>
+                  <option value="0">Minimum</option>
+                  <option value="1">Low</option>
+                  <option value="2">Medium</option>
+                  <option value="3">High</option>
+                  <option value="4">Ultra</option>
+                </select>
+                <small id="graphics-help">Detail drops if FPS dips and returns when stable.</small>
+              </div>
               <div class="ship-setting fps-setting">
                 <label for="fps-limit">FPS limit</label>
                 <input id="fps-limit" type="number" inputmode="numeric" min="1" max="90" step="1" value="60" aria-describedby="fps-help" />
@@ -4196,10 +4191,6 @@ input {
                 </select>
                 <small>Applies to Race AI, Battle and multiplayer rooms you create.</small>
               </fieldset>
-              <div class="graphics-status">
-                <div class="graphics-heading"><strong>Graphics</strong><span id="graphics-detail">Auto · Low</span></div>
-                <p>Detail adapts for smooth flight.</p>
-              </div>
             </section>
           </div>
 
@@ -9605,8 +9596,7 @@ function venusColor(tint, haze) {
   return 'rgb(' + channel(0) + ',' + channel(1) + ',' + channel(2) + ')';
 }
 
-// Small tileable noise field shared by the horizontal cloud layer and the
-// molten surface. Its coordinates stay fixed to the sky or the lava bed.
+// Small tileable noise field shared by clouds, rock and the molten surface.
 function grain(x, y) {
   let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
@@ -9620,6 +9610,54 @@ function noise(x, y, columns, rows) {
   const c = j & (rows - 1), d = (j + 1) & (rows - 1);
   const u = fade(x - i), v = fade(y - j);
   return mix(mix(grain(a, c), grain(b, c), u), mix(grain(a, d), grain(b, d), u), v);
+}
+
+// The same seamless relief map is reused on nearby rock faces. Its light
+// and dark grains sit on top of each facet's directional shading.
+let basaltMap;
+function createBasaltPattern(ctx) {
+  if (!ctx.createPattern) return null;
+  const size = 256;
+  if (basaltMap === undefined) basaltMap = createRenderBuffer(size, size, paint => {
+    const image = paint.createImageData(size, size), data = image.data;
+    for (let y = 0, i = 0; y < size; y++) {
+      for (let x = 0; x < size; x++, i += 4) {
+        const u = x / size, v = y / size;
+        const fold = noise(u, v, 4, 4) + 0.2 * noise(u, v, 16, 16);
+        const vein = noise(u, v + fold * 0.16, 8, 16);
+        const grit = noise(u, v, 64, 64) + 0.72 * grain(x, y);
+        const shade = (vein - 0.5) * 0.9 + (grit - 0.86) * 0.62
+          - 0.55 * Math.max(0, 1 - Math.abs(vein - 0.46) * 22);
+        data[i] = shade > 0 ? 192 : 19;
+        data[i + 1] = shade > 0 ? 102 : 12;
+        data[i + 2] = shade > 0 ? 64 : 21;
+        data[i + 3] = Math.min(178, Math.abs(shade) * (shade > 0 ? 188 : 310));
+      }
+    }
+    paint.putImageData(image, 0, 0);
+  }, { dom: true });
+  return basaltMap && ctx.createPattern(basaltMap, 'repeat');
+}
+
+// Reuse the screen-space path just filled by the terrain renderer. Anchor
+// the pattern in world coordinates so rotating the camera keeps it in place.
+function shadeBasalt(ctx, pattern, corners, points, opacity) {
+  const [a, b, c] = corners;
+  const [p, q, r] = points;
+  const u = b.x - a.x, v = b.z - a.z, s = c.x - a.x, t = c.z - a.z;
+  const det = u * t - v * s;
+  if (Math.abs(det) < 1e-6) return;
+  const xx = ((q.x - p.x) * t - (r.x - p.x) * v) / det;
+  const xy = ((q.y - p.y) * t - (r.y - p.y) * v) / det;
+  const yx = ((r.x - p.x) * u - (q.x - p.x) * s) / det;
+  const yy = ((r.y - p.y) * u - (q.y - p.y) * s) / det;
+  const x = a.x % 256, z = a.z % 256;
+  ctx.save();
+  ctx.transform(xx, xy, yx, yy, p.x - xx * x - yx * z, p.y - xy * x - yy * z);
+  ctx.globalAlpha = opacity;
+  ctx.fillStyle = pattern;
+  ctx.fill();
+  ctx.restore();
 }
 
 let clouds;
@@ -9712,51 +9750,117 @@ function drawVenusSky(ctx, width, height, horizon, focal, heading, rear) {
   ctx.fillRect(-width, horizon - 0.045 * focal, width * 3, height * 3);
 }
 
-// One repeating molten texture. Domain warping stretches the hot fissures
-// along the flow and leaves islands of darker, cooling crust near the banks.
+// The two closest plate centres define a glowing seam. Warp that field along
+// the current, so the seams break up into stretched lobes of cooling crust.
+function plateSeam(u, v) {
+  const x = u * 16, y = v * 64;
+  const column = Math.floor(x), row = Math.floor(y);
+  let first = Infinity, second = Infinity;
+  for (let j = row - 1; j <= row + 1; j++) {
+    for (let i = column - 1; i <= column + 1; i++) {
+      const dx = i + 0.1 + 0.8 * grain(i, j & 63) - x;
+      const dy = j + 0.1 + 0.8 * grain(i + 37, j & 63) - y;
+      const r = dx * dx + dy * dy;
+      if (r < first) { second = first; first = r; }
+      else if (r < second) second = r;
+    }
+  }
+  return Math.sqrt(second) - Math.sqrt(first);
+}
+
 let molten;
 const textureLength = 1280;
 function lavaTexture() {
-  const w = 160, h = 640;
-  const palette = [[59, 23, 27], [123, 29, 16], [218, 45, 7], [255, 86, 4], [255, 146, 10], [255, 201, 44], [255, 245, 136]];
+  const w = 224, h = textureLength + 160;
+  const palette = [[29, 20, 26], [69, 28, 26], [145, 35, 15], [230, 48, 6],
+    [255, 91, 3], [255, 149, 9], [255, 206, 56], [255, 246, 163]];
   return createRenderBuffer(w, h, ctx => {
     const image = ctx.createImageData(w, h);
-    for (let y = 0, i = 0; y < h; y++) {
-      const v = y / h;
+    for (let y = 0, i = 0; y < textureLength; y++) {
+      const v = y / textureLength;
       for (let x = 0; x < w; x++, i += 4) {
         const u = x / w;
-        const bend = noise(u, v, 4, 8) + 0.32 * noise(u, v, 8, 32);
-        const s = u + 0.21 * bend + 0.025 * noise(u, v, 32, 64);
-        const swirl = noise(s, v, 16, 32);
-        const crust = 0.54 * noise(s, v, 8, 32) + 0.32 * swirl + 0.14 * noise(s, v, 64, 256);
-        const fissure = Math.max(0, 1 - 9 * Math.abs(crust - 0.47));
-        const heat = 0.61 + (0.52 - crust) * 1.9 + 0.22 * fissure + (bend - 0.6) * 0.23
-          - 0.51 * Math.pow(Math.abs(u * 2 - 1), 2.8);
-        const t = clamp(heat * 6, 0, 5.999);
+        const edge = Math.abs(u * 2 - 1);
+        const grit = noise(u, v, 128, 512) - 0.5;
+        const bend = noise(u, v, 4, 8) - 0.5;
+        const s = u + 0.23 * bend + 0.041 * noise(u, v, 16, 64) + 0.01 * grit;
+        const tFlow = v + 0.012 * noise(u, v, 8, 32) + 0.03 * edge * edge;
+        const heat = 0.66 * noise(s, v, 8, 32) + 0.22 * noise(s, tFlow, 32, 128)
+          + 0.12 * noise(s, v, 64, 256) - 0.26 * edge * edge;
+        const seam = plateSeam(s + 0.005 * grit, tFlow);
+        const crack = 1 / (1 + 160 * seam * seam);
+        const glow = fade(clamp((heat - 0.22) * 2.75, 0, 1));
+        const t = clamp(0.4 + 4.95 * glow + 0.68 * grit + 2.7 * crack * (0.55 + glow), 0, 6.999);
         const index = Math.floor(t);
         for (let c = 0; c < 3; c++) image.data[i + c] = mix(palette[index][c], palette[index + 1][c], t - index);
         image.data[i + 3] = 255;
       }
     }
+    // Repeat one full span at the end, so a moving sample can cross the
+    // tile boundary with one source rectangle and no per-frame uploads.
+    image.data.copyWithin(textureLength * w * 4, 0, 160 * w * 4);
     ctx.putImageData(image, 0, 0);
   }, { dom: true, alpha: false });
 }
 
-// Affine triangles interpolate a small patch of the texture between actual
-// projected cross-sections. The underlying mesh also works without a buffer.
-function paintTriangle(ctx, a, b, c, y, height, flip) {
-  const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
+const streamNear = 4;
+const unitQuad = [[0, 0], [1, 0], [1, 1], [0, 1]];
+
+// Mirror the camera's near-plane cuts in texture space. A bank passing
+// behind the cockpit must not turn a whole reach into a solid colour.
+function clippedUV(corners) {
+  const uv = [];
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 3) % 4;
+    const a = corners[j].camera.depth, b = corners[i].camera.depth;
+    if ((a < streamNear) !== (b < streamNear)) {
+      const t = (streamNear - a) / (b - a);
+      uv.push([mix(unitQuad[j][0], unitQuad[i][0], t), mix(unitQuad[j][1], unitQuad[i][1], t)]);
+    }
+    if (b >= streamNear) uv.push(unitQuad[i]);
+  }
+  return uv;
+}
+
+function paintTriangle(ctx, a, b, c, p, q, r, x, y, width, height) {
+  const u = q[0] - p[0], v = q[1] - p[1], s = r[0] - p[0], t = r[1] - p[1];
+  const det = u * t - v * s;
+  if (Math.abs(det) < 1e-6) return;
+  const xx = ((b.x - a.x) * t - (c.x - a.x) * v) / det;
+  const xy = ((b.y - a.y) * t - (c.y - a.y) * v) / det;
+  const yx = ((c.x - a.x) * u - (b.x - a.x) * s) / det;
+  const yy = ((c.y - a.y) * u - (b.y - a.y) * s) / det;
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.lineTo(b.x, b.y);
-  ctx.lineTo(c.x, c.y);
+  // Overlap the antialiased edges slightly at oblique viewing angles.
+  const cx = (a.x + b.x + c.x) / 3, cy = (a.y + b.y + c.y) / 3;
+  const pad = (x, mid) => x + clamp((x - mid) * 0.06, -0.85, 0.85);
+  ctx.moveTo(pad(a.x, cx), pad(a.y, cy));
+  ctx.lineTo(pad(b.x, cx), pad(b.y, cy));
+  ctx.lineTo(pad(c.x, cx), pad(c.y, cy));
   ctx.closePath();
   ctx.clip();
-  ctx.transform(bx, by, cx, cy, a.x, a.y);
-  if (flip) ctx.transform(-1, 0, 0, -1, 1, 1);
-  ctx.drawImage(molten, 0, y, molten.width, height, 0, 0, 1, 1);
+  ctx.transform(xx, xy, yx, yy, a.x - xx * p[0] - yx * p[1], a.y - xy * p[0] - yy * p[1]);
+  const l = Math.min(1, x), top = Math.min(1, y);
+  const w = width + l + Math.min(1, molten.width - x - width);
+  const h = height + top + Math.min(1, molten.height - y - height);
+  ctx.drawImage(molten, x - l, y - top, w, h, -l / width, -top / height, w / width, h / height);
   ctx.restore();
+}
+
+function flowPatches(bed, count) {
+  if (count === 1) return [bed];
+  const between = (a, b, t) => ({ x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), z: a.z });
+  const strips = [];
+  let left = bed[0], farLeft = bed[3];
+  for (let i = 1; i <= count; i++) {
+    const right = between(bed[0], bed[1], i / count);
+    const farRight = between(bed[3], bed[2], i / count);
+    strips.push([left, right, farRight, farLeft]);
+    left = right;
+    farLeft = farRight;
+  }
+  return strips;
 }
 
 function crossSection(z) {
@@ -9767,13 +9871,13 @@ function crossSection(z) {
   const point = (x, y) => ({ x, y, z });
   function shore(side) {
     const n = grain(z, side), detail = grain(z, 18 * side);
-    const lip = center + side * (width + 28 * (n - 0.5));
-    const ridge = lip + side * (25 + 40 * detail);
-    const apron = x + side * (242 + 94 * n);
+    const lip = clamp(center + side * (width + 16 * (n - 0.5)), x - 130, x + 130);
+    const ridge = lip + side * (18 + 16 * detail);
+    const apron = ridge + side * (12 + 36 * n);
     return [
       point(lip, floor + 2),
-      point(lip + side * (1 + n * n * 13), floor + 4 + 8 * detail),
-      point(ridge, terrainHeight(ridge, z) + 9 + 22 * n),
+      point(lip + side * (2 + n * n * 12), floor + 3.5 + 5 * detail),
+      point(ridge, terrainHeight(ridge, z) + 5 + 9 * n),
       point(apron, terrainHeight(apron, z) + 1),
     ];
   }
@@ -9792,7 +9896,7 @@ function basalt(rocks, p, q, side, t, offset, size) {
   });
   const toe = corner(-0.86, 0, -0.28), front = corner(-0.2, 0, -1);
   const back = corner(0.14, 0, 1), outer = corner(1.22, 0.16, 0.14);
-  const peak = corner(0.21, 0.68, -0.17), lip = corner(-0.56, 0.37, 0.18);
+  const peak = corner(0.21, 0.55, -0.17), lip = corner(-0.56, 0.32, 0.18);
   rocks.push(
     { shape: [toe, lip, back], tint: [175, 49, 21] },
     { shape: [front, toe, lip, peak], tint: [94, 33, 22] },
@@ -9810,7 +9914,7 @@ function createLavaStream() {
     return sections.get(z);
   }
   function segment(z, step) {
-    const key = z * 2 + Number(step === 80);
+    const key = z * 256 + step;
     if (!segments.has(key)) {
       const station = z + step / 2, x = trackX(station);
       segments.set(key, { z, step, x, y: terrainHeight(x, station) + 3, station });
@@ -9826,25 +9930,29 @@ function createLavaStream() {
     for (const side of ['left', 'right']) {
       const p = a[side], q = b[side];
       const light = grain(s.z, side === 'left' ? 4 : 7);
-      const heat = 45 * light;
+      const heat = 48 * light;
       // A broken obsidian lip, a bright lava-facing wall and a cooler slope.
       s.banks.push(
-        { shape: [p[2], p[3], q[3]], tint: [66 + heat / 2, 37 + heat / 4, 35 + heat / 6] },
-        { shape: [q[3], q[2], p[2]], tint: [46 + heat / 2, 28 + heat / 6, 31] },
-        { shape: [p[1], p[2], q[1]], tint: [105 + heat, 37 + heat / 3, 24] },
-        { shape: [q[1], p[2], q[2]], tint: [65 + heat, 31, 28] },
-        { shape: [p[0], p[1], q[1], q[0]], tint: [128 + 2 * heat, 31 + heat, 13] },
+        { shape: [p[2], p[3], q[3]], tint: [61 + heat / 2, 34 + heat / 5, 31 + heat / 8] },
+        { shape: [q[3], q[2], p[2]], tint: [59 + heat / 3, 34 + heat / 6, 32] },
+        { shape: [p[1], p[2], q[1]], tint: [61 + heat, 29 + heat / 4, 24] },
+        { shape: [q[1], p[2], q[2]], tint: [44 + heat, 25 + heat / 6, 24] },
+        { shape: [p[0], p[1], q[1], q[0]], tint: [135 + 1.5 * heat, 36 + heat / 2, 14] },
       );
       const sign = side === 'left' ? -1 : 1;
-      const seed = grain(s.z, 19 * sign);
-      if (seed > 0.32) {
-        basalt(s.rocks, p[0], q[0], sign, 0.42, 1, 7 + 20 * seed);
-        basalt(s.rocks, p[0], q[0], sign, 0.73, -6 * light, 5 + 9 * light);
-        if (seed > 0.72) basalt(s.rocks, p[0], q[0], sign, 0.31, -26, 4 + light * 4);
+      // Anchor clusters in world space across changes in segment length.
+      for (let z = Math.ceil(s.z / 80) * 80; z < s.z + s.step; z += 80) {
+        const seed = grain(z, 19 * sign);
+        if (seed <= 0.29) continue;
+        const near = section(z)[side][0], far = section(z + 40)[side][0];
+        const scale = grain(z, 7 * sign);
+        basalt(s.rocks, near, far, sign, 0.42, 1, 6 + 15 * seed);
+        basalt(s.rocks, near, far, sign, 0.83, -4 * scale, 3 + 7 * scale);
+        if (seed > 0.72) basalt(s.rocks, near, far, sign, 0.31, -20, 3 + scale * 5);
       }
     }
   }
-  function draw({ ctx, ship, range, rear, step, cameraPoint, projectTerrain, visible, polygon, focal, width, height }) {
+  function draw({ ctx, ship, range, rear, step, qualityLevel = 2, basaltPattern, now, cameraPoint, projectTerrain, visible, polygon, focal, width, height }) {
     const spans = [];
     const extent = Math.min(range, rear ? 5000 : 12500);
     const first = Math.floor((ship.z - extent) / step) * step;
@@ -9857,30 +9965,51 @@ function createLavaStream() {
         || Math.abs(p.up) > p.depth * slope + 290) continue;
       s.center ??= { x: s.x, y: s.y, z: s.station };
       if (!visible(s.center, p)) continue;
-      if (!s.bed) build(s);
-      spans.push(s);
+      // Cull once per broad span. Shorter sections near the camera keep the
+      // flow in perspective without tessellating the distant landscape.
+      const distance = Math.hypot(p.depth, p.up, p.side);
+      const stride = rear ? step : distance < 120 && qualityLevel >= 3 ? 10 : distance < 300 && qualityLevel >= 2 ? 20
+        : distance < 530 + qualityLevel * 110 ? 40 : distance < 1750 ? 80 : step;
+      for (let offset = 0; offset < step; offset += stride) {
+        const patch = stride === step ? s : segment(z + offset, stride);
+        if (patch !== s) patch.view = cameraPoint(patch.x, patch.y, patch.station, patch.view);
+        if (!patch.bed) build(patch);
+        spans.push(patch);
+      }
     }
     spans.sort((a, b) => b.view.depth - a.view.depth);
     const textured = !rear && typeof ctx.transform === 'function' && typeof ctx.clip === 'function';
     if (textured && molten === undefined) molten = lavaTexture();
+    const drift = (now * 0.005) % textureLength;
     for (const s of spans) {
       const d = Math.max(0, s.view.depth);
       const haze = clamp(d / extent, 0, 1) ** 0.85;
       const alpha = clamp((extent - d) / 1800, 0, 1);
       const paint = (shape, rgb) => {
-        const points = projectTerrain(shape);
-        if (points.length >= 3) polygon(points, venusColor(rgb, haze));
+        const points = projectTerrain(shape, streamNear);
+        if (points.length < 3 || !polygon(points, venusColor(rgb, haze))) return;
+        if (basaltPattern && qualityLevel >= 2 && d < 580 && shape.length === 3 && shape.every(p => p.screen)) {
+          shadeBasalt(ctx, basaltPattern, shape, points, 0.75 * (1 - d / 580));
+        }
       };
       ctx.globalAlpha = alpha;
-      const surface = projectTerrain(s.bed);
-      if (surface.length >= 3 && polygon(surface, venusColor([255, 100, 5], haze))) {
-        if (textured && molten && d < 3400 && s.bed.every(point => point.screen)) {
-          const [a,b,c,e] = surface;
-          const y = ((s.z % textureLength + textureLength) % textureLength) * molten.height / textureLength;
-          const h = step * molten.height / textureLength;
+      const surface = projectTerrain(s.bed, streamNear);
+      if (surface.length >= 3 && polygon(surface, venusColor([237, 77, 11], haze))) {
+        if (textured && molten && d < 3400) {
+          const y = ((s.z - drift) % textureLength + textureLength) % textureLength;
           ctx.globalAlpha = alpha * (1 - haze) * clamp((3400 - d) / 800, 0, 1);
-          paintTriangle(ctx, a,b,e, y,h, false);
-          paintTriangle(ctx, c,e,b, y,h, true);
+          const columns = d < 85 && qualityLevel >= 3 ? 8 : d < 180 && qualityLevel >= 2 ? 4 : d < 380 ? 2 : 1;
+          if (s.strips?.length !== columns) s.strips = flowPatches(s.bed, columns);
+          const w = molten.width / columns;
+          for (let column = 0; column < columns; column++) {
+            const bed = s.strips[column];
+            const pts = columns === 1 ? surface : projectTerrain(bed, streamNear);
+            if (pts.length < 3) continue;
+            const uv = bed.every(point => point.screen) ? unitQuad : clippedUV(bed);
+            for (let j = 2; j < pts.length; j++) {
+              paintTriangle(ctx, pts[0], pts[j - 1], pts[j], uv[0], uv[j - 1], uv[j], column * w, y, w, s.step);
+            }
+          }
           ctx.globalAlpha = alpha;
         } else if (d < 4800) paint(s.current, [255, 156, 17]);
       }
@@ -9895,19 +10024,19 @@ function createLavaStream() {
     }
     ctx.globalAlpha = 1;
     if (segments.size > 480) {
-      for (const [key, s] of segments) if (Math.abs(s.z - ship.z) > extent + 320 || s.step !== step) segments.delete(key);
+      for (const [key, s] of segments) if (Math.abs(s.z - ship.z) > (s.step < step ? 2200 : extent + 320)) segments.delete(key);
       for (const z of sections.keys()) if (Math.abs(z - ship.z) > extent + 480) sections.delete(z);
     }
   }
   return { draw, clear() { sections.clear(); segments.clear(); } };
 }
 
-return {venusColor, drawVenusSky, createLavaStream};
+return {venusColor, createBasaltPattern, shadeBasalt, drawVenusSky, createLavaStream};
 })();
 
 const gameRenderer = (() => {
 const { createRenderBuffer, drawBattleSpace } = battleArt;
-const { createLavaStream, drawVenusSky, venusColor } = venusLandscape;
+const { createBasaltPattern, createLavaStream, drawVenusSky, shadeBasalt, venusColor } = venusLandscape;
 const { BATTLE_CARRIERS, battleTrace } = battleWorld;
 const { AI_GATE_COUNT, AI_LAP_LENGTH, aiCoursePoint, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
@@ -9916,7 +10045,7 @@ const CHUNK_SIZE = 1600;
 const NEAR_PLANE = 25;
 const TUBE_NEAR_PLANE = 0.75;
 const TUBE_SLICE_RADIUS_LIMIT = 2.5;
-const CANYON_NEAR_PLANE = 0.5;
+const GROUND_NEAR_PLANE = 0.5;
 const TUBE_CAMERA_CLEARANCE = 48;
 const SHIP_MODEL_SCALE = 4;
 // [minimum apparent radius in CSS pixels, maximum distance in metres].
@@ -9984,8 +10113,9 @@ const TUBE_MESH = [
 ];
 const REDUCED_TUBE_MESH = { step: MULTIPLAYER_GATE_SPACING / 4, sides: 14 };
 const tubeBeamBounds = new WeakMap();
-// Every grid step divides the fixed world chunk size, including at negative
-// coordinates. A tier always uses one uniform grid, so chunk edges stay joined.
+// Every base step divides a world chunk, including at negative coordinates.
+// On Venus, refine edges within this many edge lengths of the ship.
+const VENUS_DETAIL = [2.3, 2.7, 3.5, 4.2, 5.1];
 const QUALITY_TIERS = [
   { step: 400, range: 4800, scenery: 9000, gates: 7000, streamStep: 160, pixels: 0.75, ringMin: 12, ringMax: 20, glow: 0, stars: 48 },
   { step: 320, range: 6400, scenery: 15000, gates: 11000, streamStep: 160, pixels: 1, ringMin: 16, ringMax: 32, glow: 3, stars: 80 },
@@ -10243,6 +10373,67 @@ function refineRock(face, eye, clearanceSquared, result) {
   refineRock(second, eye, clearanceSquared, result);
 }
 
+// Warm sunlight on the uphill faces, cooled basalt in the folds. The dark
+// seams follow the same warped elevation on either side of a chunk boundary.
+function basaltFacet(a, b, c) {
+  const x = (a.x + b.x + c.x) / 3;
+  const y = (a.y + b.y + c.y) / 3;
+  const z = (a.z + b.z + c.z) / 3;
+  const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+  const vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+  const nx = vy * uz - vz * uy, ny = vz * ux - vx * uz, nz = vx * uy - vy * ux;
+  const sun = (nx * -0.56 + ny * 0.65 + nz * -0.51) / Math.hypot(nx, ny, nz);
+  const highland = clamp((y - 100) / 720, 0, 1);
+  const strata = y + 21 * Math.sin(x / 177 + z / 251) + 9 * Math.cos(z / 63 - x / 86);
+  const seam = Math.max(0, 1 - Math.abs(Math.sin(strata / 17)) * 3);
+  const light = (sun - 0.65) * 62 + Math.sin(strata / 41) * 6 - seam * 11;
+  const tint = [72 + highland * 67 + light * 1.6, 39 + highland * 35 + light * 0.83, 37 + highland * 14 + light * 0.42];
+  return { x, y, z, corners: [a, b, c], tint, rock: tint };
+}
+
+function venusPatch(cell, x, z) {
+  const [a, b, c, d] = cell.corners;
+  const base = d ? cell.y : (a.y + b.y) * 0.5;
+  const height = terrainHeight(x, z);
+  const mid = { x, y: height, z };
+  const faces = d
+    ? [basaltFacet(a, b, mid), basaltFacet(b, c, mid), basaltFacet(c, d, mid), basaltFacet(d, a, mid)]
+    : [basaltFacet(c, a, mid), basaltFacet(b, c, mid)];
+  return { mid, base, height, faces };
+}
+
+// First fan the base quad, then bisect each right triangle's hypotenuse.
+// Neighbours use the same edge midpoint and split distance, including across
+// chunk boundaries. New vertices ease out of the old surface without cracks.
+function refineVenus(cell, eye, heightSq, reachSq, cache, frame, result) {
+  const [a, b, , d] = cell.corners;
+  const x = d ? cell.x : (a.x + b.x) / 2;
+  const z = d ? cell.z : (a.z + b.z) / 2;
+  const distanceSq = (x - eye.x) ** 2 + (z - eye.z) ** 2 + heightSq;
+  if (distanceSq >= reachSq) {
+    result.push(cell);
+    return;
+  }
+  let patch = cache.get(cell);
+  if (!patch) {
+    patch = venusPatch(cell, x, z);
+    cache.set(cell, patch);
+  }
+  patch.frame = frame;
+  const t = Math.min(1, (1 - distanceSq / reachSq) * 4);
+  const weight = t * t * (3 - 2 * t);
+  patch.mid.y = mix(patch.base, patch.height, weight);
+  for (const face of patch.faces) {
+    face.y = (face.corners[0].y + face.corners[1].y + patch.mid.y) / 3;
+    if (weight === 1) face.tint = face.rock;
+    else {
+      face.tint = face.blend ??= [];
+      for (let i = 0; i < 3; i++) face.tint[i] = mix(cell.tint[i], face.rock[i], weight);
+    }
+    refineVenus(face, eye, heightSq, reachSq / 2, cache, frame, result);
+  }
+}
+
 function makeTerrainChunk(chunkX, chunkZ, step, canyon) {
   const originX = chunkX * CHUNK_SIZE;
   const originZ = chunkZ * CHUNK_SIZE;
@@ -10349,11 +10540,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   const context = canvas.getContext('2d', { alpha: false });
   const rearRenderer = rearCanvas ? createRenderer(rearCanvas, 0, { rearView: true }) : null;
   const terrainChunks = new Map();
+  const venusPatches = new Map();
   // A section keeps its original tessellation for as long as it is in view.
   // Adjacent sections share the same ring of vertices at their boundary.
   const tubeSections = new Map();
   const tubeSlices = new Map();
   const lava = createLavaStream();
+  let basaltPattern;
   const soloRuneCache = new Map();
   const multiplayerRuneCache = new Map();
   // Keep the static topology and projection buffers per mesh. Drawing a ship
@@ -10493,8 +10686,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     quality = QUALITY_TIERS[qualityLevel];
     releaseBackground();
     backgroundKey = '';
-    // The outdoor terrain still uses a uniform grid.
-    if (quality.step !== previousStep) terrainChunks.clear();
+    if (quality.step !== previousStep) {
+      terrainChunks.clear();
+      venusPatches.clear();
+    }
     // Apply backing-buffer changes with the next render, rather than clearing
     // the live canvas between animation frames when adaptive quality changes.
     resolutionDirty = Math.min(window.devicePixelRatio || 1, quality.pixels) * resolutionScale !== ratio;
@@ -10522,6 +10717,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (renderAI !== racingAI) {
       renderAI = racingAI;
       terrainChunks.clear();
+      venusPatches.clear();
       eyeVersion += 1;
       lava.clear();
       releaseBackground();
@@ -10624,7 +10820,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const gateDrawRange = (battle || multiplayer) && !rearView ? 12000 : racingAI ? Math.min(10000, gateRange) : gateRange;
     const runeCache = multiplayer ? multiplayerRuneCache : soloRuneCache;
     frameNumber += 1;
-    if (eyeMultiplayer !== multiplayer) terrainChunks.clear();
+    if (eyeMultiplayer !== multiplayer) {
+      terrainChunks.clear();
+      venusPatches.clear();
+    }
     stillEye = ship.x === eyeX && ship.altitude === eyeY && ship.z === eyeZ && eyeMultiplayer === multiplayer;
     if (!stillEye) {
       eyeX = ship.x;
@@ -10688,7 +10887,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       };
     }
 
-    function polygon(points, fill) {
+    function polygon(points, fill, overlap = 0) {
       let left = true;
       let right = true;
       let above = true;
@@ -10701,6 +10900,26 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         below &&= point.y > height * 1.4;
       }
       if (left || right || above || below) return false;
+      // Cover the subpixel seams between adjacent terrain faces. Expand
+      // only the path, leaving shared projection vertices and UVs intact.
+      if (overlap) {
+        let x = 0, y = 0;
+        for (const p of points) { x += p.x; y += p.y; }
+        x /= points.length;
+        y /= points.length;
+        context.beginPath();
+        for (let i = 0; i < points.length; i++) {
+          const p = points[i];
+          const px = p.x + clamp((p.x - x) * 0.18, -overlap, overlap);
+          const py = p.y + clamp((p.y - y) * 0.18, -overlap, overlap);
+          if (i === 0) context.moveTo(px, py);
+          else context.lineTo(px, py);
+        }
+        context.closePath();
+        context.fillStyle = fill;
+        context.fill();
+        return true;
+      }
       return fillPolygon(points, fill);
     }
 
@@ -10783,16 +11002,20 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.fillRect(-width, horizon, width * 3, height * 3);
     }
 
-    // Sample heights and lighting once on a world grid. Camera motion only
-    // changes the projection, so ridges cannot change shape between frames.
+    // Cache terrain samples in world space so detail stays fixed during turns.
     const surface = [];
-    const terrainNear = racingAI ? CANYON_NEAR_PLANE : NEAR_PLANE;
     if (drawScenery && !multiplayer) {
       // At normal racing altitude, including on the lightest tier, visit
       // only the cached mesh. The small contact patch grows as we approach.
-      const clearance = racingAI ? Math.max(7, ship.altitude - aiTerrainHeight(ship.x, ship.z)) : Infinity;
+      const clearance = Math.max(7, ship.altitude - groundHeight(ship.x, ship.z));
       const detailLimit = 2 * clearance ** 2 + 4 * Math.max(0, clearance - 220) ** 2;
-      const contactRadius = detailLimit < (2 * quality.step) ** 2 ? 3 * quality.step : 0;
+      const contactRadius = racingAI && detailLimit < (2 * quality.step) ** 2 ? 3 * quality.step : 0;
+      // Spend the extra geometry near the cockpit. Far terrain and the rear
+      // mirror use only the coarse surface.
+      const step = racingAI ? quality.step : Math.max(320, quality.step);
+      const venusReachSq = racingAI || rearView ? 0 : 2 * (step * VENUS_DETAIL[qualityLevel]) ** 2;
+      const heightSq = Math.max(clearance, 32) ** 2;
+      const facetView = {};
       const firstX = Math.floor((ship.x - terrainRange) / CHUNK_SIZE);
       const lastX = Math.floor((ship.x + terrainRange) / CHUNK_SIZE);
       const firstZ = Math.floor((ship.z - terrainRange) / CHUNK_SIZE);
@@ -10813,13 +11036,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
             const view = cameraPoint(midX, ship.altitude, midZ);
             const allowance = CHUNK_SIZE * 1.5;
             if (view.depth < -allowance || Math.abs(view.side) > (view.depth + allowance) * sideLimit + allowance) continue;
-            chunk = makeTerrainChunk(column, row, quality.step, racingAI);
+            chunk = makeTerrainChunk(column, row, step, racingAI);
             terrainChunks.set(key, chunk);
           }
           const view = chunk.camera = cameraPoint(chunk.x, (chunk.low + chunk.high) / 2, chunk.z, chunk.camera);
           const radius = chunk.radius;
           const farDepth = view.depth + radius;
-          if (farDepth < terrainNear || Math.abs(view.side) - radius > farDepth * sideLimit
+          if (farDepth < GROUND_NEAR_PLANE || Math.abs(view.side) - radius > farDepth * sideLimit
             || Math.abs(view.up) - radius > farDepth * upLimit) continue;
           let cells = chunk.cells;
           if (contactRadius && Math.max(Math.abs(dx), Math.abs(dz)) < CHUNK_SIZE / 2 + contactRadius) {
@@ -10834,20 +11057,33 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
             if (racingAI && cell.nx * (ship.x - cell.x) + cell.ny * (ship.altitude - cell.y) + cell.nz * (ship.z - cell.z) <= 0) continue;
             const view = cell.camera = cameraPoint(cell.x, cell.y, cell.z, cell.camera);
             const farDepth = view.depth + cell.radius;
-            if (farDepth < terrainNear || Math.abs(view.side) - cell.radius > farDepth * sideLimit
+            if (farDepth < GROUND_NEAR_PLANE || Math.abs(view.side) - cell.radius > farDepth * sideLimit
               || Math.abs(view.up) - cell.radius > farDepth * upLimit) continue;
             const dx = cell.x - ship.x;
             const dz = cell.z - ship.z;
             const distanceSquared = dx * dx + dz * dz;
             if (distanceSquared < terrainRange * terrainRange) {
-              cell.depth = view.depth;
-              cell.distance = Math.sqrt(distanceSquared);
-              surface.push(cell);
+              if (distanceSquared + heightSq < venusReachSq) {
+                const first = surface.length;
+                refineVenus(cell, ship, heightSq, venusReachSq, venusPatches, frameNumber, surface);
+                for (let i = first; i < surface.length; i++) {
+                  const face = surface[i];
+                  face.depth = cameraPoint(face.x, face.y, face.z, facetView).depth;
+                  face.distance = Math.sqrt((face.x - ship.x) ** 2 + (face.z - ship.z) ** 2);
+                }
+              } else {
+                cell.depth = view.depth;
+                cell.distance = Math.sqrt(distanceSquared);
+                surface.push(cell);
+              }
             }
           }
         }
       }
       // Keep the mesh bounded as players explore the infinite surface.
+      for (const [cell, patch] of venusPatches) {
+        if (frameNumber - patch.frame > 2) venusPatches.delete(cell);
+      }
       for (const [key, chunk] of terrainChunks) {
         if (Math.abs(chunk.x - ship.x) > terrainRange + CHUNK_SIZE * 2
           || Math.abs(chunk.z - ship.z) > terrainRange + CHUNK_SIZE * 2) terrainChunks.delete(key);
@@ -11068,23 +11304,29 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (drawScenery && multiplayer) {
       drawTube();
     } else if (drawScenery) {
+      const rockRange = rearView || racingAI || qualityLevel < 2 ? 0 : 360 * qualityLevel;
+      if (rockRange && basaltPattern === undefined) basaltPattern = createBasaltPattern(context);
       for (const cell of surface) {
         const distance = cell.distance;
         const haze = Math.max(0, (distance - terrainFadeStart) / (terrainRange - terrainFadeStart));
-        const points = projectTerrain(cell.corners, terrainNear);
+        const points = projectTerrain(cell.corners, GROUND_NEAR_PLANE);
         if (points.length < 3) continue;
         context.globalAlpha = 1 - haze * haze;
         const fog = distance / terrainRange * 0.84;
         const bandRange = trackDetailReduced || qualityLevel === 0 ? 2100 : 3600;
         if (!racingAI) {
-          polygon(points, venusColor(cell.tint, fog));
+          if (polygon(points, venusColor(cell.tint, fog), 0.6 / ratio) && basaltPattern && cell.rock
+            && cell.depth > 0 && distance < rockRange && cell.corners.every(corner => corner.screen)) {
+            const range = Math.hypot(distance, ship.altitude - cell.y);
+            if (range < rockRange) shadeBasalt(context, basaltPattern, cell.corners, points, 0.88 * (1 - range / rockRange));
+          }
         } else if (polygon(points, color(cell.tint, fog)) && !rearView && distance < bandRange) {
           // Build bands lazily, only for visible near-field rock. A reduced
           // mirror never builds or draws the detailed terrain.
           cell.bands ??= rockBands(cell);
           context.globalAlpha *= clamp((bandRange - distance) / 900, 0, 1);
           for (const band of cell.bands) {
-            const stripe = projectTerrain(band.corners, terrainNear);
+            const stripe = projectTerrain(band.corners, GROUND_NEAR_PLANE);
             if (stripe.length >= 3) polygon(stripe, color(band.tint, fog));
           }
         }
@@ -11306,7 +11548,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     if (drawScenery && !multiplayer && !racingAI) {
-      lava.draw({ ctx: context, ship, range: sceneryRange, rear: rearView, step: quality.streamStep,
+      lava.draw({ ctx: context, ship, range: sceneryRange, rear: rearView, step: quality.streamStep, qualityLevel, basaltPattern, now,
         cameraPoint, projectTerrain, visible, polygon, focal, width, height });
     }
 
@@ -13583,11 +13825,14 @@ const TRACK_DETAIL_RECOVERY_MS = 2200;
 const STANDARD_CRAFT_FPS = 10;
 const CUSTOM_CRAFT_FPS = 20;
 const CRAFT_SWITCH_MS = 1000;
+const meshForLevel = level => level === 0 ? 0 : level >= 3 ? 2 : 1;
 
 function createAdaptiveGraphics(initialLevel = 2) {
   let level = Number.isFinite(initialLevel) ? Math.max(0, Math.min(QUALITY_NAMES.length - 1, Math.round(initialLevel))) : 2;
   let resolutionLevel = 0;
-  let craftQuality = level === 0 ? 0 : level >= 3 ? 2 : 1;
+  let preference = 'auto';
+  let ceiling = QUALITY_NAMES.length - 1;
+  let craftQuality = meshForLevel(level);
   let elapsed = 0;
   let measuredElapsed = 0;
   let measuredFps = null;
@@ -13618,11 +13863,27 @@ function createAdaptiveGraphics(initialLevel = 2) {
     headroom = 0;
   }
 
-  function sampleCraftPerformance() {
+  function setPreference(value) {
+    const choice = QUALITY_NAMES.findIndex((_, index) => String(index) === value);
+    preference = choice < 0 ? 'auto' : value;
+    ceiling = choice < 0 ? QUALITY_NAMES.length - 1 : choice;
+    reset();
+    craftHeadroom = 0;
+    if (choice < 0) return;
+    // Only an explicit choice starts at the requested tier. Pausing or
+    // switching modes keeps any lower setting learned during flight.
+    level = choice;
+    craftQuality = meshForLevel(level);
+    resolutionLevel = 0;
+    trackDetailReduced = false;
+    cooldown = 0;
+  }
+
+  function sampleCraftPerformance(fps) {
     measuredFps = Math.round(frames * 1000 / measuredElapsed);
     // Keep the pilot's silhouette while lowering the scene and mesh detail.
     // A single long frame cannot use up the entire switch delay.
-    const shouldSwitch = standardCraftOnly ? measuredFps >= CUSTOM_CRAFT_FPS : measuredFps <= STANDARD_CRAFT_FPS;
+    const shouldSwitch = standardCraftOnly ? fps >= CUSTOM_CRAFT_FPS : fps <= STANDARD_CRAFT_FPS;
     const duration = stalledFrames >= 2 ? Math.min(measuredElapsed, frames * 500) : elapsed;
     craftSwitchMs = shouldSwitch ? craftSwitchMs + duration : 0;
     if (craftSwitchMs < CRAFT_SWITCH_MS) return false;
@@ -13642,50 +13903,57 @@ function createAdaptiveGraphics(initialLevel = 2) {
     return previous !== trackDetailReduced;
   }
 
-  function observe(interval, renderTime) {
+  function observe(interval, renderTime, fpsLimit = DEFAULT_FPS_LIMIT) {
     if (!Number.isFinite(interval) || interval <= 0) return false;
+    // With a manual preset, don't mistake the time spent waiting for a
+    // user-selected frame cap for a slow render. The HUD still reports real FPS.
+    const manual = preference !== 'auto';
+    const target = manual ? Math.min(DEFAULT_FPS_LIMIT, Math.max(1, fpsLimit)) : DEFAULT_FPS_LIMIT;
+    const pacing = 1000 / target - 1000 / DEFAULT_FPS_LIMIT;
+    const dropCooldown = manual ? 8000 : DOWNGRADE_COOLDOWN_MS;
+    const upgradeDelay = manual ? 4000 : UPGRADE_MS;
     // Bound the influence of a one-off interruption without hiding sustained stalls.
-    elapsed += Math.min(interval, 250);
+    elapsed += Math.min(interval, 250 + pacing);
     measuredElapsed += interval;
     frames += 1;
-    renderTotal += Number.isFinite(renderTime) ? Math.max(0, renderTime) : 0;
-    if (interval > 40) slowFrames += 1;
+    renderTotal += Number.isFinite(renderTime) ? Math.max(0, renderTime) * target / DEFAULT_FPS_LIMIT : 0;
+    if (interval > 40 + pacing) slowFrames += 1;
+    const fps = 1000 / Math.max(1, elapsed / frames - pacing);
+    const roundedFps = Math.round(fps);
     // At 1–5 FPS, stepping through every tier can take many seconds and
     // repeatedly resize the canvas. Skip straight to the existing minimum.
-    stalledFrames = interval >= 200 ? stalledFrames + 1 : 0;
+    stalledFrames = interval >= 200 + pacing ? stalledFrames + 1 : 0;
     if (stalledFrames >= 2 && (level > 0 || resolutionLevel < RESOLUTION_SCALES.length - 1
       || !trackDetailReduced)) {
-      sampleCraftPerformance();
+      sampleCraftPerformance(roundedFps);
       trackDetailReduced = true;
       trackHeadroom = craftHeadroom = 0;
       level = craftQuality = 0;
       resolutionLevel = RESOLUTION_SCALES.length - 1;
-      cooldown = DOWNGRADE_COOLDOWN_MS;
+      cooldown = dropCooldown;
       resetTrend();
       return true;
     }
     // Rescue a genuinely stalled startup before a full sample window. Three
     // frames prevent one cold shader/cache frame from forcing an early drop.
     if ((level > 0 || resolutionLevel < RESOLUTION_SCALES.length - 1) && elapsed >= 200 && frames >= 3
-      && (Math.round(frames * 1000 / elapsed) < CRAFT_DETAIL_DROP_FPS || renderTotal / frames > 40)) {
-      const severe = frames * 1000 / elapsed < 18 || renderTotal / frames > 65;
-      sampleCraftPerformance();
-      sampleTrackPerformance(Math.round(frames * 1000 / elapsed));
+      && (roundedFps < CRAFT_DETAIL_DROP_FPS || renderTotal / frames > 40)) {
+      const severe = fps < 18 || renderTotal / frames > 65;
+      sampleCraftPerformance(roundedFps);
+      sampleTrackPerformance(roundedFps);
       if (level > 0) level = Math.max(0, level - (severe ? 2 : 1));
       else resolutionLevel += 1;
       craftQuality = 0;
       craftHeadroom = 0;
-      cooldown = DOWNGRADE_COOLDOWN_MS;
+      cooldown = dropCooldown;
       resetTrend();
       return true;
     }
     if (elapsed < SAMPLE_MS) return false;
 
-    const fps = frames * 1000 / elapsed;
-    const roundedFps = Math.round(fps);
     const lowFps = roundedFps <= DETAIL_DROP_FPS;
     const trackModeChanged = sampleTrackPerformance(roundedFps);
-    const craftModeChanged = sampleCraftPerformance();
+    const craftModeChanged = sampleCraftPerformance(roundedFps);
     const slowRatio = slowFrames / frames;
     const averageRender = renderTotal / frames;
     cooldown = Math.max(0, cooldown - elapsed);
@@ -13693,7 +13961,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
     const previousCraftQuality = craftQuality;
     // Nearby ships can keep their midrange meshes while track detail drops.
     // Only the most expensive level requires generous frame-time headroom.
-    const targetCraftQuality = roundedFps < CRAFT_DETAIL_DROP_FPS ? 0 : fps < 51 ? 1 : 2;
+    const targetCraftQuality = Math.min(meshForLevel(ceiling), roundedFps < CRAFT_DETAIL_DROP_FPS ? 0 : fps < 51 ? 1 : 2);
     const canRaiseCraft = craftQuality === 0 ? roundedFps >= CRAFT_DETAIL_RECOVERY_FPS : averageRender <= 12;
     craftHeadroom = targetCraftQuality > craftQuality && canRaiseCraft ? craftHeadroom + elapsed : 0;
     if (targetCraftQuality < craftQuality) {
@@ -13703,19 +13971,19 @@ function createAdaptiveGraphics(initialLevel = 2) {
       craftHeadroom = 0;
     }
     // A display capped at 40–50 fps can stay in the target range.
-    const canRaise = fps >= 57 && slowRatio < 0.05 && averageRender <= 7 && cooldown === 0;
+    const canRaise = fps >= 57 && slowRatio < 0.05 && averageRender <= (manual ? 12 : 10) && cooldown === 0;
     headroom = canRaise ? headroom + elapsed : 0;
     resetSamples();
 
     if (level > 0 && (lowFps || slowRatio > 0.4 || (fps < 52 && averageRender > 18))) {
       level -= 1;
-      cooldown = DOWNGRADE_COOLDOWN_MS;
+      cooldown = dropCooldown;
     } else if (level === 0 && resolutionLevel < RESOLUTION_SCALES.length - 1 && lowWindows >= 2) {
       resolutionLevel += 1;
-      cooldown = DOWNGRADE_COOLDOWN_MS;
-    } else if (resolutionLevel > 0 && headroom >= UPGRADE_MS) {
+      cooldown = dropCooldown;
+    } else if (resolutionLevel > 0 && headroom >= upgradeDelay) {
       resolutionLevel -= 1;
-    } else if (level < QUALITY_NAMES.length - 1 && headroom >= UPGRADE_MS) {
+    } else if (level < ceiling && headroom >= upgradeDelay) {
       level += 1;
     } else {
       return trackModeChanged || craftModeChanged || previousCraftQuality !== craftQuality;
@@ -13734,6 +14002,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
   }
 
   return {
+    get preference() { return preference; }, setPreference,
     get level() { return level; }, get fps() { return measuredFps; }, get craftQuality() { return craftQuality; },
     get standardCraftOnly() { return standardCraftOnly; },
     get trackDetailReduced() { return trackDetailReduced; },
@@ -18103,6 +18372,7 @@ const topbar = document.querySelector('.topbar');
 const settingsToggle = document.querySelector('#settings-toggle');
 const fpsLimitInput = document.querySelector('#fps-limit');
 const fpsSlider = document.querySelector('#fps-slider');
+const graphicsSelect = document.querySelector('#graphics-quality');
 const menuToggle = document.querySelector('#menu-toggle');
 const shipModelSelect = document.querySelector('#ship-model');
 const invertPitchInput = document.querySelector('#invert-pitch');
@@ -18198,8 +18468,6 @@ const roomCountdownText = document.querySelector('#multiplayer-countdown-text');
 const roomRoster = document.querySelector('#multiplayer-roster');
 const roomRosterHeading = document.querySelector('#multiplayer-roster-heading');
 const roomRosterList = document.querySelector('#multiplayer-roster-list');
-const graphics = createAdaptiveGraphics(1);
-const renderer = createRenderer(canvas, graphics.level, { rearCanvas });
 const FLIGHT_STEP = 1 / 60;
 const CAMERA_FIELDS = ['x', 'altitude', 'z', 'heading', 'pitch', 'bank', 'cameraFov'];
 const DRAW_DEADLINE_TOLERANCE_MS = 2;
@@ -18216,6 +18484,7 @@ const DEFAULT_ROOM_STORAGE_KEY = 'helios-default-room';
 const AUTO_RECOVERY_STORAGE_KEY = 'helios-auto-recovery';
 const INVERT_PITCH_STORAGE_KEY = 'helios-invert-pitch';
 const FPS_LIMIT_STORAGE_KEY = 'helios-fps-limit';
+const GRAPHICS_STORAGE_KEY = 'helios-graphics-quality';
 const BOT_AGGRESSION_STORAGE_KEY = 'helios-bot-aggression';
 const BOT_SKILL_STORAGE_KEY = 'helios-bot-skill';
 const MAX_ROOM_BOTS = 5;
@@ -18226,7 +18495,9 @@ let botCount = 0;
 let botAggression = 3;
 let botSkill = 3;
 let fpsLimit = DEFAULT_FPS_LIMIT;
+const graphics = createAdaptiveGraphics(1);
 try {
+  graphics.setPreference(localStorage.getItem(GRAPHICS_STORAGE_KEY));
   const savedLimit = Number(localStorage.getItem(FPS_LIMIT_STORAGE_KEY));
   if (Number.isInteger(savedLimit) && savedLimit >= 1 && savedLimit <= 90) fpsLimit = savedLimit;
   selectedShipModel = normalizeCraftModelId(localStorage.getItem(SHIP_MODEL_STORAGE_KEY));
@@ -18240,6 +18511,8 @@ try {
   // The next room can still use the in-memory choice if storage is unavailable.
 }
 shipModelSelect.value = selectedShipModel;
+graphicsSelect.value = graphics.preference;
+const renderer = createRenderer(canvas, graphics.level, { rearCanvas });
 fpsLimitInput.value = fpsSlider.value = String(fpsLimit);
 defaultRoomInput.value = defaultRoomCode;
 botAggressionSelect.value = String(botAggression);
@@ -18247,6 +18520,7 @@ botSkillSelect.value = String(botSkill);
 let drawnQuality = graphics.level;
 let drawnResolution = 1;
 shell.dataset.graphics = String(drawnQuality);
+graphicsDetail.textContent = `Active · ${QUALITY_NAMES[drawnQuality]}`;
 let flight = createFlightState();
 let roomCourse = null;
 let racePowerups = null;
@@ -19723,7 +19997,7 @@ function drawFrame(time, moving, monitor) {
     drawnQuality = graphics.level;
     renderer.setQuality(drawnQuality);
     shell.dataset.graphics = String(drawnQuality);
-    graphicsDetail.textContent = `Auto · ${QUALITY_NAMES[drawnQuality]}`;
+    graphicsDetail.textContent = `Active · ${QUALITY_NAMES[drawnQuality]}`;
   }
   const resolution = graphics.resolutionScale;
   if (drawnResolution !== resolution) {
@@ -19776,7 +20050,7 @@ function drawFrame(time, moving, monitor) {
   const deadline = nextDrawTime ?? time;
   const interval = 1000 / fpsLimit;
   nextDrawTime = moving ? deadline + (1 + Math.max(0, Math.floor((time - deadline) / interval))) * interval : undefined;
-  const qualityChanged = moving && previousDrawTime !== undefined && graphics.observe(time - previousDrawTime, renderTime);
+  const qualityChanged = moving && previousDrawTime !== undefined && graphics.observe(time - previousDrawTime, renderTime, fpsLimit);
   sceneDirty = Boolean(renderer.portalsAnimating || renderer.minesAnimating || qualityChanged);
   previousDrawTime = moving ? time : undefined;
   updateFpsReadout();
@@ -19949,6 +20223,13 @@ function setFpsLimit(value) {
 }
 fpsSlider.addEventListener('input', () => setFpsLimit(fpsSlider.value));
 fpsLimitInput.addEventListener('change', () => setFpsLimit(fpsLimitInput.value));
+graphicsSelect.addEventListener('change', () => {
+  graphics.setPreference(graphicsSelect.value);
+  try { localStorage.setItem(GRAPHICS_STORAGE_KEY, graphics.preference); } catch {}
+  nextDrawTime = previousDrawTime = undefined;
+  updateFpsReadout();
+  redraw();
+});
 shipModelSelect.addEventListener('change', () => {
   selectedShipModel = normalizeCraftModelId(shipModelSelect.value);
   try {
