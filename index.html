@@ -7901,7 +7901,7 @@ function steeringAxis(active, analog, positive, negative) {
 
 const THUMB_TRAVEL = 0.29;
 
-function bindStick(pad, move, release, onDoubleTap) {
+function bindStick(pad, move, release, onDoubleTap, readMonitor) {
   let press = null;
   let lastTap = null;
   let pendingTouches;
@@ -7933,6 +7933,15 @@ function bindStick(pad, move, release, onDoubleTap) {
 
   function drag(event) {
     if (!press || event.pointerId !== press.id) return;
+    if (press.type === 'touch' && event.type === 'pointermove') {
+      const monitor = readMonitor?.();
+      const stamp = event.timeStamp;
+      if (monitor && Number.isFinite(stamp) && stamp > 0) {
+        // Some WebKit versions timestamp input in Unix milliseconds.
+        const now = stamp > 1e12 ? Date.now() : performance.now();
+        if (now >= stamp) monitor.observe('touch', now - stamp);
+      }
+    }
     if (event.type === 'pointermove' && press.type === 'mouse' && event.buttons === 0) {
       end(event);
       return;
@@ -7951,8 +7960,9 @@ function bindStick(pad, move, release, onDoubleTap) {
     }
   }
 
-  function end(event) {
+  function end(event, cancelled = event.type === 'pointercancel' || event.type === 'lostpointercapture') {
     if (!press || event.pointerId !== press.id) return;
+    if (cancelled && press.type === 'touch') readMonitor?.()?.observe('cancel', 1);
     const now = performance.now();
     if (event.type === 'pointerup' && press.tap && now - press.time <= TAP_DURATION_MS && distance(event, press) <= TAP_TRAVEL_PX) {
       lastTap = { x: press.x, y: press.y, type: press.type, time: now };
@@ -8027,7 +8037,7 @@ function bindStick(pad, move, release, onDoubleTap) {
       if (event.currentTarget !== pad || event.targetTouches?.length) return;
     }
     end({ pointerId: press.id, type: changed && event.type === 'touchend' ? 'pointerup' : 'pointercancel',
-      clientX: changed?.clientX, clientY: changed?.clientY });
+      clientX: changed?.clientX, clientY: changed?.clientY }, event.type === 'touchcancel');
   }
   const finishTouch = event => {
     pendingTouches = undefined;
@@ -8053,7 +8063,7 @@ function bindStick(pad, move, release, onDoubleTap) {
   };
 }
 
-function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readInvertPitch = () => false) {
+function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readInvertPitch = () => false, readMonitor) {
   const buttons = [...document.querySelectorAll("[data-flight-action]")];
   const movementPad = document.querySelector("#movement-pad");
   const movementThumb = movementPad.querySelector(".stick-thumb");
@@ -8159,7 +8169,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     movementY = 0;
     sideWeight = 0;
     renderInputs();
-  });
+  }, undefined, readMonitor);
 
   for (const button of buttons) {
     const action = button.dataset.flightAction;
@@ -8205,7 +8215,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     lookX = 0;
     lookY = 0;
     renderInputs();
-  }, onDoubleTap);
+  }, onDoubleTap, readMonitor);
 
   document.addEventListener("keydown", (event) => {
     const side = controlSide(event);
@@ -13583,6 +13593,59 @@ function playbackState() {
   };
 }
 
+// One small numeric report rides an existing Battle poll. Keep at most one
+// unacknowledged report and one set of live totals, even during a long outage.
+function battlePerformance(now) {
+  const nav = globalThis.navigator;
+  const ua = nav?.userAgent || '';
+  // No raw user agent, device model, coordinates, player name or stable ID.
+  const platform = /Android/i.test(ua) ? 1
+    : /iPad|iPhone|iPod/i.test(ua) || (/Macintosh/i.test(ua) && nav.maxTouchPoints > 1) ? 2 : 0;
+  const counters = new Set(['cancel', 'hidden', 'stall', 'frameError', 'timeouts', 'failures',
+    'httpErrors', 'oldReplies', 'slowReplies', 'samples', 'rttTotal', 'frames', 'slowFrames']);
+  let from = now, seq = 0, pending, retryAt = 0, values = {};
+  function observe(key, value = 1) {
+    if (!Number.isFinite(value) || value < 0) return;
+    const n = Math.min(60000, Math.round(value));
+    if (key === 'frame') {
+      values.frames = (values.frames || 0) + 1;
+      if (n >= 60) values.slowFrames = (values.slowFrames || 0) + 1;
+    }
+    values[key] = counters.has(key) ? Math.min(1000000, (values[key] || 0) + n) : Math.max(values[key] || 0, n);
+  }
+  return {
+    observe,
+    restart(at) {
+      from = at;
+      pending = null;
+      retryAt = 0;
+      values = {};
+    },
+    report(at, final = false) {
+      if (final || (!pending && at - from >= 2000)) {
+        pending = { seq: ++seq, platform, span: Math.min(60000, Math.round(at - from)), ...values };
+        from = at;
+        values = {};
+      }
+      if (!pending || (!final && at < retryAt)) return;
+      retryAt = at + 1500;
+      return pending;
+    },
+    received(sent, at, previous, report) {
+      if (report && report === pending) { pending = null; retryAt = 0; }
+      const rtt = at - sent;
+      observe('rttMax', rtt);
+      observe('rttTotal', rtt);
+      observe('samples');
+      if (rtt >= 250) observe('slowReplies');
+      observe('replyGap', at - previous);
+    },
+    failed(error) {
+      observe(error.name === 'TimeoutError' ? 'timeouts' : error.status ? 'httpErrors' : 'failures');
+    },
+  };
+}
+
 function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, readPilotKey, onSnapshot, onCombat, onPortalJump, onDisconnect, onServerChange, enableMissiles = false, enableSmoothTube = false, tubeCourseVersion = 1, enableRaceRecovery = false, enablePrivateRace = false, enableRacePowerups = false, request = globalThis.fetch, apiOrigin = MULTIPLAYER_API_ORIGIN,
   fallbackOrigin = apiOrigin === MULTIPLAYER_API_ORIGIN ? MULTIPLAYER_FALLBACK_ORIGIN : '' } = {}) {
   const primary = apiOrigin ? new URL(apiOrigin).origin : '';
@@ -13597,13 +13660,14 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
   let players = new Map();
   let matchKey = '';
 
-  async function call(action, body, { signal, timeoutMs = REQUEST_TIMEOUT_MS, origin = session?.origin ?? preferred } = {}) {
+  async function call(action, body, { signal, perf, timeoutMs = REQUEST_TIMEOUT_MS, origin = session?.origin ?? preferred } = {}) {
     if (signal?.aborted) throw signal.reason;
     const controller = new AbortController();
     const cancel = () => controller.abort(signal.reason);
     signal?.addEventListener('abort', cancel, { once: true });
     const timeout = setTimeout(() => controller.abort(new DOMException('The server request timed out.', 'TimeoutError')), Math.max(1, timeoutMs));
     try {
+      const sent = perf && performance.now();
       const response = await request(`${origin}/api/multiplayer/${action}`, {
         method: body ? 'POST' : 'GET',
         ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
@@ -13617,7 +13681,15 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         // Only JSON errors from the room server are definitive rejections.
         throw new Error('The multiplayer service is not ready.');
       }
+      const headersAt = perf && performance.now();
+      if (perf) {
+        // Includes network, proxy and browser scheduling. Subtract the
+        // matching request's measured server work, not a different poll.
+        const work = Number(response.headers.get('x-battle-work-ms') ?? NaN);
+        if (Number.isFinite(work) && work >= 0) perf.observe('wait', Math.max(0, headersAt - sent - work));
+      }
       const data = await response.json();
+      perf?.observe('body', performance.now() - headersAt);
       if (!response.ok) throw Object.assign(new Error(data?.error || 'Could not connect to the room.'), { status: response.status });
       return data;
     } catch (error) {
@@ -13769,6 +13841,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         // The server reuses the room, pilots and transport sequence numbers,
         // but the combat clock, gun sequences and trajectories start fresh.
         players.clear();
+        session.perf?.restart(receivedAt);
         Object.assign(session, playbackState(), {
           battleFire: [], shotSequence: 0, battleRematch: false,
           lastBattleSync: undefined, nextSync: receivedAt + POLL_MS,
@@ -13985,6 +14058,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       }
       if (current.transportVersion === 2) Object.assign(body, { sequence, ack: current.lastRevision });
       if (current.battle) {
+        if (current.lastBattleSync != null) current.perf?.observe('sendGap', began - current.lastBattleSync);
+        if (document.hidden) current.perf?.observe('background');
+        const report = current.perf?.report(began);
+        if (report) body.battlePerf = report;
         current.lastBattleSync = began;
         body.battleFire = current.battleFire;
         if (Number.isSafeInteger(battle.round)) body.battleRound = battle.round;
@@ -13997,7 +14074,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       if (current.pendingMissileAcks.size) body.missileAcks = [...current.pendingMissileAcks].slice(0, 32);
       // A batch of stalled downloads must not occupy all four flight
       // slots for the normal lobby timeout.
-      const response = call('sync', body, { signal: current.controller.signal,
+      const response = call('sync', body, { signal: current.controller.signal, perf: current.perf,
         timeoutMs: current.battle ? BATTLE_SYNC_TIMEOUT_MS : REQUEST_TIMEOUT_MS });
       // Fill a bounded pipeline instead of waiting an entire round trip before
       // sending fresh input. Legacy servers remain strictly sequential.
@@ -14013,7 +14090,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         players.clear();
         Object.assign(current, playbackState());
       }
-      current.lastResponse = performance.now();
+      const receivedAt = performance.now();
+      current.perf?.received(began, receivedAt, current.lastResponse, body.battlePerf);
+      current.lastResponse = receivedAt;
       if (current.migrating && !current.committing) {
         current.migrating.abort();
         current.migrating = null;
@@ -14024,10 +14103,12 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         current.failedPolls = 0;
         current.retryAfter = 0;
         accept(snapshot, began);
+        current.perf?.observe('apply', performance.now() - receivedAt);
         if (current.transportVersion === 2) current.lastRevision = snapshot.revision;
-      }
+      } else current.perf?.observe('oldReplies');
     } catch (error) {
       if (current !== session || (current.battle && battle.round < current.latest.battle.round)) return;
+      current.perf?.failed(error);
       const elapsed = performance.now() - current.lastResponse;
       if (current.migrating) return;
       const sessionGone = error.status === 404 && error.message?.startsWith('Your multiplayer session ended.');
@@ -14326,6 +14407,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       token, playerId, code: snapshot.code, modelId: ownPilot?.modelId, tubeCourse, lastResponse: now, nextSync: now + POLL_MS, retryAfter: 0,
       pending: 0, sequence: 0, lastSuccessfulPoll: 0, failedPolls: 0, controller: new AbortController(),
       battle: Boolean(snapshot.battle), battleFire: [], battleRematch: false,
+      perf: snapshot.battle && snapshot.battlePerf === 1 ? battlePerformance(now) : null,
       transportVersion: snapshot.transportVersion === 2 && Number.isSafeInteger(snapshot.revision) ? 2 : 1,
       lastRevision: snapshot.revision || 0,
       poseRelay, poseTimeline: poseRelay && snapshot.poseTimeline === true,
@@ -14360,9 +14442,11 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
 
   function leave() {
     if (!session) return;
-    const { token, origin } = session;
+    const { token, origin, perf } = session;
+    const body = { token };
+    if (perf) body.battlePerf = perf.report(performance.now(), true);
     reset();
-    void call('leave', { token }, { origin }).catch(() => {});
+    void call('leave', body, { origin }).catch(() => {});
   }
 
   function requestBattleUpdate(fire) {
@@ -14571,6 +14655,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     get botCount() { return session?.botCount ?? 0; },
     get combat() { return session?.combat; },
     get combatTime() { return combatDisplayTime(); },
+    get observeBattle() { return session?.perf?.observe; },
     get portalGates() { return session?.portalGates; },
     get apiOrigin() { return session?.origin ?? preferred; },
     get switching() { return Boolean(session?.migrating); },
@@ -15348,7 +15433,7 @@ function botFire(battle, pilot) {
   if (!launched) fire(battle, pilot, 'laser');
 }
 
-function resolveCombat(battle, inputs, dt) {
+function resolveCombat(battle, inputs, dt, stage) {
   battle.mineBlasts = battle.mineBlasts.filter(blast => battle.time - blast.time < MINE_BLAST_MS);
   battle.shots = battle.shots.filter(shot => battle.time <= shot.endTime + (shot.kind ? 250 : 100));
   for (const shot of battle.shots) {
@@ -15356,8 +15441,10 @@ function resolveCombat(battle, inputs, dt) {
     else advanceLaser(battle, shot);
     if (battle.winner) return;
   }
+  stage?.('projectiles');
   defendHangars(battle);
   defendExterior(battle, dt);
+  stage?.('defense');
   for (const pilot of battle.players) {
     if (!active(pilot)) continue;
     const { time } = battle;
@@ -15376,7 +15463,7 @@ function resolveCombat(battle, inputs, dt) {
   }
 }
 
-function stepBattle(battle, inputs = {}, dt = 1 / 60) {
+function stepBattle(battle, inputs = {}, dt = 1 / 60, stage) {
   if (battle.winner || !(dt > 0)) return;
   dt = Math.min(dt, 0.05);
   battle.time += dt * 1000;
@@ -15389,12 +15476,16 @@ function stepBattle(battle, inputs = {}, dt = 1 / 60) {
     p.input = { throttle: 0, yaw: 0, pitch: 0, strafe: 0, lift: 0, ...input };
     p.leader = findSlipstreamLeader(s, battle.players);
   }
+  stage?.('steering');
   for (const p of battle.players) {
     if (!active(p)) continue;
     updateFlight(p.ship, p.input, dt, p.leader, true, p.bot ? BOT_ARENA : ARENA);
   }
+  stage?.('physics');
   updateRunes(battle, dt);
-  resolveCombat(battle, inputs, dt);
+  stage?.('runes');
+  resolveCombat(battle, inputs, dt, stage);
+  stage?.('targeting');
   let losses;
   for (const p of battle.players) {
     p.ship.score = p.stats.killPoints + p.stats.actionPoints;
@@ -15507,6 +15598,7 @@ const openBattleRoom = async ({
   return {
     code: network.code,
     id: network.playerId,
+    observe: network.observeBattle,
     get combatTime() { return network.combatTime; },
     get inputDelay() { return inputDelay; },
     rematch: network.rematch,
@@ -16197,6 +16289,7 @@ let trainingFinished = false;
 let animationFrame = null;
 let flightTimer = null;
 let lastDisplayTime;
+let previousBattleFrame;
 const DISPLAY_STALL_MS = 90;
 const STALLED_FLIGHT_MS = 1000 / 30;
 let previousTime;
@@ -16209,6 +16302,13 @@ const MENU_REVEAL_DELAY = 1;
 let menuStoppedFor = MENU_REVEAL_DELAY;
 let menuIsHidden = false;
 let manualMenu = null;
+
+// Only sample a live network cockpit. Opening a dialog or suspending the
+// document must not count toward the next display or touch delay.
+function battleMonitor() {
+  return battle?.network?.observe && !battle.ended && !document.hidden && !battleMode.open
+    && !roomDialog.open && manualMenu !== true ? battle.network : null;
+}
 
 function scheduleFrame() {
   if (document.hidden) return;
@@ -16231,6 +16331,7 @@ function checkDisplay() {
     return;
   }
   previousTime ??= lastDisplayTime;
+  battleMonitor()?.observe('stall', 1);
   const simulating = frame(now, false);
   if (simulating && flightTimer === null && animationFrame !== null) {
     flightTimer = window.setTimeout(checkDisplay, STALLED_FLIGHT_MS);
@@ -16251,6 +16352,7 @@ function redraw() {
 
 function resetClock() {
   previousTime = undefined;
+  previousBattleFrame = undefined;
   flightTime = 0;
   cameraFlight = null;
   cameraChanges = false;
@@ -16374,7 +16476,7 @@ function updateTrainingClock() {
   trainingTimer = window.setTimeout(updateTrainingClock, remaining - (seconds - 1) * 1000);
 }
 
-const controls = createFlightControls(scheduleFrame, fireLasers, () => invertPitchInput.checked);
+const controls = createFlightControls(scheduleFrame, fireLasers, () => invertPitchInput.checked, battleMonitor);
 const flightAudio = createFlightAudio(document, window);
 function readRoomInput() {
   return roomDialog.open || finishView || (roomMatch && roomMatch.phase !== 'racing')
@@ -17574,7 +17676,7 @@ function cameraForFrame(moving) {
   return renderCamera;
 }
 
-function drawFrame(time, moving) {
+function drawFrame(time, moving, monitor) {
   // Let the final stationary frame through even at a very low custom cap.
   if (!sceneDirty || (moving && nextDrawTime !== undefined && time < nextDrawTime - DRAW_DEADLINE_TOLERANCE_MS)) return;
   const drawStart = performance.now();
@@ -17601,6 +17703,7 @@ function drawFrame(time, moving) {
     visibleRacePowerups = racePowerups
       ? multiplayerPowerups(roomCourse, racePowerups.nitroMs != null).filter(pickup => !(lastPickupMask & (1 << pickup.id))) : [];
   }
+  const renderStart = monitor && performance.now();
   renderer.render(viewShip, null, battle?.pilots ?? (aiCombat ? aiRivals : remotePilots), room.active, {
     battle: battle?.snapshot, drawIndicators: battleMode.drawIndicators,
     course: roomCourse,
@@ -17621,6 +17724,7 @@ function drawFrame(time, moving) {
     armedMines: battle?.snapshot.armed ?? aiRunes?.armed ?? racePowerups?.armed,
     portalRoomId: room.active ? `${roomMenuCode.textContent}:${roomMatch?.raceId ?? ''}` : null,
   });
+  const drawMs = monitor && performance.now() - renderStart;
   if (!courseMapPanel.hidden) {
     if (aiCombat) courseMap.drawAI(viewShip, aiRivals, aiColors);
     else courseMap.draw(roomCourse, viewShip, courseMapPilots, roomMatch, room.playerId, roomPilotColors);
@@ -17637,12 +17741,36 @@ function drawFrame(time, moving) {
   sceneDirty = Boolean(renderer.portalsAnimating || renderer.minesAnimating || qualityChanged);
   previousDrawTime = moving ? time : undefined;
   updateFpsReadout();
+  if (monitor) {
+    monitor.observe('draw', drawMs);
+    return drawMs;
+  }
 }
 
 function frame(time, display = true) {
+  const monitor = battleMonitor();
+  if (!monitor) {
+    previousBattleFrame = undefined;
+    return runFrame(time, display);
+  }
+  try {
+    return runFrame(time, display, monitor);
+  } catch (error) {
+    monitor.observe('frameError', 1);
+    throw error;
+  }
+}
+
+function runFrame(time, display, monitor) {
   if (display) {
     animationFrame = null;
     lastDisplayTime = performance.now();
+    if (monitor) {
+      // Measure actual callback times, independent of the drawing cap and
+      // any physics ticks run by checkDisplay while the compositor stalled.
+      if (previousBattleFrame !== undefined) monitor.observe('frame', lastDisplayTime - previousBattleFrame);
+      previousBattleFrame = lastDisplayTime;
+    }
     // A delayed compositor timestamp can predate the last physics tick.
     time = Math.max(time, previousTime ?? time);
   }
@@ -17665,8 +17793,14 @@ function frame(time, display = true) {
   const activeInput = !flight.crashState && Object.values(input).some(value => value !== 0);
   const wasMoving = sceneIsMoving();
   if (room.active) updateRoomFlight(delta);
+  let hudStart;
   if (battle) {
+    const start = monitor && performance.now();
     if (!battle.ended) updateBattle(roomDialog.open ? NEUTRAL_FLIGHT_INPUT : input, delta, time);
+    if (monitor) {
+      hudStart = performance.now();
+      monitor.observe('flight', hudStart - start);
+    }
   } else if (finishView) {
     advanceFinishView(delta);
   } else if (!room.active || relay) {
@@ -17704,7 +17838,7 @@ function frame(time, display = true) {
     graphics.reset();
     updateFpsReadout();
   }
-  if (display) drawFrame(time, moving || activeInput);
+  const drawMs = display ? drawFrame(time, moving || activeInput, monitor) : 0;
   const keepAwake = moving || activeInput || (display && sceneDirty) || (!battle?.ended && flight.damageFlash > 0)
     || (manualMenu === null && menuIsHidden && menuStoppedFor < MENU_REVEAL_DELAY);
   if (!keepAwake || time - lastReadout > 100) {
@@ -17712,6 +17846,8 @@ function frame(time, display = true) {
     updateAIRoster();
     lastReadout = time;
   }
+  // Include readouts, audio and menu work, excluding the 3D render itself.
+  if (monitor) monitor.observe('hud', Math.max(0, performance.now() - hudStart - (drawMs ?? 0)));
   if (!display) return keepAwake;
   if (keepAwake) scheduleFrame();
   else resetClock();
@@ -18741,6 +18877,7 @@ document.addEventListener('focusin', event => {
 document.addEventListener('visibilitychange', () => {
   resetClock();
   if (document.hidden) {
+    if (!battle?.ended) battle?.network?.observe?.('hidden', 1);
     battle?.network?.send(NEUTRAL_FLIGHT_INPUT);
     cancelWeaponGestures();
     window.clearTimeout(invitationTimer);

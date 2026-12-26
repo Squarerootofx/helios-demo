@@ -4322,7 +4322,7 @@ function botFire(battle, pilot) {
   if (!launched) fire(battle, pilot, 'laser');
 }
 
-function resolveCombat(battle, inputs, dt) {
+function resolveCombat(battle, inputs, dt, stage) {
   battle.mineBlasts = battle.mineBlasts.filter(blast => battle.time - blast.time < MINE_BLAST_MS);
   battle.shots = battle.shots.filter(shot => battle.time <= shot.endTime + (shot.kind ? 250 : 100));
   for (const shot of battle.shots) {
@@ -4330,8 +4330,10 @@ function resolveCombat(battle, inputs, dt) {
     else advanceLaser(battle, shot);
     if (battle.winner) return;
   }
+  stage?.('projectiles');
   defendHangars(battle);
   defendExterior(battle, dt);
+  stage?.('defense');
   for (const pilot of battle.players) {
     if (!active(pilot)) continue;
     const { time } = battle;
@@ -4350,7 +4352,7 @@ function resolveCombat(battle, inputs, dt) {
   }
 }
 
-function stepBattle(battle, inputs = {}, dt = 1 / 60) {
+function stepBattle(battle, inputs = {}, dt = 1 / 60, stage) {
   if (battle.winner || !(dt > 0)) return;
   dt = Math.min(dt, 0.05);
   battle.time += dt * 1000;
@@ -4363,12 +4365,16 @@ function stepBattle(battle, inputs = {}, dt = 1 / 60) {
     p.input = { throttle: 0, yaw: 0, pitch: 0, strafe: 0, lift: 0, ...input };
     p.leader = findSlipstreamLeader(s, battle.players);
   }
+  stage?.('steering');
   for (const p of battle.players) {
     if (!active(p)) continue;
     updateFlight(p.ship, p.input, dt, p.leader, true, p.bot ? BOT_ARENA : ARENA);
   }
+  stage?.('physics');
   updateRunes(battle, dt);
-  resolveCombat(battle, inputs, dt);
+  stage?.('runes');
+  resolveCombat(battle, inputs, dt, stage);
+  stage?.('targeting');
   let losses;
   for (const p of battle.players) {
     p.ship.score = p.stats.killPoints + p.stats.actionPoints;
@@ -4792,7 +4798,7 @@ class RequestError extends Error {
   }
 }
 
-function sendJson(response, status, value, compressed = null) {
+function sendJson(response, status, value, compressed = null, json = null) {
   if (response.destroyed || response.writableEnded) return;
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -4800,7 +4806,7 @@ function sendJson(response, status, value, compressed = null) {
     'X-Content-Type-Options': 'nosniff',
     ...(compressed && { 'Content-Encoding': 'gzip' }),
   });
-  response.end(compressed ?? JSON.stringify(value));
+  response.end(compressed ?? json ?? JSON.stringify(value));
 }
 
 // The cockpit, hit detection and combat clock retain full precision. Round
@@ -4836,21 +4842,135 @@ function trimBattleView(battle) {
   }
 }
 
+// Battle diagnostics stay in the host's private application log. Time the
+// simulation once per room. Keep only peaks and counters for one window
+// per pilot, including a silent pilot whose next request may never arrive.
+const BATTLE_LOG_MS = 5000;
+const PEAK_FIELDS = ['frame', 'flight', 'draw', 'hud', 'touch', 'wait', 'body', 'apply',
+  'sendGap', 'replyGap', 'rttMax', 'background'];
+const COUNT_FIELDS = ['samples', 'rttTotal', 'slowReplies', 'frames', 'slowFrames',
+  'timeouts', 'failures', 'httpErrors', 'oldReplies', 'cancel', 'hidden', 'stall', 'frameError', 'span'];
+
+function peak(values, task, ms) {
+  values[task] = Math.max(values[task] || 0, ms);
+}
+
+function battleClock(now) {
+  let start = now;
+  const clock = {
+    since: now, peaks: {}, steps: 0, shots: 0,
+    begin() { start = performance.now(); },
+    stage(task) {
+      const end = performance.now();
+      peak(clock.peaks, task, end - start);
+      start = end;
+    },
+  };
+  return clock;
+}
+
+function pilotWindow(now) {
+  return { since: now, peaks: {}, client: {}, polls: 0, late: 0, aborted: 0, bytes: 0, maxBytes: 0, inputExpired: false };
+}
+
+// Reports are optional and untrusted. Do not copy arbitrary keys, strings
+// or identifiers into the logs. A bad report must not interrupt steering.
+function readBattleReport(player, data, now, final = false) {
+  if (!data || !Number.isSafeInteger(data.seq) || data.seq <= (player.reportSeq ?? 0)
+      || (!final && now - (player.reportAt ?? -Infinity) < 500)) return;
+  const values = player.window.client;
+  for (const key of PEAK_FIELDS) {
+    const n = data[key];
+    if (Number.isSafeInteger(n) && n >= 0 && n <= 60000) peak(values, key, n);
+  }
+  for (const key of COUNT_FIELDS) {
+    const n = data[key];
+    if (Number.isSafeInteger(n) && n >= 0 && n <= 1000000) values[key] = (values[key] || 0) + n;
+  }
+  player.platform = data.platform === 1 ? 'Android' : data.platform === 2 ? 'iOS' : 'other';
+  player.reportSeq = data.seq;
+  player.reportAt = now;
+}
+
+function battleFlags(server, network, client) {
+  const flags = [];
+  if (network.inputExpired) flags.push('INPUT_TIMEOUT');
+  if (network.aborted) flags.push('ABORTED');
+  if (network.gapMs >= 250 && !network.results) flags.push('INPUT_GAP');
+  if (server.loopGap >= 60) flags.push('SERVER_LOOP');
+  for (const task of ['tick', 'step', 'steering', 'physics', 'runes', 'projectiles', 'defense', 'targeting',
+    'snapshot', 'encode', 'gzip', 'read', 'flush']) {
+    if (server[task] >= (['read', 'flush', 'gzip'].includes(task) ? 50 : 16)) flags.push('SERVER_' + task.toUpperCase());
+  }
+  if (client.hidden || client.background) flags.push('BACKGROUND');
+  if (client.timeouts || client.failures || client.httpErrors) flags.push('REQUEST_ERROR');
+  if (client.wait >= 250) flags.push('WAIT');
+  if (client.body >= 60) flags.push('BODY');
+  if (client.replyGap >= (network.results ? 800 : 350)) flags.push('REPLY_GAP');
+  if (client.frame >= 60 || client.stall) flags.push('FRAME');
+  if (client.draw >= 32) flags.push('DRAW');
+  if (client.flight >= 16) flags.push('FLIGHT');
+  if (client.hud >= 16) flags.push('HUD');
+  if (client.apply >= 16) flags.push('APPLY');
+  if (client.touch >= 60 || client.cancel) flags.push('TOUCH');
+  if (client.frameError) flags.push('FRAME_ERROR');
+  return flags;
+}
+
+function logPilot(write, room, player, now, event) {
+  const w = player.window;
+  const { client, polls, late, aborted, bytes, maxBytes, inputExpired } = w;
+  const network = { polls, late, aborted, bytes, maxBytes, inputExpired, results: Boolean(room.battle.winner),
+    gapMs: Math.round(Math.max(w.gap || 0, now - player.lastSeen)) };
+  const serverMaxMs = { ...room.clock.peaks, ...w.peaks };
+  for (const k in serverMaxMs) serverMaxMs[k] = Math.round(serverMaxMs[k] * 10) / 10;
+  if (client.samples) client.rttAvg = Math.round((client.rttTotal || 0) / client.samples);
+  delete client.rttTotal;
+  const flags = battleFlags(serverMaxMs, network, client);
+  const entry = { at: new Date().toISOString(), room: room.code, round: room.battle.round,
+    pilot: player.id, team: player.team, platform: player.platform || 'unknown', event, flags,
+    windowMs: Math.round(now - w.since), steps: room.clock.steps, peakShots: room.clock.shots,
+    network, serverMaxMs, client };
+  player.window = pilotWindow(now);
+  try { write('BATTLE_PERF ' + JSON.stringify(entry)); }
+  catch { /* A failed diagnostics sink must never stop the game clock. */ }
+}
+
+function flushBattle(write, room, now, event) {
+  for (const player of room.players.values()) logPilot(write, room, player, now, event);
+  room.clock = battleClock(now);
+}
+
 // Only recurring public battle snapshots are compressed. Room-entry secrets
 // never share a compression stream with player-controlled data. Run zlib off
 // the simulation thread, falling back to ordinary JSON on an encoding error.
-async function sendBattleUpdate(request, response, update) {
+async function sendBattleUpdate(request, response, update, stats, started) {
   response.setHeader('Vary', 'Origin, Accept-Encoding');
   const encodings = request.headers['accept-encoding'] || '';
-  if (!encodings.split(',').some(value => value.trim().toLowerCase() === 'gzip')) {
-    return sendJson(response, 200, update);
-  }
+  const canZip = encodings.split(',').some(value => value.trim().toLowerCase() === 'gzip');
+  const encodeStart = performance.now();
   const json = JSON.stringify(update);
-  if (json.length < 2048) return sendJson(response, 200, update);
-  const compressed = await new Promise(resolve => {
-    gzip(json, { level: 1 }, (error, bytes) => resolve(error ? null : bytes));
-  });
-  sendJson(response, 200, update, compressed);
+  const encoded = performance.now();
+  peak(stats.peaks, 'encode', encoded - encodeStart);
+  let compressed = null;
+  if (canZip && json.length >= 2048) {
+    compressed = await new Promise(resolve => {
+      gzip(json, { level: 1 }, (error, bytes) => resolve(error ? null : bytes));
+    });
+    peak(stats.peaks, 'gzip', performance.now() - encoded);
+  }
+  if (response.destroyed || response.writableEnded) { stats.aborted++; return; }
+  const size = compressed?.length ?? Buffer.byteLength(json);
+  stats.bytes += size;
+  stats.maxBytes = Math.max(stats.maxBytes, size);
+  const ready = performance.now();
+  peak(stats.peaks, 'handler', ready - started);
+  response.setHeader('X-Battle-Work-Ms', (ready - started).toFixed(1));
+  response.setHeader('Access-Control-Expose-Headers', 'X-Battle-Work-Ms');
+  // "finish" is a handoff to the OS, not proof the device received it.
+  response.once?.('finish', () => peak(stats.peaks, 'flush', performance.now() - ready));
+  response.once?.('close', () => { if (!response.writableFinished) stats.aborted++; });
+  sendJson(response, 200, update, compressed, json);
 }
 
 function readJson(request, limit) {
@@ -6368,6 +6488,7 @@ function applyPortalJump(room, player, pilot, jump, now) {
 
 function createMultiplayerService({
   records,
+  battleLog = line => console.log(line),
   publicOrigin = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL,
   webOrigin = process.env.MULTIPLAYER_WEB_ORIGIN,
 } = {}) {
@@ -6843,7 +6964,10 @@ function createMultiplayerService({
 
   function removePlayer(session, now = performance.now()) {
     const { room, player } = session;
-    if (room.battle) leaveBattle(room.battle, player.id);
+    if (room.battle) {
+      logPilot(battleLog, room, player, now, now - player.lastSeen >= PLAYER_TIMEOUT ? 'expired' : 'leave');
+      leaveBattle(room.battle, player.id);
+    }
     advanceQuick(room, now);
     if (player.token) sessions.delete(player.token);
     room.players.delete(player.id);
@@ -6877,6 +7001,7 @@ function createMultiplayerService({
   function expire(now) {
     for (const room of rooms.values()) {
       if (now - room.createdAt >= ROOM_LIFETIME) {
+        if (room.battle) flushBattle(battleLog, room, now, 'room_end');
         for (const player of room.players.values()) if (player.token) sessions.delete(player.token);
         rooms.delete(room.code);
         retireQuickInvitation(room);
@@ -6890,6 +7015,7 @@ function createMultiplayerService({
 
   function tick() {
     const now = performance.now();
+    const loopGap = now - previousTime;
     expire(now);
     // Fixed physics time, with bounded catch-up after sleep or an overloaded
     // event loop. Requests can never advance the simulation themselves.
@@ -6903,10 +7029,16 @@ function createMultiplayerService({
             for (const pilot of room.players.values()) {
               if (now - pilot.lastInput <= INPUT_TIMEOUT) {
                 inputs[pilot.id] = { ...pilot.input, fire: pilot.queuedFire };
-              }
+              } else pilot.window.inputExpired = true;
               pilot.queuedFire = [];
             }
-            stepBattle(room.battle, inputs, STEP);
+            const clock = room.clock;
+            const stepStart = performance.now();
+            clock.begin();
+            stepBattle(room.battle, inputs, STEP, clock.stage);
+            peak(clock.peaks, 'step', performance.now() - stepStart);
+            clock.steps++;
+            clock.shots = Math.max(clock.shots, room.battle.shots.length);
           }
           continue;
         }
@@ -6979,8 +7111,16 @@ function createMultiplayerService({
     }
     // The countdown runs on the room clock, even while physics is frozen.
     // Finish catch-up before resetting so the new ships launch at time zero.
+    const work = performance.now() - now;
     for (const room of rooms.values()) {
-      if (room.battleRestartAt == null || now < room.battleRestartAt) continue;
+      if (!room.battle) continue;
+      peak(room.clock.peaks, 'loopGap', loopGap);
+      peak(room.clock.peaks, 'tick', work);
+      const restart = room.battleRestartAt != null && now >= room.battleRestartAt;
+      if (restart || now - room.clock.since >= BATTLE_LOG_MS) {
+        flushBattle(battleLog, room, now, restart ? 'rematch' : 'sample');
+      }
+      if (!restart) continue;
       room.battle = restartBattle(room.battle);
       room.battleRestartAt = null;
       for (const pilot of room.players.values()) {
@@ -7273,6 +7413,7 @@ function createMultiplayerService({
       room.activationId = null;
       room.battleDefault = shared;
       room.battle = createBattle({ botSkill, botAggression });
+      room.clock = battleClock(now);
     }
     if (!room?.battle) throw new RequestError(404, 'Battle room not found. Check the code.');
     if (room.battle.winner) throw new RequestError(409, 'This battle has finished.');
@@ -7282,8 +7423,10 @@ function createMultiplayerService({
     const player = { id, name, modelId, token: randomBytes(32).toString('base64url'),
       rateStart: now, rateCount: 0, lastSeen: now, lastInput: now, lastSequence: 0,
       poseRelay: false, input: NEUTRAL_INPUT, queuedFire: [], fireAck: 0 };
+    player.window = pilotWindow(now);
+    player.team = room.battle.players.find(p => p.id === id).team;
     registerPlayer(room, player);
-    return { token: player.token, playerId: id, directionalDodge: true, ...battleUpdate(room, player, now) };
+    return { token: player.token, playerId: id, directionalDodge: true, battlePerf: 1, ...battleUpdate(room, player, now) };
   }
 
   function syncBattle(room, player, body, input, now) {
@@ -7291,7 +7434,8 @@ function createMultiplayerService({
     const round = hasRound ? body.battleRound : 1;
     const rematch = body.battleRematch === true;
     checkKeys(body, ['token', 'input', 'sequence', 'ack', 'battleFire',
-      ...(hasRound ? ['battleRound'] : []), ...(rematch ? ['battleRematch'] : [])]);
+      ...(hasRound ? ['battleRound'] : []), ...(rematch ? ['battleRematch'] : []),
+      ...(Object.hasOwn(body, 'battlePerf') ? ['battlePerf'] : [])]);
     if (!Number.isSafeInteger(round) || round < 1 || (rematch && !hasRound)) {
       throw new RequestError(400, 'Invalid Battle round.');
     }
@@ -7302,6 +7446,11 @@ function createMultiplayerService({
       || !['laser', 'missile', 'rear', 'rear-missile'].includes(event[1]))) {
       throw new RequestError(400, 'Invalid Battle fire request.');
     }
+    const stats = player.window;
+    stats.polls++;
+    stats.gap = Math.max(stats.gap || 0, now - player.lastSeen);
+    if (body.sequence <= player.lastSequence) stats.late++;
+    if (round === room.battle.round) readBattleReport(player, body.battlePerf, now);
     // Delayed polls from the previous round must never steer, fire, or
     // trigger another rematch. Reply with the current round so peers catch up.
     if (round !== room.battle.round || room.battle.winner) {
@@ -7420,6 +7569,7 @@ function createMultiplayerService({
     pendingRequests += 1;
     try {
       checkOrigin(request, publicOrigin, allowedOrigin);
+      const readStart = performance.now();
       const body = await readJson(request, action === 'resume' ? 8192 : MAX_BODY_BYTES);
       const now = performance.now();
       expire(now);
@@ -7551,6 +7701,7 @@ function createMultiplayerService({
         const hasBattleFire = Object.hasOwn(body, 'battleFire');
         if (hasBattleFire) {
           keys.push('battleFire');
+          if (Object.hasOwn(body, 'battlePerf')) keys.push('battlePerf');
           if (Object.hasOwn(body, 'battleRound')) keys.push('battleRound');
           if (Object.hasOwn(body, 'battleRematch')) keys.push('battleRematch');
         }
@@ -7591,7 +7742,12 @@ function createMultiplayerService({
         if (relay !== player.poseRelay) throw new RequestError(400, 'Update does not match your room session.');
         const update = relay ? playerPose(body.pose, player.nitroUntil > now) : playerInput(body.input);
         if (room.battle) {
-          await sendBattleUpdate(request, response, syncBattle(room, player, body, update, now));
+          const stats = player.window;
+          peak(stats.peaks, 'read', now - readStart);
+          const start = performance.now();
+          const view = syncBattle(room, player, body, update, now);
+          peak(stats.peaks, 'snapshot', performance.now() - start);
+          await sendBattleUpdate(request, response, view, stats, readStart);
           return true;
         }
         if (hasBattleFire) throw new RequestError(400, 'This room is not a Battle.');
@@ -7704,8 +7860,13 @@ function createMultiplayerService({
         player.lastSeen = now;
         sendJson(response, 200, roomSnapshot(room, player, body.ack, sequenced));
       } else {
-        checkKeys(body, ['token']);
+        const hasReport = Object.hasOwn(body, 'battlePerf');
+        checkKeys(body, hasReport ? ['token', 'battlePerf'] : ['token']);
         const session = sessionFor(body.token, now);
+        if (hasReport) {
+          if (!session.room.battle) throw new RequestError(400, 'This room is not a Battle.');
+          readBattleReport(session.player, body.battlePerf, now, true);
+        }
         removePlayer(session, now);
         sendJson(response, 200, { left: true });
       }
@@ -7725,6 +7886,9 @@ function createMultiplayerService({
     handle,
     close() {
       clearInterval(timer);
+      for (const room of rooms.values()) {
+        if (room.battle) flushBattle(battleLog, room, performance.now(), 'shutdown');
+      }
       rooms.clear();
       sessions.clear();
       advertisedQuickCode = null;
