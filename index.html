@@ -278,7 +278,7 @@ input {
 #mars-hud { --goal:#ffb476; pointer-events:none; }
 #mars-hud.escaping { --goal:#59ffda; }
 #mars-hud.escaping::after {
-  content:'Шлюз открыт'; position:absolute; z-index:5; top:26%; left:50%; transform:translateX(-50%);
+  content:'Airlock open'; position:absolute; z-index:5; top:26%; left:50%; transform:translateX(-50%);
   font:700 clamp(13px,2vw,21px) system-ui,sans-serif; white-space:nowrap; color:#b1ffe8;
   border:1px solid #61edc797; border-radius:6px; background:#021a24db; padding:5px 16px;
   animation:mars-evac 2.8s both;
@@ -4093,7 +4093,7 @@ input {
           </button>
           <button class="menu-button story-start" id="story-start" type="button" aria-haspopup="dialog" aria-controls="mars-dialog">
             <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.3"/><ellipse cx="10" cy="10" rx="10" ry="2.7" transform="rotate(-30 10 10)"/></svg>
-            <span>Сюжетная игра</span>
+            <span>Story Mode</span>
           </button>
           <button class="menu-button ai-start-button" id="ai-start" type="button" title="Race and fight five AI pilots" aria-haspopup="dialog" aria-controls="multiplayer-dialog">
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m10 2 6 15-6-3-6 3 6-15Z"/><path d="M10 7v7"/></svg>
@@ -4244,7 +4244,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Story, Battle, Race AI and multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Story Mode, Battle, Race AI and multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -4290,7 +4290,7 @@ input {
         </div>
         <section id="mars-hud" hidden>
           <div id="mars-mission"><small id="mars-sector"></small><div><span id="mars-task"></span><b id="mars-value"></b></div><i id="mars-bar"></i></div>
-          <canvas id="mars-map" width="280" height="280" aria-label="Схема станции. Белая стрелка — ваш корабль"></canvas>
+          <canvas id="mars-map" width="280" height="280" aria-label="Station map. The white arrow shows your ship."></canvas>
         </section>
         <section id="battle-hud" aria-label="Carrier hull and remaining bot launches" hidden>
           <div class="battle-side blue"><span>BLUE</span><b id="blue-hp"></b><small id="blue-bots"></small><i id="blue-meter"></i></div>
@@ -4446,19 +4446,19 @@ input {
         </section>
       </main>
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-      <dialog id="mars-dialog" aria-labelledby="mars-title" aria-describedby="mars-info" lang="ru">
+      <dialog id="mars-dialog" aria-labelledby="mars-title" aria-describedby="mars-info">
         <div class="mars-picture">
           <canvas id="mars-orbit" width="1120" height="440" aria-hidden="true"></canvas>
-          <div><small id="mars-chapter">Сюжетная игра</small><h2 id="mars-title">Марс</h2></div>
+          <div><small id="mars-chapter">Story Mode</small><h2 id="mars-title">Mars</h2></div>
         </div>
-        <button type="button" aria-label="Закрыть" id="mars-close">×</button>
+        <button type="button" aria-label="Close" id="mars-close">×</button>
         <div class="mars-body">
           <h3 id="mars-subtitle"></h3>
           <p id="mars-info"></p>
           <div class="mars-actions">
-            <button id="mars-go" type="button">Начать миссию</button>
-            <button id="mars-again" type="button" hidden>Заново</button>
-            <button id="mars-leave" type="button">В меню</button>
+            <button id="mars-go" type="button">Start Mission</button>
+            <button id="mars-again" type="button" hidden>Restart</button>
+            <button id="mars-leave" type="button">Main Menu</button>
           </div>
         </div>
       </dialog>
@@ -16473,12 +16473,12 @@ const marsWorldModule = (() => {
 // All coordinates are metres. The positive z axis points down the launch
 // corridor. Consecutive cells share an opening the size of the smaller face.
 const MARS_SECTORS = [
-  { id:0, name:'Стыковочный ангар',     x0:-2000, x1:2000, z0:-2000, z1:2000, h:950 },
-  { id:1, name:'Переход 01',           x0: -700, x1: 700, z0: 2000, z1:4600, h:550 },
-  { id:2, name:'Распределительный узел', x0:-2200, x1:2200, z0: 4600, z1:9000, h:1100 },
-  { id:3, name:'Переход 02',           x0: 2200, x1:5400, z0: 6100, z1:7500, h:550 },
-  { id:4, name:'Реакторный зал',        x0: 5400, x1:9800, z0: 4600, z1:9000, h:1200 },
-  { id:5, name:'Выходной шлюз',         x0: 6900, x1:8300, z0: 9000, z1:11600, h:550 },
+  { id:0, name:'Docking Bay',     x0:-2000, x1:2000, z0:-2000, z1:2000, h:950 },
+  { id:1, name:'Corridor 01',           x0: -700, x1: 700, z0: 2000, z1:4600, h:550 },
+  { id:2, name:'Transit Hub', x0:-2200, x1:2200, z0: 4600, z1:9000, h:1100 },
+  { id:3, name:'Corridor 02',           x0: 2200, x1:5400, z0: 6100, z1:7500, h:550 },
+  { id:4, name:'Reactor Room',        x0: 5400, x1:9800, z0: 4600, z1:9000, h:1200 },
+  { id:5, name:'Escape Airlock',         x0: 6900, x1:8300, z0: 9000, z1:11600, h:550 },
 ];
 const MARS_CORE = { x:9280, y:0, altitude:0, z:6800, radius:360, id:'reactor' };
 
@@ -17895,7 +17895,7 @@ function stepMars(s, input = {}, dt = 1 / 60) {
   }
   if (!active(s)) {
     s.phase = 'lost';
-    s.lostReason = 'Корабль уничтожен';
+    s.lostReason = 'Your ship was destroyed.';
     s.stats.deaths++;
     s.ship.crashState = 'wrecked';
   } else if (s.phase === 'escape') {
@@ -17903,7 +17903,7 @@ function stepMars(s, input = {}, dt = 1 / 60) {
     else if (s.remainingMs <= 1e-6) {
       s.remainingMs = 0;
       s.phase = 'lost';
-      s.lostReason = 'Станция взорвалась до вылета';
+      s.lostReason = 'The station exploded before you could escape.';
     }
   }
   updateHud(s);
@@ -17975,14 +17975,14 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     const win = state?.phase === 'won';
     const lost = state?.phase === 'lost';
     const paused = state && !session.ended;
-    get('chapter').textContent = 'Сюжетная игра   /   01';
-    get('subtitle').textContent = win ? 'Станция уничтожена' : lost ? 'Миссия провалена' :
-      paused ? 'Пауза · ' + MARS_SECTORS[marsSector(state.ship)]?.name : 'Побег со станции';
-    get('info').textContent = win ? 'Вы вышли на орбиту Марса. Время полёта ' + clock(state.time) + ' · Сбито кораблей ' + state.stats.kills + '.' :
+    get('chapter').textContent = 'Story Mode   /   01';
+    get('subtitle').textContent = win ? 'Station Destroyed' : lost ? 'Mission Failed' :
+      paused ? 'Paused · ' + MARS_SECTORS[marsSector(state.ship)]?.name : 'Escape the Station';
+    get('info').textContent = win ? 'You made it back to Mars orbit. Flight time ' + clock(state.time) + ' · Downed ' + state.stats.kills + '.' :
       lost ? state.lostReason :
-      state?.phase === 'escape' ? 'Реактор разрушен. Летите через зелёный шлюз в открытый космос. До взрыва ' + clock(state.remainingMs) + '.' :
-      'Вы внутри вражеской станции на орбите Марса. Летите прямо через ангар, на развилке поверните направо. Уничтожьте реактор и за 60 секунд выберитесь через шлюз.';
-    get('go').textContent = paused ? 'Продолжить' : state ? 'Пройти заново' : 'Начать миссию';
+      state?.phase === 'escape' ? 'Reactor destroyed. Follow the green lights through the airlock. Time remaining ' + clock(state.remainingMs) + '.' :
+      'You’re inside an enemy station orbiting Mars. Fly straight through the docking bay and turn right at the transit hub. Destroy the reactor, then escape through the airlock within 60 seconds.';
+    get('go').textContent = paused ? 'Resume' : state ? 'Play Again' : 'Start Mission';
     get('again').hidden = !paused;
     if (!dialog.open) dialog.showModal();
     get('go').focus({preventScroll:true});
@@ -18043,8 +18043,8 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
   function readout() {
     const state = session.snapshot;
     const open = state.coreHp <= 0, room = marsSector(state.ship);
-    label(sector, '01  /  ' + (MARS_SECTORS[room]?.name ?? 'Орбита Марса'));
-    label(task, open ? 'Вылетите из шлюза' : room === 4 ? 'Уничтожьте реактор' : 'К реактору');
+    label(sector, '01  /  ' + (MARS_SECTORS[room]?.name ?? 'Mars Orbit'));
+    label(task, open ? 'Reach the exit' : room === 4 ? 'Destroy reactor' : 'Find reactor');
     label(value, open ? clock(state.remainingMs) : Math.ceil(state.coreHp) + '%');
     hud.classList.toggle('escaping',open);
     hud.classList.toggle('urgent',open && state.remainingMs <= 10000);
@@ -19373,7 +19373,7 @@ function updateCombatReadout() {
   const pilot = lock && (battle?.pilots ?? (aiCombat ? aiRivals : remotePilots)).find(pilot => pilot.id === lock.id);
   setHidden(targetLock, !solo && !ready);
   targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
-  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock?.id === 'reactor' ? 'РЕАКТОР' : lock?.carrier ? (lock.internal ? 'INNER CORE ×3' : 'CARRIER') : lock ? pilot?.name || 'LOCKED' : 'NO TARGET');
+  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock?.id === 'reactor' ? 'REACTOR' : lock?.carrier ? (lock.internal ? 'INNER CORE ×3' : 'CARRIER') : lock ? pilot?.name || 'LOCKED' : 'NO TARGET');
   if (!ready) shell.classList.toggle('is-targeted', false);
 }
 
