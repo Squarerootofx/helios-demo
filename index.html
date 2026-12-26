@@ -255,6 +255,69 @@ input {
   box-shadow: 0 20px 80px #000a;
   overscroll-behavior: contain;
 }
+.menu-button.story-start { color:#ffb584; }
+#mars-dialog {
+  width:min(560px,94vw); padding:0; border-radius:18px; color:#f3f7ff; background:#0d1724;
+  border:1px solid #7396b352; box-shadow:0 25px 100px #000c; overflow:auto; max-height:94dvh;
+}
+#mars-dialog::backdrop { background:#01060dde; backdrop-filter:blur(6px); }
+.mars-picture { position:relative; overflow:hidden; background:#050b15; }
+#mars-orbit { display:block; width:100%; }
+.mars-picture > div { position:absolute; left:6%; top:50%; transform:translateY(-45%); text-shadow:0 2px 14px #020710; }
+.mars-picture small { font:700 clamp(10px,2vw,12px) ui-monospace,monospace; letter-spacing:.13em; color:#ffb484; text-transform:uppercase; }
+#mars-title { font:750 clamp(44px,9vw,72px)/1.12 system-ui,sans-serif; margin:4px 0 0; letter-spacing:-.055em; }
+#mars-close { position:absolute; top:12px; right:12px; cursor:pointer; border:1px solid #d0e4ff50; border-radius:50%; background:#050c16aa; color:white; font:24px/1 Arial; width:36px; height:36px; }
+.mars-body { padding:24px 6% 28px; }
+#mars-subtitle { font-size:21px; margin:0; letter-spacing:-.02em; }
+#mars-info { font-size:15px; line-height:1.55; color:#bfd0e1; margin:10px 0 22px; }
+.mars-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.mars-actions button { cursor:pointer; font:650 14px system-ui,sans-serif; color:#d1e0eb; padding:12px 18px; background:#182737; border:1px solid #2f4358; border-radius:9px; }
+#mars-go { background:#ffac73; color:#251307; border-color:#ffc7a2; flex:1; }
+#mars-dialog button:hover { filter:brightness(1.14); }
+#mars-dialog button:focus-visible { outline:2px solid white; outline-offset:2px; }
+#mars-hud { --goal:#ffb476; pointer-events:none; }
+#mars-hud.escaping { --goal:#59ffda; }
+#mars-hud.escaping::after {
+  content:'Шлюз открыт'; position:absolute; z-index:5; top:26%; left:50%; transform:translateX(-50%);
+  font:700 clamp(13px,2vw,21px) system-ui,sans-serif; white-space:nowrap; color:#b1ffe8;
+  border:1px solid #61edc797; border-radius:6px; background:#021a24db; padding:5px 16px;
+  animation:mars-evac 2.8s both;
+}
+@keyframes mars-evac { 0%,100% { opacity:0; } 10%, 70% { opacity:1; } }
+#mars-hud.urgent { --goal:#ff776a; }
+#mars-mission, #mars-map { position:absolute; z-index:4; background:#030f1cda; border:1px solid #93c7e640; border-radius:8px; }
+#mars-mission { top:var(--hud-top); left:max(78px,7vw); width:clamp(190px,20vw,245px); color:white; font:600 14px/1.5 system-ui,sans-serif; padding:9px 12px; overflow:hidden; }
+#mars-sector { display:block; font:600 11px/1.5 system-ui,sans-serif; color:#bfd3e0; margin-bottom:4px; }
+#mars-mission > div { display:flex; justify-content:space-between; gap:4px; align-items:center; }
+#mars-value { color:var(--goal); font:700 14px ui-monospace,Consolas,monospace; }
+#mars-bar { position:absolute; bottom:0; left:0; width:100%; height:3px; background:var(--goal); transform-origin:left; }
+#mars-map { top:calc(var(--hud-top) + 32px); right:max(12px,env(safe-area-inset-right)); width:clamp(88px,12vw,146px); height:auto; }
+.game-shell:has(.powerup-timer:not([hidden])) #mars-map { top:calc(var(--hud-top) + 60px); }
+@media (max-width:1020px) {
+  .site-shell .top-menu { gap:3px; }
+  .site-shell .top-menu .menu-button { padding-inline:6px; }
+  #mars-mission { left:65px; width:165px; font-size:11px; padding:6px 8px; }
+  #mars-value { font-size:12px; }
+  #mars-sector { font-size:10px; }
+}
+@media (max-width:730px) {
+  .site-shell .top-menu { flex-wrap:wrap; justify-content:flex-end; height:auto; }
+  .top-menu .story-start svg { display:none; }
+  #mars-mission { left:8px; top:calc(var(--hud-top) + 46px); width:154px; }
+  #mars-map { width:min(22vw,21vh); }
+  .mars-actions button { font-size:13px; padding:11px 9px; }
+}
+@media (max-height:520px) and (min-width:560px) {
+  #mars-dialog[open] { width:min(820px,96vw); display:grid; grid-template-columns:38% 62%; align-items:stretch; }
+  #mars-orbit { height:100%; object-fit:cover; object-position:68% center; }
+  .mars-picture > div { inset:auto 0 0; padding:14px 6% 9px; transform:none; background:linear-gradient(transparent,#050c16ed); }
+  .mars-picture small { font-size:9px; }
+  #mars-title { margin:0; font-size:34px; }
+  .mars-body { padding:20px; }
+  #mars-subtitle { font-size:18px; padding-right:30px; }
+  #mars-info { font-size:13px; margin:8px 0 14px; }
+  .mars-actions button { font-size:13px; padding:10px 12px; }
+}
 #battle-dialog::backdrop { background: #070f1bd9; }
 #battle-dialog header, #battle-dialog .battle-row:not([hidden]), .battle-side {
   display: flex;
@@ -4028,6 +4091,10 @@ input {
             <span class="plus-icon" aria-hidden="true">+</span>
             <span>Training</span>
           </button>
+          <button class="menu-button story-start" id="story-start" type="button" aria-haspopup="dialog" aria-controls="mars-dialog">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.3"/><ellipse cx="10" cy="10" rx="10" ry="2.7" transform="rotate(-30 10 10)"/></svg>
+            <span>Сюжетная игра</span>
+          </button>
           <button class="menu-button ai-start-button" id="ai-start" type="button" title="Race and fight five AI pilots" aria-haspopup="dialog" aria-controls="multiplayer-dialog">
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m10 2 6 15-6-3-6 3 6-15Z"/><path d="M10 7v7"/></svg>
             <span>Race AI</span>
@@ -4177,7 +4244,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Battle, Race AI and multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Story, Battle, Race AI and multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -4221,6 +4288,10 @@ input {
         <div class="multiplayer-countdown" id="multiplayer-countdown" role="status" aria-live="polite" aria-atomic="true" hidden>
           <strong id="multiplayer-countdown-text">Waiting for another pilot</strong>
         </div>
+        <section id="mars-hud" hidden>
+          <div id="mars-mission"><small id="mars-sector"></small><div><span id="mars-task"></span><b id="mars-value"></b></div><i id="mars-bar"></i></div>
+          <canvas id="mars-map" width="280" height="280" aria-label="Схема станции. Белая стрелка — ваш корабль"></canvas>
+        </section>
         <section id="battle-hud" aria-label="Carrier hull and remaining bot launches" hidden>
           <div class="battle-side blue"><span>BLUE</span><b id="blue-hp"></b><small id="blue-bots"></small><i id="blue-meter"></i></div>
           <div class="battle-side red"><span>RED</span><b id="red-hp"></b><small id="red-bots"></small><i id="red-meter"></i></div>
@@ -4375,6 +4446,22 @@ input {
         </section>
       </main>
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+      <dialog id="mars-dialog" aria-labelledby="mars-title" aria-describedby="mars-info" lang="ru">
+        <div class="mars-picture">
+          <canvas id="mars-orbit" width="1120" height="440" aria-hidden="true"></canvas>
+          <div><small id="mars-chapter">Сюжетная игра</small><h2 id="mars-title">Марс</h2></div>
+        </div>
+        <button type="button" aria-label="Закрыть" id="mars-close">×</button>
+        <div class="mars-body">
+          <h3 id="mars-subtitle"></h3>
+          <p id="mars-info"></p>
+          <div class="mars-actions">
+            <button id="mars-go" type="button">Начать миссию</button>
+            <button id="mars-again" type="button" hidden>Заново</button>
+            <button id="mars-leave" type="button">В меню</button>
+          </div>
+        </div>
+      </dialog>
       <dialog id="battle-dialog" aria-labelledby="battle-title" aria-describedby="battle-text">
         <header><h2 id="battle-title">Battle</h2><span>6 vs 6</span>
           <button id="battle-close" type="button" aria-label="Close Battle">×</button>
@@ -7841,7 +7928,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const speedSteering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
   // Share the response across local play, server physics and prediction.
   // Keep the raw control axes unchanged for banking and network validation.
-  const steering = speedSteering * (course?.battle && !course.bot ? BATTLE_PLAYER_TURN_SCALE : 1);
+  const steering = speedSteering * (course?.battle && !course.station && !course.bot ? BATTLE_PLAYER_TURN_SCALE : 1);
   const yaw = course?.battle && Math.cos(state.pitch) < 0 ? -input.yaw : input.yaw;
   state.heading = (state.heading + yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
   state.pitch = flightPitch(state.pitch + input.pitch * 0.42 * dt * steering, course?.battle);
@@ -7870,7 +7957,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.altitude += (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel;
   if (course?.battle) {
     state.contactCooldown = Math.max(0, (state.contactCooldown ?? 0) - dt);
-    if (dt > 0) carrierContact(state, previous, dt);
+    if (dt > 0 && !course.station) carrierContact(state, previous, dt);
   } else if (state.altitude >= 4200) {
     state.altitude = 4200;
     state.verticalSpeed = Math.min(0, state.verticalSpeed);
@@ -10643,7 +10730,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
     if (battle) {
       context.save();
-      drawBattleSpace({ ctx: context, width, height, cameraPoint, perspective, ship, focal, battle, rearView, qualityLevel });
+      const drawSpace = battle.mars?.draw ?? drawBattleSpace;
+      drawSpace({ ctx: context, width, height, middleY, cameraPoint, perspective, ship, focal, battle, rearView, qualityLevel });
       context.restore();
     }
     if (drawScenery && !multiplayer && !racingAI) {
@@ -11187,6 +11275,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     function visibleScenePoint(x, y, z, reuseRay = false) {
+      if (battle?.mars) return !battle.mars.trace(ship, {x,y,z}, 0, battle.coreHp <= 0);
       if (battle) return !battleTrace(ship, {x,y,z});
       if (multiplayer) return visibleTubePoint(x, y, z, reuseRay);
       const distance = Math.hypot(x - ship.x, z - ship.z);
@@ -11374,7 +11463,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       gates.push({ gate, index, screen });
     }
     function addPickup(gate, repair) {
-      if (repair && !isCourseObjectInBounds(gate, multiplayer)) return;
+      if (repair && !battle?.mars && !isCourseObjectInBounds(gate, multiplayer)) return;
       const armed = gate.kind === 'mine' && armedMines.includes(gate.id);
       const centre = cameraPoint(gate.x, gate.y, gate.z);
       const { depth } = centre;
@@ -11686,7 +11775,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     addCraft(ownCraft, null, true);
     let lockedCentre;
     let lockRadius = 80;
-    if (battle && !rearView && lockedTargetId) {
+    if (battle?.mars && !rearView && lockedTargetId === battle.mars.core.id) {
+      const core = battle.mars.core;
+      lockedCentre = cameraPoint(core.x, core.y, core.z);
+      lockRadius = core.radius;
+    } else if (battle && !battle.mars && !rearView && lockedTargetId) {
       for (const carrier of BATTLE_CARRIERS) {
         const core = carrier.targets.find(target => target.id === lockedTargetId);
         if (!core) continue;
@@ -12264,6 +12357,9 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.restore();
     }
 
+    if (battle?.mars && !rearView) {
+      battle.mars.guide({ctx: context,width,height,middleY,focal,sinRoll,cosRoll,cameraPoint,ship,battle});
+    }
     if (battle && !rearView && drawIndicators) {
       drawIndicators(battleIndicators({width,height,middleY,focal,sinRoll,cosRoll,
         cameraPoint,battle,pilots:remotePilots}));
@@ -15890,7 +15986,7 @@ function battleSnapshot(battle, id) {
   };
 }
 
-return {createBattle, restartBattle, joinBattle, leaveBattle, stepBattle, battleSnapshot};
+return {createBattle, restartBattle, joinBattle, leaveBattle, intercept, stepBattle, battleSnapshot};
 })();
 
 const battleNetwork = (() => {
@@ -16373,8 +16469,1607 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
 return {predictBattleFlight, createBattleMode};
 })();
 
+const marsWorldModule = (() => {
+// All coordinates are metres. The positive z axis points down the launch
+// corridor. Consecutive cells share an opening the size of the smaller face.
+const MARS_SECTORS = [
+  { id:0, name:'Стыковочный ангар',     x0:-2000, x1:2000, z0:-2000, z1:2000, h:950 },
+  { id:1, name:'Переход 01',           x0: -700, x1: 700, z0: 2000, z1:4600, h:550 },
+  { id:2, name:'Распределительный узел', x0:-2200, x1:2200, z0: 4600, z1:9000, h:1100 },
+  { id:3, name:'Переход 02',           x0: 2200, x1:5400, z0: 6100, z1:7500, h:550 },
+  { id:4, name:'Реакторный зал',        x0: 5400, x1:9800, z0: 4600, z1:9000, h:1200 },
+  { id:5, name:'Выходной шлюз',         x0: 6900, x1:8300, z0: 9000, z1:11600, h:550 },
+];
+const MARS_CORE = { x:9280, y:0, altitude:0, z:6800, radius:360, id:'reactor' };
+
+function marsSector(p) {
+  const h = Math.abs(p.altitude ?? p.y ?? 0);
+  for (const cell of MARS_SECTORS) {
+    if (p.x >= cell.x0 && p.x <= cell.x1 && p.z >= cell.z0 && p.z <= cell.z1 && h <= cell.h) return cell.id;
+  }
+  return -1;
+}
+
+const exit = MARS_SECTORS[5];
+// Build the wall rectangles once. An opening is a genuine hole, so the
+// passage between cells has no invisible end plane, even for a large craft.
+function hull(open) {
+  const walls = [];
+  const cells = MARS_SECTORS.slice(0, open ? 6 : 5).map(c => ({
+    lo:[c.x0, -c.h, c.z0], hi:[c.x1, c.h, c.z1],
+  }));
+  for (const cell of cells) {
+    for (let a = 0; a < 3; a++) for (const sign of [-1,1]) {
+      const u = (a + 1) % 3, v = (a + 2) % 3;
+      const plane = sign > 0 ? cell.lo[a] : cell.hi[a];
+      if (a === 2 && plane === exit.z1) continue;
+      function panel(l,r,b,t) {
+        if (r <= l || t <= b) return;
+        const lo = [], hi = [];
+        lo[a] = hi[a] = plane;
+        lo[u] = l; hi[u] = r; lo[v] = b; hi[v] = t;
+        walls.push({ lo, hi, a, u, v, sign });
+      }
+      const l = cell.lo[u], r = cell.hi[u], b = cell.lo[v], t = cell.hi[v];
+      const adjacent = cells.find(other => (sign > 0 ? other.hi[a] : other.lo[a]) === plane
+        && other.lo[u] < r && other.hi[u] > l && other.lo[v] < t && other.hi[v] > b);
+      if (!adjacent) panel(l,r,b,t);
+      else {
+        const left = Math.max(l, adjacent.lo[u]), right = Math.min(r, adjacent.hi[u]);
+        panel(l,left,b,t);
+        panel(right,r,b,t);
+        panel(left,right,b,Math.max(b,adjacent.lo[v]));
+        panel(left,right,Math.min(t,adjacent.hi[v]),t);
+      }
+    }
+  }
+  return walls;
+}
+const sealedHull = hull(false), openHull = hull(true);
+
+// The nearest point of a rectangle changes formula at most four times:
+// once per edge crossing. On each interval the squared separation is a
+// quadratic. This catches a wing grazing the rounded lip of a doorway
+// without blocking a legal diagonal approach through the opening.
+function sphereHit(p, d, radius, wall, limit) {
+  const {lo, hi, a, u, v, sign} = wall;
+  const breaks = [0,limit];
+  for (const i of [u,v]) {
+    if (!d[i]) continue;
+    const enter = (lo[i]-p[i])/d[i], leave = (hi[i]-p[i])/d[i];
+    if (enter > 0 && enter < limit) breaks.push(enter);
+    if (leave > 0 && leave < limit) breaks.push(leave);
+  }
+  if (breaks.length > 2) breaks.sort((a,b) => a-b);
+  for (let j = 1; j < breaks.length; j++) {
+    const begin = breaks[j-1], end = breaks[j];
+    const mid = (begin+end)/2;
+    let speed2 = 0, dot = 0, gap = -radius*radius;
+    for (let i = 0; i < 3; i++) {
+      const f = p[i]+d[i]*mid;
+      if (i !== a && f > lo[i] && f < hi[i]) continue;
+      const offset = p[i] - (f <= lo[i] ? lo[i] : hi[i]);
+      speed2 += d[i]*d[i];
+      dot += offset*d[i];
+      gap += offset*offset;
+    }
+    let t;
+    if (begin === 0 && gap < -1e-6) t = 0;
+    else {
+      const discriminant = dot*dot - speed2*gap;
+      if (!speed2 || discriminant <= 0) continue;
+      t = (-dot - Math.sqrt(discriminant)) / speed2;
+      if (t < begin - 1e-9 || t > end + 1e-9) continue;
+      t = Math.max(begin,Math.min(end,t));
+    }
+    const n = [], q = [];
+    for (let i = 0; i < 3; i++) {
+      const x = p[i]+d[i]*t;
+      q[i] = Math.max(lo[i],Math.min(hi[i],x));
+      n[i] = x - q[i];
+    }
+    const length = Math.hypot(...n);
+    if (length < 1e-8) n[a] = sign;
+    else for (let i = 0; i < 3; i++) n[i] /= length;
+    return {t, x:q[0]+radius*n[0], y:q[1]+radius*n[1], z:q[2]+radius*n[2], nx:n[0],ny:n[1],nz:n[2]};
+  }
+  return null;
+}
+
+// Trace only the hull. The reactor has its own damage and collision rules.
+function marsTrace(from, to, radius = 0, open = false) {
+  const p = [from.x,from.altitude ?? from.y ?? 0,from.z];
+  const b = [to.x,to.altitude ?? to.y ?? 0,to.z];
+  const d = [b[0]-p[0],b[1]-p[1],b[2]-p[2]];
+  const low = [], high = [];
+  for (let i = 0; i < 3; i++) {
+    low[i] = Math.min(p[i],b[i]) - radius;
+    high[i] = Math.max(p[i],b[i]) + radius;
+  }
+  let hit = null;
+  for (const wall of open ? openHull : sealedHull) {
+    const {lo,hi,a,u,v,sign} = wall;
+    if (high[0] < lo[0] || high[1] < lo[1] || high[2] < lo[2]
+      || low[0] > hi[0] || low[1] > hi[1] || low[2] > hi[2]) continue;
+    if (radius > 0) {
+      const contact = sphereHit(p,d,radius,wall,hit?.t ?? 1);
+      if (contact) hit = contact;
+      continue;
+    }
+    // Inexpensive line of sight for lasers, locks and distant pilots.
+    if (!d[a]) continue;
+    const t = (lo[a]-p[a])/d[a];
+    if (t < 0 || t > (hit?.t ?? 1) || (t === 0 && d[a]*sign > 0)) continue;
+    const x = p[u]+d[u]*t, y = p[v]+d[v]*t;
+    if (x < lo[u] || x > hi[u] || y < lo[v] || y > hi[v]) continue;
+    hit = { t, x:p[0]+d[0]*t, y:p[1]+d[1]*t, z:p[2]+d[2]*t,
+      nx:a===0 ? sign : 0, ny:a===1 ? sign : 0, nz:a===2 ? sign : 0 };
+  }
+  return hit;
+}
+
+function point(x,z,y = 0) { return { x, z, altitude:y, y }; }
+const hub = point(0,6800), reactorRoom = point(7600,6800);
+const egress = point(7600,exit.z1 + 1000);
+const approach = { 0:point(0,1450), 2:hub, 4:reactorRoom };
+const clearance = 110;
+
+// The wreck remains solid. From behind it, move alongside the casing first.
+function wreckInWay(p, goal) {
+  const x = p.x-MARS_CORE.x, y = p.altitude ?? p.y ?? 0, z = p.z-MARS_CORE.z;
+  const dx = goal.x-p.x, dz = goal.z-p.z;
+  const towards = y*y-x*dx-z*dz;
+  if (towards <= 0) return false;
+  const t = Math.min(1,towards/(dx*dx+y*y+dz*dz));
+  return Math.hypot(x+dx*t, y*(1-t), z+dz*t) < MARS_CORE.radius+clearance;
+}
+
+function marsWaypoint(p, open = false) {
+  const sector = marsSector(p);
+  if (sector < 0) return open ? egress : MARS_CORE;
+  if (sector >= 4 && !open) return MARS_CORE;
+  const dest = sector < 2 ? hub : sector < 4 ? (open ? reactorRoom : MARS_CORE) : egress;
+  // Give the player a straight approach from the wide room if the direct
+  // line cuts a door post. Inside the tube its own centreline leads out.
+  if (approach[sector] && (marsTrace(p,dest,clearance,open) || (sector === 4 && wreckInWay(p,dest)))) {
+    if (sector === 4 && wreckInWay(p,reactorRoom)) {
+      return point(p.x, MARS_CORE.z + (p.z < MARS_CORE.z ? -900 : 900), p.altitude ?? p.y);
+    }
+    return approach[sector];
+  }
+  return dest;
+}
+
+return {MARS_SECTORS, MARS_CORE, marsSector, marsTrace, marsWaypoint};
+})();
+
+const marsSkyModule = (() => {
+// The briefing and the sky share one baked, sunlit hemisphere. Its surface
+// coordinates are anchored to the stars, not to the cockpit or a window.
+const size = 768, half = size / 2, radius = 345;
+const skyLayers = new WeakMap();
+const angularScale = Math.tan(32 * Math.PI / 180);
+let texture, retryAt = 0;
+const unit = x => Math.max(0, Math.min(1, x));
+function seedRandom(state) {
+  return () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+function surface(w, h) {
+  if (performance.now() < retryAt) return;
+  let canvas;
+  try {
+    if (typeof OffscreenCanvas === 'function') canvas = new OffscreenCanvas(w, h);
+    else if (typeof document !== 'undefined') {
+      canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    } else return;
+    const paint = canvas.getContext('2d');
+    const image = paint.createImageData(w, h);
+    return { canvas, image, paint, pixels: new Uint32Array(image.data.buffer) };
+  } catch {
+    if (canvas) canvas.width = 0;
+    retryAt = performance.now() + 3000;
+  }
+}
+
+function bakeMars() {
+  if (texture) return texture;
+  const tile = surface(size, size);
+  if (!tile) return;
+  const random = seedRandom(57731);
+  const grid = Float32Array.from({ length: 65536 }, () => random() - .5);
+  function noise(x, y) {
+    const i = Math.floor(x), j = Math.floor(y);
+    const k = (i + 256 * j) & 65535;
+    const u = x - i, v = y - j;
+    const a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+    return (grid[k] * (1 - a) + grid[(k + 1) & 65535] * a) * (1 - b)
+      + (grid[(k + 256) & 65535] * (1 - a) + grid[(k + 257) & 65535] * a) * b;
+  }
+  // Model crater bowls in local tangent planes. The farther a crater
+  // lies from the sub-orbital point, the narrower its projected outline.
+  const relief = new Float32Array(size * size);
+  for (let i = 0; i < 1850; i++) {
+    const phi = random() * Math.PI * 2;
+    const dx = Math.cos(phi), dy = Math.sin(phi);
+    const d = Math.sqrt(random()) * .974;
+    const cx = half + d * dx * radius, cy = half + d * dy * radius;
+    const scale = 1 / Math.sqrt(1 - d * d);
+    const r = 1.2 + 14 * random() ** 7 * random();
+    const depth = (.24 + .6 * random()) * Math.sqrt(r);
+    for (let y = Math.floor(cy - 1.35 * r); y <= cy + 1.35 * r; y++) {
+      for (let x = Math.floor(cx - 1.35 * r); x <= cx + 1.35 * r; x++) {
+        const u = ((x - cx) * dx + (y - cy) * dy) * scale;
+        const v = (y - cy) * dx - (x - cx) * dy;
+        const t = Math.sqrt(u * u + v * v) / r;
+        if (t < 1.35) relief[y * size + x] += depth * (.48 * unit(1 - Math.abs(t - .95) * 3.4) - unit((.92 - t) * 2.4));
+      }
+    }
+  }
+  const rgba = tile.image.data;
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = (i + .5 - half) / radius, y = (j + .5 - half) / radius;
+    const r2 = x * x + y * y;
+    if (r2 > 1.23) continue;
+    const k = j * size + i, p = k * 4;
+    const z = Math.sqrt(Math.max(0, 1 - r2));
+    const sun = x * .734 - y * .516 + z * .442;
+    const daylight = unit(sun * 2.2 + .27);
+    if (r2 > 1) {
+      const d = r2 - 1;
+      rgba[p] = 150 + 105 * daylight;
+      rgba[p + 1] = 151 + 32 * daylight;
+      rgba[p + 2] = 255 - 117 * daylight;
+      rgba[p + 3] = (daylight + .06) * (152 * Math.exp(-d * 105) + 40 * Math.exp(-d * 18));
+      continue;
+    }
+
+    const stretch = 2 / (1 + z);
+    const a = (x + .18 * y) * stretch, b = (y - .18 * x) * stretch;
+    const u = a + .21 * noise(a * 4, b * 3) + .055 * noise(a * 22, b * 16);
+    const v = b + .14 * noise(b * 3, a * 4) + .046 * noise(a * 19, b * 24);
+    const plains = noise(u * 2.6 + 12, v * 3.8) + .56 * noise(u * 6.7, v * 9.6) + .28 * noise(u * 17, v * 33);
+    const ridges = noise(u * 30, v * 51) + .56 * noise(u * 73, v * 108) + .4 * noise(a * 230, b * 180);
+    const dust = unit(.65 + 2.1 * plains + .34 * ridges);
+    const grain = random() - .5;
+    // A branching, faulted canyon and a parallel shelf across the equator.
+    const seam = b - .065 + .042 * Math.sin(a * 8) + .018 * noise(a * 12, b * 9)
+      + .014 * noise(a * 54, b * 72) + .005 * grain;
+    const length = unit((.64 - Math.abs(a - .11)) * 6);
+    const wall = Math.min(Math.abs(seam), Math.abs(seam + .043 + a * .056) * 1.8,
+      Math.abs(seam - .028 + (a - .18) * .21) * 2.5);
+    const fault = unit(1 - wall * 43) * length;
+    const ridge = unit(1 - Math.abs(seam + .027) * 77) * length;
+    const ice = unit((Math.abs(.94 * y - .132 * x - .298 * z) + ridges * .023 + .04 * plains - .962) * 45);
+    const pit = relief[k];
+    const slope = (relief[k + 1] - relief[k - 1]) - .68 * (relief[k + size] - relief[k - size]);
+    const albedo = .71 + .32 * dust + .16 * plains + .14 * ridges + .06 * grain
+      - .55 * fault + .18 * ridge + .042 * pit - .18 * slope;
+    const light = Math.sqrt(unit((sun + .055) * .96)) * albedo;
+    const limb = (.84 * Math.exp(-z * 18) + .19 * Math.exp(-z * 4)) * (.04 + daylight);
+    const twilight = unit((sun + .26) * 3.8);
+    rgba[p] = 6 + 43 * twilight + light * (197 - 15 * ice) + limb * 132;
+    rgba[p + 1] = 11 + 12 * twilight + light * (73 + 32 * dust + 109 * ice) + limb * 151;
+    rgba[p + 2] = 23 - 6 * twilight + light * (28 + 17 * dust + 181 * ice) + limb * 179;
+    rgba[p + 3] = 255;
+  }
+  tile.paint.putImageData(tile.image, 0, 0);
+  texture = { canvas: tile.canvas, pixels: tile.pixels };
+  return texture;
+}
+
+function fallback(ctx, x, y, r) {
+  ctx.save();
+  const color = ctx.createRadialGradient(x + r * .59, y - r * .48, 0, x + r * .59, y - r * .48, r * 1.62);
+  color.addColorStop(0, '#ffb376');
+  color.addColorStop(.49, '#ae4223');
+  color.addColorStop(.75, '#281522');
+  color.addColorStop(1, '#060c17');
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawMars(ctx, x, y, r) {
+  if (!(r > 0)) return;
+  const map = bakeMars();
+  if (!map) return fallback(ctx, x, y, r);
+  const side = r * half / radius;
+  ctx.drawImage(map.canvas, x - side, y - side, side * 2, side * 2);
+}
+
+const randomStar = seedRandom(871);
+const stars = Array.from({ length: 2800 }, (_, i) => {
+  const phi = randomStar() * Math.PI * 2, y = randomStar() * 2 - 1;
+  const radial = Math.sqrt(1 - y * y);
+  return { x: Math.sin(phi) * radial, y, z: Math.cos(phi) * radial,
+    size: i % 46 ? .45 + randomStar() * .85 : 1.75,
+    color: ['#b2d6ff', '#5b7ba3', '#e4ecff', '#829cbe', '#ffce9c'][i % 5] };
+});
+const azimuth = Math.atan2(-.54, 1), elevation = Math.atan2(.13, Math.hypot(1, .54));
+const sa = Math.sin(azimuth), ca = Math.cos(azimuth), se = Math.sin(elevation), ce = Math.cos(elevation);
+
+// Project the baked disk onto the same rays as the stars. A sprite centred
+// on the planet's projected origin would slide at the viewport's edges.
+function drawMarsSky({ ctx, width, height, ship, cameraPoint, perspective, focal, rearView = false }) {
+  if (!(width > 0 && height > 0 && focal > 0)) return;
+  const reach = Math.max(width, height);
+  const cx = width * .5, cy = height * (rearView ? .5 : .45);
+  ctx.fillStyle = '#020710';
+  ctx.fillRect(cx - reach, cy - reach, reach * 2, reach * 2);
+  const point = {}, screen = {};
+  const count = rearView ? 650 : width < 760 ? 1850 : stars.length;
+  for (let i = 0; i < count; i++) {
+    const star = stars[i];
+    cameraPoint(ship.x + star.x, ship.altitude + star.y, ship.z + star.z, point);
+    if (point.depth < .05 || Math.abs(point.side) * focal > reach * point.depth
+      || Math.abs(point.up) * focal > reach * point.depth) continue;
+    perspective(point, screen);
+    const d = star.size;
+    ctx.fillStyle = star.color;
+    ctx.fillRect(screen.x - d / 2, screen.y - d / 2, d, d);
+    if (d > 1.5 && !rearView) {
+      ctx.fillStyle = '#a4cfff77';
+      ctx.fillRect(screen.x - 3, screen.y - .3, 6, .6);
+      ctx.fillRect(screen.x - .3, screen.y - 3, .6, 6);
+    }
+  }
+
+  const roll = ship.bank || 0, cr = Math.cos(roll), sr = Math.sin(roll);
+  function axis(x, y, z) {
+    cameraPoint(ship.x + x, ship.altitude + y, ship.z + z, point);
+    return { x: cr * point.side + sr * point.up, y: sr * point.side - cr * point.up, z: point.depth };
+  }
+  const normal = axis(sa * ce, se, ca * ce);
+  const extent = angularScale * half / radius;
+  if (normal.z < Math.cos(Math.atan(extent) + Math.atan(Math.hypot(cx, height - cy) / focal))) return;
+  const scale = Math.min(1, (rearView ? 300 : 850) / reach);
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  const map = bakeMars();
+  let layer = skyLayers.get(ctx);
+  if (map && (!layer || layer.canvas.width !== w || layer.canvas.height !== h)) {
+    if (layer) layer.canvas.width = 0;
+    layer = surface(w, h);
+    if (layer) skyLayers.set(ctx, layer);
+    else skyLayers.delete(ctx);
+  }
+  // Cancel the parent's bank because it was already applied to the rays.
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-roll);
+  if (!layer || !map) {
+    if (normal.z > .08) fallback(ctx, focal * normal.x / normal.z, focal * normal.y / normal.z, focal * angularScale / normal.z);
+    ctx.restore();
+    return;
+  }
+  const key = [ship.heading, ship.pitch, roll, focal, width, height, rearView].join('|');
+  if (key !== layer.key) {
+    const right = axis(ca, 0, -sa), down = axis(sa * se, -ce, ca * se);
+    const dx = width / (w * focal), dy = height / (h * focal);
+    const pixels = layer.pixels, source = map.pixels;
+    pixels.fill(0);
+    for (let j = 0; j < h; j++) {
+      const y = (j + .5) * dy - cy / focal;
+      const dot = normal.z + normal.y * y;
+      const u = right.z + right.y * y, v = down.z + down.y * y;
+      let idx = w * j;
+      for (let i = 0; i < w; i++, idx++) {
+        const x = (i + .5) * dx - cx / focal;
+        const d = dot + normal.x * x;
+        if (d < .8) continue;
+        const k = radius / (angularScale * d);
+        const a = half + (u + right.x * x) * k, b = half + (v + down.x * x) * k;
+        if (a < 0 || a >= size || b < 0 || b >= size) continue;
+        pixels[idx] = source[(b | 0) * size + (a | 0)];
+      }
+    }
+    layer.paint.putImageData(layer.image, 0, 0);
+    layer.key = key;
+  }
+  ctx.drawImage(layer.canvas, -cx, -cy, width, height);
+  ctx.restore();
+}
+
+// Orbital establishing shot. Keep the action clear of the title on the left.
+function drawMarsOrbit(ctx,width,height,seconds=-1) {
+  ctx.save(); ctx.scale(width/1120,height/440);
+  const g=ctx.createLinearGradient(0,0,1120,260);
+  g.addColorStop(0,'#040910');g.addColorStop(.56,'#0d1928');g.addColorStop(1,'#52241e');
+  ctx.fillStyle=g;ctx.fillRect(0,0,1120,440);
+  const random=seedRandom(1701);
+  for(let j=0;j<855;j++) {
+    const size=.5+random()**4*2;
+    ctx.fillStyle=['#bbdcff88','#fcaf84aa','#ffffff99','#7dccff77'][j%4];
+    ctx.fillRect(random()*1120,random()*440,size,size);
+  }
+  drawMars(ctx,1050,386,490);
+  ctx.translate(731,215);ctx.rotate(-.31);
+  const t=Math.max(0,seconds);
+  function box(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
+  function beam(x,y,w,h) {
+    const shade=ctx.createLinearGradient(0,y,0,y+h);
+    ['#ffcf9f','#8b8587','#334255','#132231','#050a14'].forEach((c,i)=>shade.addColorStop(i*.25,c));
+    box(x,y,w,h,shade);
+    for(let i=x+9;i<x+w-6;i+=13) box(i,y,2,h,'#040b147a');
+  }
+  function ring(near) {
+    const start=near?0:Math.PI;
+    for(let row=0;row<4;row++) {
+      ctx.beginPath();ctx.ellipse(0,15-row*6,151,54,0,start,start+Math.PI);
+      ctx.lineWidth=row===3?11:15;ctx.strokeStyle=['#050914','#14202b','#303b4c','#777c7f'][row];ctx.stroke();
+    }
+    for(let i=0;i<66;i++) {
+      const a=start+i*Math.PI/66, x=151*Math.cos(a),y=54*Math.sin(a);
+      box(x-2,y,5,17,'#070f1e');
+      if(i%3)box(x-2,y+4,4,3,i%6===1?'#ff9d48':'#abf5ff');
+    }
+  }
+  ctx.save();
+  ctx.globalAlpha=Math.max(0,1-t*2);
+  beam(-268,-6,536,17);
+  for(const d of [-1,1]) {
+    ctx.save();ctx.scale(d,1);ctx.transform(1,0,.14,1,0,0);
+    for(let k=0;k<3;k++) {
+      const left=176+33*k;
+      box(left,-74,31,151,'#9b8070');
+      for(let m=0;m<12;m++) box(left+1,-73+m*12.45,29,11.5,m%3?'#122339':'#20354e');
+      beam(left,-5,32,10);
+      box(left+15,-73,1,148,'#c7925c99');
+    }
+    ctx.restore();
+  }
+  ring(false);
+  box(-10,-112,20,223,'#131b24');
+  for(let i=0;i<5;i++) {
+    const start=-91+i*32;
+    beam(-32,start,64,32);
+    beam(-42,start,84,7);
+    for(let j=0;j<9;j++)box(-28+j*6.5,start+9,4,4,j%3?'#a3e5fd':'#102635');
+  }
+  for(const d of [-1,1]) {
+    box(-3,d*134-46,6,90,'#040c16');
+    box(-1,d*134-46,1,90,'#bdac9e');
+    for(let k=0;k<3;k++) beam(-24+k*4,d*(102+k*13),48-k*8,13);
+    box(-3,d*179,6,5,'#ff4c31');
+  }
+  beam(-73,-20,146,46);beam(-87,-15,174,10);
+  ring(true);
+  ctx.restore();
+  if(t>0) {
+    ctx.globalAlpha=Math.min(1,Math.max(0,3.5-t));
+    for(let i=0;i<115;i++) {
+      const a=random()*Math.PI*2, r=20+(110+random()*240)*Math.log1p(t*1.7);
+      ctx.save();ctx.rotate(a);ctx.translate(r,0);ctx.rotate(t*i);
+      box(-4,-2,random()*17,random()*6,i%3?'#ff9b48':'#131824');
+      ctx.restore();
+    }
+    const size=90+Math.min(270,t*400);
+    const flash=ctx.createRadialGradient(0,0,0,0,0,size);
+    flash.addColorStop(0,'#fff');flash.addColorStop(.146,'#fff8b8');flash.addColorStop(.38,'#ff8a23e0');flash.addColorStop(1,'#ff381700');
+    ctx.globalAlpha=Math.max(0,1-t*.37);
+    box(-size,-size,2*size,2*size,flash);
+    ctx.beginPath();ctx.ellipse(0,0,t*490,t*129,0,0,Math.PI*2);
+    ctx.lineWidth=6;ctx.strokeStyle='#ffe4ab';ctx.stroke();
+  }
+  ctx.restore();
+}
+
+
+return {drawMars, drawMarsSky, drawMarsOrbit};
+})();
+
+const marsArtModule = (() => {
+const { MARS_SECTORS, MARS_CORE, marsSector, marsTrace, marsWaypoint } = marsWorldModule;
+const { drawMarsSky } = marsSkyModule;
+// The station has one material atlas. Stencil markings, recessed lamps and
+// service panels are baked once; neither view needs individual light draws.
+function stationAtlas() {
+  const atlas = document.createElement('canvas');
+  atlas.width = atlas.height = 2048;
+  const c = atlas.getContext('2d');
+  const box = (x,y,w,h,color) => { c.fillStyle=color; c.fillRect(x,y,w,h); };
+  function ramp(y,h,colors,horizontal=false) {
+    const g = horizontal ? c.createLinearGradient(y,0,y+h,0) : c.createLinearGradient(0,y,0,y+h);
+    colors.forEach((v,i) => g.addColorStop(i/(colors.length-1),v));
+    return g;
+  }
+  function steel(x,y,w,h,light=false) {
+    box(x,y,w,h,'#060d16');
+    box(x+2,y+2,w-4,h-4,light?'#9aafbd':'#607585');
+    box(x+3,y+5,w-6,h-8,ramp(y,h,light?['#778e9e','#526779','#35445b']:['#41556b','#2a3d51','#192636']));
+    box(x+6,y+h-9,w-12,3,'#121d2a');
+    if (w>44 && h>42) for (const a of [x+9,x+w-14]) for (const b of [y+10,y+h-16]) {
+      box(a,b,5,6,'#96b0c444'); box(a,b,5,4,'#0e1927');
+    }
+  }
+  function cut(x,y,w,h,r,color) {
+    c.beginPath(); c.moveTo(x+r,y); c.lineTo(x+w-r,y); c.lineTo(x+w,y+r);
+    c.lineTo(x+w,y+h-r); c.lineTo(x+w-r,y+h); c.lineTo(x+r,y+h);
+    c.lineTo(x,y+h-r); c.lineTo(x,y+r); c.closePath(); c.fillStyle=color; c.fill();
+  }
+  function lamp(x,y,w,h,color='#6adeff') {
+    box(x-4,y-4,w+8,h+8,'#030811');
+    c.save(); c.shadowBlur=32; c.shadowColor=color;
+    box(x,y,w,h,color); c.shadowBlur=10;
+    box(x+w*.06,y+h*.19,w*.88,h*.62,'#fff'); c.restore();
+  }
+  function vent(x,y,w,h) {
+    box(x,y,w,h,'#08121f');
+    for (let i=4;i<h-4;i+=10) {
+      box(x+5,y+i,w-10,5,'#273749'); box(x+6,y+i,w-12,1,'#677887');
+    }
+  }
+  function stripe(x,y,w,h) {
+    box(x,y,w,h,'#131b23');
+    c.save(); c.beginPath(); c.rect(x,y,w,h); c.clip(); c.translate(x,y); c.transform(1,0,-.6,1,0,0);
+    for(let i=0;i<w+h;i+=32) box(i,0,16,h,'#e99b40');
+    c.restore();
+  }
+  function text(s,x,y,size,color='#edf5f2',width=430) {
+    c.font='900 '+size+'px Arial, sans-serif'; c.textAlign='center'; c.fillStyle=color; c.fillText(s,x,y,width);
+  }
+  function tile(id,paint) {
+    c.save(); c.translate(id%4*512,Math.floor(id/4)*512);
+    c.beginPath(); c.rect(0,0,512,512); c.clip();
+    box(0,0,512,512,'#0a131f');
+    paint();
+    const shade=ramp(0,512,['#000816b0','#00163000','#00163000','#00091690']);
+    box(0,0,512,512,shade);
+    box(0,0,512,512,ramp(0,512,['#00112561','#00112500','#00112500','#00112561'],true));
+    c.restore();
+  }
+  const amber='#ff993b', mint='#49ffca', red='#ff4433';
+  function column(x) {
+    box(x,0,48,512,ramp(x,48,['#070d14','#384b59','#455b6c','#101927','#020813'],true));
+    for(const y of [2,392]) steel(x+1,y,45,114);
+    for(const y of [120,330]) stripe(x+5,y,33,18);
+    lamp(x+18,158,8,148);
+  }
+  for(let i=0;i<=4;i++) tile(i,()=>{
+    for(let j=0;j<4;j++) {
+      steel(j*128,0,127,70); steel(j*128,411,127,101);
+      vent(j*128+10,432,108,48);
+    }
+    for(let j=0;j<2;j++) {
+      steel(46+j*210,72,209,326);
+      lamp(86+j*210,55,134,9);
+      lamp(128+j*210,419,66,5,amber);
+    }
+    cut(55,87,402,306,34,'#697c88');
+    cut(56,86,400,304,34,'#101c2c');
+    cut(66,97,380,280,30,'#030b15');
+    if (i===1) {
+      cut(74,105,364,262,25,'#000');
+      c.save(); c.clip(); c.clearRect(68,101,374,278);
+      box(72,105,370,265,ramp(100,270,['#6cbee31f','#050e1b05','#43709b36']));
+      for(const x of [142,360]) {
+        box(x,94,11,300,'#081526'); box(x+9,94,2,300,'#8cb0c2');
+      }
+      c.restore();
+    } else if (i===0) {
+      for(let j=0;j<7;j++) {
+        const x=88+j*50;
+        box(x,102,36,253,ramp(x,36,['#111b27',j===1||j===2?'#dc7950':'#708da0','#354559','#080d13'],true));
+        for (const y of [126,291]) steel(x-2,y,40,24);
+      }
+      for (const y of [168,269]) steel(67,y,378,19);
+      steel(101,187,310,82,true); vent(118,198,173,56);
+      for(const x of [313,334,355]) lamp(x,218,11,12,x===313?red:mint);
+    } else {
+      const id=i-2;
+      const color=['#b54b25','#176693','#a62c27'][id];
+      cut(71,104,370,266,27,ramp(104,266,[color,color,'#1a2635']));
+      c.save(); c.translate(256,248); c.scale(1,.77);
+      text(['A 01','B 02','C 03'][id],0,48,152,'#ffefdc',315); c.restore();
+      text(['D O C K','T R A N S I T    ▸','R E A C T O R'][id],256,333,32);
+      for(const x of [135,353]) stripe(x,118,28,18);
+      lamp(202,116,108,6,id===2?red:amber);
+    }
+    column(0); column(464);
+  });
+  for (const id of [5,6,7,8,9,10]) tile(id,()=>{
+    for(let j=0;j<4;j++) for(let k=0;k<4;k++) steel(j*128,k*128,128,128,(j+k)%5===0);
+    for(const x of [2,453]) {
+      box(x,0,57,512,'#060e1b');
+      for(const y of [5,134,263,392]) {
+        vent(x+2,y,53,110);
+        if (id!==5) lamp(x+23,y+12,9,80,id===10?mint:id===8?amber:'#6bdfff');
+      }
+    }
+    if (id===5) {
+      for (const x of [76,425]) box(x,0,8,512,'#92a5b5');
+      for (const y of [96,352]) stripe(184,y,144,16);
+    } else if (id===6 || id===10) {
+      for (const x of [81,418]) {
+        box(x,0,12,512,id===6?'#e29b4b':mint);
+        for (let i=0;i<512;i+=64) box(x-5,i,22,6,'#abb7b9');
+      }
+      for (const y of [80,300]) {
+        c.beginPath(); c.moveTo(156,y+98); c.lineTo(256,y); c.lineTo(356,y+98);
+        c.lineWidth=23; c.strokeStyle=id===6?'#ffc77b':mint; c.stroke();
+      }
+    } else if (id===7 || id===9) {
+      for(const x of [100,331]) {
+        steel(x,0,80,512);
+        for(let i=0;i<4;i++) lamp(x+27,i*128+17,26,95);
+      }
+      vent(199,0,114,512);
+    } else {
+      for(const y of [22,407]) {
+        steel(16,y,480,86,true); lamp(74,y+35,355,15);
+      }
+      cut(54,138,404,236,26,'#132536'); vent(78,166,356,178);
+      for(let i=0;i<2;i++) {
+        const y=222+i*31;
+        box(0,y,512,28,ramp(y,28,['#251f25','#cc7956','#73371f','#150f17']));
+      }
+      for(const x of [0,454]) column(x);
+    }
+  });
+  tile(11,()=>{
+    for(let i=0;i<2;i++) for(let j=0;j<3;j++) steel(i*256,j*171,256,171,true);
+    for(const x of [20,468]) for(let i=0;i<7;i++) lamp(x,24+i*68,23,46,red);
+    for(const y of [60,420]) stripe(60,y,392,30);
+    cut(61,160,390,195,24,'#0b1621');
+    text('EXIT',256,253,90); text('L O C K E D',256,313,32,'#ff806b');
+    lamp(154,180,204,8,red);
+  });
+  for(let i=12;i<=14;i++) tile(i,()=>{
+    steel(0,0,512,512);
+    const col=i===14?mint:i===13?red:amber;
+    for (const x of [0,406]) {
+      steel(x,0,106,512,true); vent(x+12,50,82,283); stripe(x+9,367,88,65);
+    }
+    cut(111,54,290,360,26,'#070f19');
+    c.save(); c.scale(1,3);
+    text(['TRANSIT','REACTOR','EXIT'][i-12],256,99,53,col,252);
+    c.restore();
+    lamp(116,421,280,31,col);
+  });
+  tile(15,()=>{
+    steel(0,0,512,512);
+    for(let i=0;i<6;i++) {
+      const y=12+82*i;
+      steel(5,y,500,73); lamp(30,y+24,452,22,i%2===0?'#91edff':'#ff9244');
+    }
+  });
+  return atlas;
+}
+
+// Each face is a rectangle with its own texture. End walls are split around
+// actual door apertures. The last face is the retractable escape shutter.
+function stationMesh() {
+  const faces=[];
+  let shutter;
+  for (const s of MARS_SECTORS) {
+    const {id,x0,x1,z0,z1,h}=s;
+    const cx=(x0+x1)/2, cz=(z0+z1)/2, tunnel=id%2===1;
+    function panel(tile,at,l,t,r,b) {
+      const face={id,tile, corners:[at(l,t),at(r,t),at(r,b),at(l,b)]};
+      if(tile===11) shutter=face;
+      else faces.push(face);
+    }
+    for(const d of [-1,1]) {
+      const at=(u,v)=>id===3?[v,d*h,cz+u]:[cx+u,d*h,v];
+      const w=id===3?700:(x1-x0)/2;
+      const n=tunnel?1:3, m=tunnel?4:3;
+      const start=id===3?x0:z0, step=((id===3?x1:z1)-start)/m;
+      for(let i=0;i<n;i++) for(let j=0;j<m;j++) {
+        const tile=d>0 ? (tunnel?9:7) : i===(n-1)/2 ? (id===5?10:6) : 5;
+        panel(tile,at,-w+i*2*w/n,start+(j+1)*step,-w+(i+1)*2*w/n,start+j*step);
+      }
+    }
+    for(let side=0;side<4;side++) {
+      const d=side<2?1:-1;
+      const at=(u,v)=>side%2? [d>0?x1:x0,v,cz-d*u] : [cx+d*u,v,d>0?z1:z0];
+      const w=side%2?(z1-z0)/2:(x1-x0)/2;
+      const face=(tile,l,t,r,b)=>panel(tile,at,l,t,r,b);
+      if(tunnel) {
+        if(w===700) continue;
+        const n=id===3?5:4;
+        for(let j=0;j<n;j++) face(8,-w+j*2*w/n,h,-w+(j+1)*2*w/n,-h);
+        continue;
+      }
+      const door=[[0],[],[1,2],[],[0,3]][id].includes(side);
+      if(!door) {
+        for(let j=0;j<3;j++) {
+          const sign= j===1 && (side===0 || side===2);
+          const window=side===3 || (side===0 && j!==1) || (side===2 && j===0);
+          face(sign?2+id/2:window?1:0,-w+j*2*w/3,h,-w+(j+1)*2*w/3,-h);
+        }
+      } else {
+        const exit=id===4 && side===0;
+        const header=exit?14:id===2&&side===1?13:12;
+        face(id===0||exit?1:0,-w,h,-800,-h);
+        face(2+id/2,800,h,w,-h);
+        for (const dir of [-1,1]) {
+          face(15,700*dir,h,800*dir,-h);
+        }
+        face(header,-700,h,700,550);
+        face(15,-700,-550,700,-h);
+        if(exit) face(11,-700,550,700,-550);
+      }
+    }
+  }
+  faces.push(shutter);
+  return faces;
+}
+
+// One draw call, shared by the forward view and mirror. The depth buffer
+// keeps the two legs of the L-shaped station from showing through each other.
+function stationGL(faces,atlas) {
+  const canvas=document.createElement('canvas');
+  const gl=canvas.getContext('webgl',{antialias:false,alpha:true,premultipliedAlpha:true});
+  if (!gl) return null;
+  const program=gl.createProgram();
+  function attach(type,source) {
+    const sh=gl.createShader(type);
+    gl.shaderSource(sh,source); gl.compileShader(sh); gl.attachShader(program,sh); gl.deleteShader(sh);
+  }
+  attach(gl.VERTEX_SHADER,`
+    attribute vec3 pos;
+    attribute vec2 tex;
+    uniform mat3 view;
+    uniform vec3 eye;
+    uniform vec3 scale;
+    varying vec2 uv;
+    varying float distanceZ;
+    void main(){
+      vec3 p=view*(pos-eye);
+      gl_Position=vec4(p.xy*scale.xy+vec2(0.,scale.z*p.z), p.z-16., p.z);
+      uv=tex;
+      distanceZ=p.z;
+    }`);
+  attach(gl.FRAGMENT_SHADER,`
+    precision mediump float;
+    varying vec2 uv;
+    varying float distanceZ;
+    uniform sampler2D panels;
+    uniform float alarm;
+    void main(){
+      vec4 c=texture2D(panels,uv,-.55);
+      c.rgb=mix(c.rgb*1.1,vec3(.027,.117,.173),smoothstep(800.,12000.,distanceZ)*.63);
+      c.rgb+=alarm*vec3(.29,.03,.0);
+      gl_FragColor=vec4(c.rgb*c.a,c.a);
+    }`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) return null;
+  gl.useProgram(program);
+  const data=[];
+  for(const {tile,corners} of faces) for (const i of [0,1,2,0,2,3]) {
+    const u = i === 0 || i === 3 ? .006 : .994;
+    const v = i < 2 ? .006 : .994;
+    data.push(...corners[i],(tile%4 + u)/4,(Math.floor(tile/4) + v)/4);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+  for(const [key,n,offset] of [['pos',3,0],['tex',2,12]]) {
+    const a=gl.getAttribLocation(program,key); gl.enableVertexAttribArray(a);
+    gl.vertexAttribPointer(a,n,gl.FLOAT,false,20,offset);
+  }
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  const filter=gl.getExtension('EXT_texture_filter_anisotropic');
+  if (filter) gl.texParameterf(gl.TEXTURE_2D,filter.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4, gl.getParameter(filter.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  gl.enable(gl.DEPTH_TEST);
+  const loc=name=>gl.getUniformLocation(program,name);
+  const eye=loc('eye'),view=loc('view'),scale=loc('scale'),alarm=loc('alarm');
+  return ({ctx,width,height,ship,cameraPoint,focal,middleY,battle,rearView,qualityLevel})=>{
+    if (gl.isContextLost()) return false;
+    const ratio=Math.min(1,(rearView ? 480 : qualityLevel===0 ? 960 : 1700)/Math.max(width,height));
+    // Use a stable drawing buffer across mirror and forward views.
+    const w=Math.ceil(width*ratio), h=Math.ceil(height*ratio);
+    if (canvas.width<w || canvas.height<h) {
+      canvas.width=Math.max(canvas.width,w); canvas.height=Math.max(canvas.height,h);
+    }
+    gl.viewport(0,0,w,h);
+    gl.clear(gl.DEPTH_BUFFER_BIT|gl.COLOR_BUFFER_BIT);
+    const {x,altitude:y,z,bank}=ship, co=Math.cos(bank), si=Math.sin(bank);
+    const basis=(a,b,c)=>{
+      const p=cameraPoint(x+a,y+b,z+c);
+      return [co*p.side+si*p.up,co*p.up-si*p.side,p.depth];
+    };
+    gl.uniformMatrix3fv(view,false,[...basis(1,0,0),...basis(0,1,0),...basis(0,0,1)]);
+    gl.uniform3f(eye,x,y,z); gl.uniform3f(scale,2*focal/width,2*focal/height,1-2*middleY/height);
+    gl.uniform1f(alarm,battle.coreHp>0?0:.28+.25*Math.cos(battle.time*.006));
+    gl.drawArrays(gl.TRIANGLES,0,(faces.length-(battle.coreHp>0?0:1))*6);
+    ctx.save();
+    ctx.translate(width/2,middleY); ctx.rotate(-bank); ctx.translate(-width/2,-middleY);
+    ctx.drawImage(canvas,0,canvas.height-h,w,h,0,0,width,height);
+    ctx.restore();
+    return true;
+  };
+}
+
+// Software path for WebViews with disabled/lost WebGL. Subdivide only
+// along edges with substantial perspective distortion, then map each
+// triangle onto its source rectangle in the atlas.
+function station2D(frame,faces,atlas) {
+  const {ctx,width,height,middleY,focal,cameraPoint,perspective,battle,ship,rearView}=frame;
+  const room=marsSector(ship);
+  const right=(width*.6+height*.16)/focal, top=(height*.6+width*.16)/focal;
+  const mid=(a,b)=>({side:(a.side+b.side)*.5,up:(a.up+b.up)*.5,depth:(a.depth+b.depth)*.5});
+  function triangle(a,b,c,x,y,w,h) {
+    ctx.save();
+    ctx.transform((b.x-a.x)/w,(b.y-a.y)/w,(c.x-a.x)/h,(c.y-a.y)/h,a.x,a.y);
+    ctx.beginPath(); ctx.moveTo(-.002*w,-.002*h); ctx.lineTo(1.008*w,-.002*h); ctx.lineTo(-.002*w,1.008*h);
+    ctx.closePath(); ctx.clip();
+    ctx.drawImage(atlas,Math.min(x,x+w),Math.min(y,y+h),Math.abs(w),Math.abs(h),Math.min(w,0),Math.min(h,0),Math.abs(w),Math.abs(h));
+    ctx.restore();
+  }
+  function draw(a,b,c,d,u,v,w,h,limit) {
+    const far=Math.max(a.depth,b.depth,c.depth,d.depth);
+    if (far<=6 || Math.min(a.side,b.side,c.side,d.side)>right*far || Math.max(a.side,b.side,c.side,d.side)<-right*far ||
+      Math.min(a.up,b.up,c.up,d.up)>top*far || Math.max(a.up,b.up,c.up,d.up)<-top*far) return;
+    const near=Math.min(a.depth,b.depth,c.depth,d.depth);
+    if(limit && (near<6 || (far-near)/far>(rearView ? .5 : .18))) {
+      if(Math.abs(a.depth-b.depth)>Math.abs(a.depth-d.depth)) {
+        const ab=mid(a,b),cd=mid(c,d);
+        draw(a,ab,cd,d,u,v,w/2,h,limit-1); draw(ab,b,c,cd,u+w/2,v,w/2,h,limit-1);
+      } else {
+        const ad=mid(a,d),bc=mid(b,c);
+        draw(a,b,bc,ad,u,v,w,h/2,limit-1); draw(ad,bc,c,d,u,v+h/2,w,h/2,limit-1);
+      }
+      return;
+    }
+    if(near<1)return;
+    const p=perspective(a),q=perspective(b),r=perspective(c),s=perspective(d);
+    triangle(p,q,s,u,v,w,h);
+    triangle(r,s,q,u+w,v+h,-w,-h);
+  }
+  const order=faces.slice().sort((a,b)=>Math.abs(b.id-room)-Math.abs(a.id-room));
+  for(const {id,tile,corners} of order) {
+    if ((tile===11 && battle.coreHp<=0) || (id===5 && battle.coreHp>0)) continue;
+    const s=MARS_SECTORS[id];
+    const [[x,,z],b,,d]=corners;
+    if ((x===b[0] && x===d[0] && (x-ship.x)*(x-(s.x0+s.x1)*.5)<0) ||
+        (z===b[2] && z===d[2] && (z-ship.z)*(z-(s.z0+s.z1)*.5)<0)) continue;
+    const view=corners.map(p=>cameraPoint(...p));
+    if (tile===1 && view.every(p=>p.depth>1)) {
+      // Repaint the sky in the window. Farther rooms behind the hull
+      // have already been drawn by the software painter.
+      const points=view.map(p=>perspective(p));
+      if (points.some(p=>p.x>=-width && p.x<width*2 && p.y>=-height && p.y<height*2)) {
+        ctx.save();
+        ctx.beginPath();
+        for(const p of points) ctx.lineTo(p.x,p.y);
+        ctx.closePath(); ctx.clip(); drawMarsSky(frame); ctx.restore();
+      }
+    }
+    draw(...view,tile%4*512,Math.floor(tile/4)*512,512,512,rearView?5:7);
+  }
+}
+
+let faces,atlas,drawGL;
+function preloadMarsStation() {
+  if(!faces) {
+    faces=stationMesh();
+    atlas=stationAtlas();
+    try { drawGL=stationGL(faces,atlas); } catch { drawGL=null; }
+  }
+}
+
+function drawMarsStation(frame) {
+  preloadMarsStation();
+  drawMarsSky(frame);
+  if (!drawGL?.(frame)) station2D(frame,faces,atlas);
+  const {ctx,battle,ship,cameraPoint,perspective,focal}=frame;
+  const {x,y,z,radius}=MARS_CORE;
+  const p=cameraPoint(x,y,z);
+  if(p.depth<30 || marsTrace(ship,MARS_CORE,0,battle.coreHp<=0)) return;
+  const pos=perspective(p);
+  const r=focal*radius/p.depth;
+  ctx.save();
+  // Clip the reactor to the far end of the transfer passage while approaching.
+  if(ship.x<MARS_SECTORS[4].x0) {
+    const portal=[[550,6100], [550,7500], [-550,7500], [-550,6100]].map(([a,b])=>cameraPoint(MARS_SECTORS[4].x0,a,b));
+    if (portal.every(point=>point.depth>0)) {
+      ctx.beginPath();
+      for (const q of portal) { const u=perspective(q); ctx.lineTo(u.x,u.y); }
+      ctx.closePath(); ctx.clip();
+    }
+  }
+  ctx.translate(pos.x,pos.y); ctx.scale(r,r);
+  const live=battle.coreHp>0;
+  const t=battle.time*.001;
+  const amber=live?'#ff9638':'#5e5a5a';
+  function circle(r,color,line) {
+    ctx.beginPath(); ctx.arc(0,0,r,0,2*Math.PI);
+    if(line) { ctx.strokeStyle=color; ctx.lineWidth=line; ctx.stroke(); }
+    else {ctx.fillStyle=color; ctx.fill();}
+  }
+  const light=ctx.createRadialGradient(0,0,.1,0,0,2.45);
+  light.addColorStop(0,'#ffce58'); light.addColorStop(.45,'#ff481e85'); light.addColorStop(1,'#ff220000');
+  if(live) circle(2.45,light);
+  circle(1,'#10151e'); circle(.95,'#8596a1',.04);
+  if(live) ctx.rotate(.34*t);
+  for(let i=0;i<18;i++) {
+    ctx.rotate(Math.PI/9);
+    ctx.fillStyle=i%3?'#41576a':'#a9b0ae'; ctx.fillRect(-.128,-.99,.257,.25);
+    ctx.fillStyle=amber; ctx.fillRect(-.072,-.91,.144,.065);
+    ctx.fillStyle='#161f31'; ctx.fillRect(-.114,-.82,.228,.093);
+  }
+  circle(.75,amber,.025);
+  circle(.665,live?'#ff4d1d':'#381e19',.05);
+  if(live) {
+    const g=ctx.createRadialGradient(0,0,0,0,0,.65);
+    g.addColorStop(0,'#ffffff'); g.addColorStop(.45,'#fffbac'); g.addColorStop(.76,'#ffc125'); g.addColorStop(1,'#fe3918');
+    circle(.60+.028*Math.cos(6*t),g);
+    for(let j=0;j<4;j++) {
+      ctx.rotate(.78);
+      ctx.beginPath(); ctx.ellipse(0,0,.69,.235,0,0,Math.PI*2);
+      ctx.lineWidth=.016; ctx.strokeStyle='#fffbc69a'; ctx.stroke();
+    }
+    circle(.72,'#ffdf9a',.018);
+  } else {
+    circle(.6,'#070a10');
+    for(let i=0;i<16;i++) {
+      ctx.rotate(.3927); ctx.fillStyle=i%2?'#211c21':'#7f3527';
+      ctx.fillRect(-.055,-.62,.11,.25+.18*Math.sin(i*53));
+    }
+  }
+  ctx.restore();
+}
+
+// HUD coordinates are unbanked. The beacon folds into a direction arrow
+// outside the central field, leaving the gunsight free when lined up.
+function drawMarsGuide({ctx,ship,battle,cameraPoint,cosRoll,sinRoll,width,height,middleY,focal}) {
+  const escape=battle.coreHp<=0;
+  const target=marsWaypoint(ship,escape);
+  const {side,up,depth}=cameraPoint(target.x,target.y,target.z);
+  const dx=side*cosRoll+up*sinRoll, dy=side*sinRoll-up*cosRoll;
+  const x=width*.43, y=height*.32;
+  const factor=Math.max(Math.abs(dx)/x,Math.abs(dy)/y,.0001);
+  const away=depth/focal<factor;
+  if(!away && (Math.hypot(dx,dy)*focal/depth<32 || target===MARS_CORE))return;
+  const z=away?1/factor:focal/depth;
+  ctx.save();
+  ctx.translate(width/2+(away && Math.hypot(dx,dy)<.001 ? x : dx*z), middleY+dy*z);
+  ctx.lineJoin='round';
+  ctx.beginPath();
+  if(away) {
+    ctx.rotate(Math.atan2(dy,dx));
+    ctx.moveTo(14,0); ctx.lineTo(-9,-10); ctx.lineTo(-4,0); ctx.lineTo(-9,10); ctx.closePath();
+  } else {
+    ctx.moveTo(-8,0); ctx.lineTo(0,8); ctx.lineTo(8,0); ctx.lineTo(0,-8); ctx.closePath();
+  }
+  ctx.strokeStyle='#040c16'; ctx.lineWidth=5; ctx.stroke();
+  ctx.strokeStyle=escape?'#64ffcf':'#ffb667'; ctx.lineWidth=2.5; ctx.stroke();
+  if(away){ ctx.fillStyle=ctx.strokeStyle; ctx.fill(); }
+  ctx.restore();
+}
+
+return {preloadMarsStation, drawMarsStation, drawMarsGuide};
+})();
+
+const marsSimModule = (() => {
+const {
+  ARROW_STEERING_SCALE, BOT_NAMES, DODGE_SPEED, MAX_HULL, MINE_BLAST_MS, NITRO_DURATION_MS,
+  POWERUP_DURATION_MS, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL,
+  applyLaserHit, applyMineHit, applyMissileHit, clamp, createFlightState, findSlipstreamLeader,
+  frontReloadBonusMs, mineBlast, mineImpact, runeContact, updateFlight,
+} = gameFlight;
+const { impactDirection, muzzle, nose } = aiCombatModule;
+const { BATTLE_FIGHTER_RADIUS } = battleWorld;
+const { intercept } = battleSim;
+const { MARS_CORE, MARS_SECTORS, marsTrace } = marsWorldModule;
+const CORE = { id: MARS_CORE.id, ship: { ...MARS_CORE, heading: 0, pitch: 0, speed: 0 } };
+const RADIUS = BATTLE_FIGHTER_RADIUS;
+const PATROL_HULL = 45;
+const ESCAPE_MS = 60000;
+const LASER_SPEED = 39000, MISSILE_SPEED = 12500, LASER_GAP = 160;
+const STATION = { battle: true, station: true, bot: false };
+const BOT_STATION = { ...STATION, bot: true };
+const NEUTRAL = { throttle: 0, yaw: 0, pitch: 0, strafe: 0, lift: 0 };
+const GUARDS = [
+  // x, altitude, z, heading. The first two are visible down the docking axis.
+  [620, 150, 670, Math.PI + 0.32],
+  [-420, 100, 5300, Math.PI - 0.15], [1060, -220, 7770, Math.PI + 0.5],
+  [6500, -180, 5950, -0.95], [8070, 260, 7700, -2],
+];
+const PARTICIPANTS = GUARDS.length + 1;
+const RUNES = [
+  ['shield', 0, -60, 210], ['repair', -940, 80, 660],
+  ['repair', 0, 0, 6000], ['nitro', -1250, 0, 7220], ['mine', 880, -120, 7380],
+  ['shield', 6070, 0, 6800], ['overdrive', 6900, 0, 7390],
+  ['repair', 7400, -80, 5500], ['nitro', 7600, 0, 8200],
+];
+const active = p => p.ship.hull > 0 && !p.ship.crashState;
+const level = n => clamp(Math.round(Number(n) || 3), 1, 5);
+
+function fighter(slot, x, altitude, z, heading, modelId) {
+  const bot = slot >= 0;
+  const ship = Object.assign(createFlightState(true), {
+    x, altitude, z, heading, pitch: 0, clearance: altitude, overdriveRemainingMs: 0,
+    // Light patrol craft. Keep six-pilot damage scaling for the player's hull.
+    hull: bot ? PATROL_HULL : MAX_HULL, damageParticipants: bot ? 0 : PARTICIPANTS,
+  });
+  return {
+    id: bot ? 'mars-bot-' + slot : 'mars-player', team: bot ? 'red' : 'blue', slot, bot, ship,
+    name: bot ? BOT_NAMES[slot] : 'Pilot', modelId: modelId || String(slot + 2).padStart(2, '0'),
+    stats: { kills: 0, deaths: 0, hitsDealt: 0, hitsReceived: 0, shotsFired: 0,
+      killPoints: 0, actionPoints: 0, carrierDamage: 0 },
+    last: { laser: -Infinity, missile: -Infinity, 'rear-missile': -Infinity },
+    lock: null, rear: [], burst: null, attackAt: 0, volleys: 0, pickup: null,
+  };
+}
+
+function createMars({ botSkill, botAggression, modelId = '01' } = {}) {
+  const state = {
+    ...fighter(-1, 0, 0, -1080, 0, modelId),
+    time: 0, serial: 0, skill: level(botSkill), aggression: level(botAggression),
+    phase: 'attack', coreHp: 100, remainingMs: 0, lostReason: '',
+    pilots: GUARDS.map((position, i) => fighter(i, ...position)),
+    runes: RUNES.map(([kind, x, y, z], i) => ({ id: 'mars-rune-' + i, kind, x, y, altitude: y, z, radius: 88 })),
+    armed: [], combat: { shots: [], mineBlasts: [], playerHit: null },
+  };
+  scan(state, state);
+  updateHud(state);
+  return state;
+}
+
+// Swept sphere test in the target's frame. Neither a fast projectile nor a
+// moving fighter can jump across the other's collision volume in a frame.
+function contactTime(a, b, previous, current, radius) {
+  const x = previous.x - a.x, y = previous.altitude - a.altitude, z = previous.z - a.z;
+  const outside = x*x + y*y + z*z - radius*radius;
+  if (outside <= 0) return 0;
+  const dx = b.x - current.x + x, dy = b.altitude - current.altitude + y, dz = b.z - current.z + z;
+  const toward = x*dx + y*dy + z*dz;
+  const disc = toward*toward - outside * (dx*dx + dy*dy + dz*dz);
+  if (toward <= 0 || disc < 0) return Infinity;
+  const t = outside / (toward + Math.sqrt(disc));
+  return t <= 1 ? t : Infinity;
+}
+
+function trace(s, a, b, radius = 0) {
+  const wall = marsTrace(a, b, radius, s.coreHp === 0);
+  const r = MARS_CORE.radius + radius;
+  const t = contactTime(a, b, MARS_CORE, MARS_CORE, r);
+  if (t >= (wall?.t ?? Infinity)) return wall;
+  const x = a.x + (b.x - a.x) * t, y = a.altitude + (b.altitude - a.altitude) * t;
+  const z = a.z + (b.z - a.z) * t;
+  return { t, x, y, z, core: true,
+    nx: (x - MARS_CORE.x) / r, ny: (y - MARS_CORE.altitude) / r, nz: (z - MARS_CORE.z) / r };
+}
+
+function move(s, p, dt) {
+  const { ship, before } = p;
+  ship.overdriveRemainingMs = Math.max(0, ship.overdriveRemainingMs - dt * 1000);
+  updateFlight(ship, p.input, dt, p.leader, true, p.bot ? BOT_STATION : STATION);
+  const cap = ship.nitroRemainingMs ? 1540 : 1100;
+  ship.stationLimit = cap;
+  if (ship.speed > cap) {
+    const excess = (ship.speed - cap) * dt;
+    const f = nose(ship);
+    ship.x -= f.x * excess;
+    ship.altitude -= f.y * excess;
+    ship.z -= f.z * excess;
+    ship.speed = cap;
+  }
+  const hit = trace(s, before, ship, RADIUS);
+  ship.tubeContact = !!hit;
+  if (!hit) return;
+  const { nx, ny, nz } = hit;
+  const dx = ship.x - before.x, dy = ship.altitude - before.altitude, dz = ship.z - before.z;
+  const approach = Math.max(0, -(nx*dx + ny*dy + nz*dz));
+  // Slide along the plating instead of turning the cockpit into a wall.
+  // Check the residual travel too, especially at the corners of a doorway.
+  const clear = { x: hit.x + nx, altitude: hit.y + ny, z: hit.z + nz };
+  const slide = { x: clear.x + (dx + nx*approach) * (1 - hit.t),
+    altitude: clear.altitude + (dy + ny*approach) * (1 - hit.t),
+    z: clear.z + (dz + nz*approach) * (1 - hit.t) };
+  Object.assign(ship, trace(s, clear, slide, RADIUS) ? before : slide);
+  if (approach > 120 * dt && !ship.contactCooldown && !ship.shieldRemainingMs) {
+    const { impactX, impactY } = impactDirection(ship, { vx: nx, vy: ny, vz: nz });
+    applyLaserHit(ship, impactX, impactY);
+    ship.hullWarning = 'HULL IMPACT';
+  }
+  ship.contactCooldown = 0.3;
+  const f = nose(ship);
+  ship.speed = Math.max(0, ship.speed + Math.min(0, nx*f.x + ny*f.y + nz*f.z) * approach / dt);
+  ship.slipstreamBoost = 0;
+}
+
+function guardInput(s, p) {
+  const { ship, slot } = p;
+  const [x, y, z] = GUARDS[slot];
+  const pace = s.time / (3100 + slot * 160) + slot * 1.7;
+  const sight = Math.hypot(ship.x - s.ship.x, ship.altitude - s.ship.altitude, ship.z - s.ship.z) <= 2100 + 950 * s.aggression
+    && !trace(s, ship, s.ship);
+  if (sight && !p.alert) p.attackAt = s.time + 1800 - 180 * s.aggression + (slot ? slot % 2 * 350 : 1100);
+  p.alert = sight;
+  const patrol = { x: x + 460 * Math.sin(pace), altitude: y + 160 * Math.sin(1.2 * pace),
+    z: z + 440 * Math.cos(pace) };
+  const target = sight ? s.ship : patrol;
+  const dx = target.x - ship.x, dy = target.altitude - ship.altitude, dz = target.z - ship.z;
+  const bearing = Math.atan2(dx, dz) - ship.heading;
+  const turn = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+  const pitch = Math.atan2(dy, Math.hypot(dx, dz)) - ship.pitch;
+  const steering = 1.55 + 0.45 * s.skill;
+  const missile = s.combat.shots.some(shot => shot.targetId === p.id && shot.kind === 'missile'
+    && shot.endTime > s.time && shot.startTime + 150 - 20 * s.skill <= s.time);
+  const evade = missile ? (slot % 2 ? -1 : 1) * (70 + 13 * s.skill) : 0;
+  const forward = (patrol.x - ship.x) * Math.sin(ship.heading) + (patrol.z - ship.z) * Math.cos(ship.heading);
+  const side = (patrol.x - ship.x) * Math.cos(ship.heading) - (patrol.z - ship.z) * Math.sin(ship.heading);
+  const speed = clamp(forward, 0, 200 + 32 * s.skill);
+  return {
+    throttle: clamp((speed - ship.speed) / 380, -1, 1),
+    yaw: clamp(turn * steering, -ARROW_STEERING_SCALE, ARROW_STEERING_SCALE),
+    pitch: clamp(pitch * steering, -ARROW_STEERING_SCALE, ARROW_STEERING_SCALE),
+    strafe: clamp((side + evade) * (1.2 + 0.24 * s.skill) / DODGE_SPEED, -1, 1),
+    lift: clamp(((patrol.altitude - ship.altitude - evade * 0.5) * 2 - Math.sin(ship.pitch) * ship.speed) / DODGE_SPEED, -1, 1),
+  };
+}
+
+function scan(s, p) {
+  p.lock = null;
+  p.rear = [];
+  if (!active(p) || (p.bot && !p.alert)) return;
+  const f = nose(p.ship);
+  const { x, altitude, z, heading, pitch, bank } = p.ship;
+  const sy = Math.sin(heading), cy = Math.cos(heading);
+  const sb = Math.sin(bank), cb = Math.cos(bank);
+  function consider(target) {
+    const q = target.ship;
+    const dx = q.x - x, dy = q.altitude - altitude, dz = q.z - z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance < RADIUS || distance > 7000) return;
+    const depth = dx * f.x + dy * f.y + dz * f.z;
+    if (depth >= distance * Math.SQRT1_2) {
+      if (distance >= (p.lock?.distance ?? Infinity)) return;
+      if (target === CORE ? marsTrace(p.ship, q) : trace(s, p.ship, q)) return;
+      p.lock = { id: target.id, distance, missile: true, carrier: target === CORE };
+    } else if (target !== CORE && -depth > RADIUS + 4 && -depth < REAR_VIEW_RANGE) {
+      const side = dz * sy - dx * cy;
+      const up = dy * Math.cos(pitch) - (dx * sy + dz * cy) * Math.sin(pitch);
+      if (2 * REAR_VIEW_HORIZONTAL_FOCAL * Math.abs(side * cb - up * sb) > -depth
+        || 2 * REAR_VIEW_VERTICAL_FOCAL * Math.abs(up * cb + side * sb) > -depth
+        || trace(s, p.ship, q)) return;
+      p.rear.push({ id: target.id, distance, missile: true });
+    }
+  }
+  if (p.bot) consider(s);
+  else {
+    for (const rival of s.pilots) if (active(rival)) consider(rival);
+    if (s.coreHp > 0) consider(CORE);
+    p.rear.sort((a, b) => a.distance - b.distance);
+  }
+}
+
+function targetById(s, id) {
+  if (id === CORE.id) return s.coreHp > 0 ? CORE : null;
+  if (id === s.id) return s;
+  return s.pilots.find(p => p.id === id && active(p));
+}
+
+function reload(s, p, weapon) {
+  const boost = p.ship.overdriveRemainingMs > 0;
+  const bonus = frontReloadBonusMs(PARTICIPANTS);
+  let interval;
+  if (weapon === 'laser') interval = boost ? LASER_GAP : 1000 + bonus;
+  else if (weapon === 'rear-missile') interval = boost ? 300 : 2000;
+  else interval = boost ? 500 : 2000 + bonus;
+  const remaining = interval - (s.time - p.last[weapon]);
+  return remaining > 1e-6 ? remaining : 0;
+}
+
+function fire(s, p, weapon, burst = false) {
+  const laser = weapon === 'laser', rear = weapon === 'rear-missile';
+  if (!laser && !rear && weapon !== 'missile') return false;
+  if (!burst && (reload(s, p, weapon) || (laser && p.burst))) return false;
+  const lock = rear ? p.rear[0] : p.lock;
+  const target = lock && targetById(s, lock.id);
+  if (!laser && !target) return false;
+  const shot = { id: ++s.serial, shooterId: p.id, targetId: target?.id,
+    startTime: s.time, endTime: s.time + (laser ? 8000 / LASER_SPEED * 1000 : 850) };
+  const f = nose(p.ship);
+  // A fighter can be pressed against a bulkhead with the muzzle outside
+  // free space. Trace from its centre in that case to avoid skipping a hit.
+  function launch(side, speed) {
+    let a = muzzle(p.ship, side, rear);
+    if (trace(s, p.ship, a)) a = { x: p.ship.x, altitude: p.ship.altitude, z: p.ship.z };
+    return { ...a, ...intercept(a, f, target?.ship, speed) };
+  }
+  if (laser) {
+    shot.checkedAt = s.time;
+    shot.bolts = [-1, 1].map(side => ({ ...launch(side, LASER_SPEED), endTime: shot.endTime }));
+    if (!burst && !p.ship.overdriveRemainingMs) {
+      p.burst = { left: 2, next: s.time + LASER_GAP, targetId: target?.id };
+    }
+  } else {
+    shot.kind = 'missile';
+    shot.rear = rear;
+    shot.positions = [{ ...launch(rear ? 0 : -1, MISSILE_SPEED), time: s.time }];
+  }
+  p.last[weapon] = s.time;
+  p.stats.shotsFired++;
+  s.combat.shots.push(shot);
+  return true;
+}
+
+function attack(s, p) {
+  const boosted = p.ship.overdriveRemainingMs > 0;
+  if (boosted) p.burst = null;
+  if (p.burst && s.time >= p.burst.next) {
+    const burst = p.burst;
+    if ((burst.targetId && p.lock?.id !== burst.targetId) || !fire(s, p, 'laser', true)
+      || --burst.left === 0) p.burst = null;
+    else burst.next = s.time + LASER_GAP;
+  }
+  if (!p.bot) {
+    for (const weapon of p.input.fire ?? []) fire(s, p, weapon);
+  } else if (!p.alert || s.time < p.attackAt) return;
+  if (boosted && p.lock) {
+    fire(s, p, 'missile');
+    fire(s, p, 'laser');
+  } else if (p.bot) {
+    // Stagger attacks from the pair guarding each room. The initial aiming
+    // delay starts on visual contact, not while the player is in another room.
+    if (p.lock) {
+      const missile = (p.volleys + p.slot) % (8 - s.aggression) === 0;
+      if (!missile || !fire(s, p, 'missile')) fire(s, p, 'laser');
+      p.volleys++;
+    } else if (p.rear[0]?.distance < 1100 + 550 * s.aggression) fire(s, p, 'rear-missile');
+    p.attackAt = s.time + 4050 - 450 * s.aggression + (p.slot * 137) % 400;
+  }
+}
+
+function damage(s, shot, target, direction) {
+  const own = shot.shooterId === s.id;
+  const kind = shot.kind ?? 'laser';
+  if (own) {
+    s.stats.hitsDealt++;
+    s.stats.actionPoints += 10;
+  }
+  if (target === CORE) {
+    s.coreHp = Math.max(0, s.coreHp - (kind === 'missile' ? 22 : 5));
+    s.stats.carrierDamage = 100 - s.coreHp;
+    if (s.coreHp === 0) {
+      s.phase = 'escape';
+      s.remainingMs = ESCAPE_MS;
+    }
+    return;
+  }
+  const { ship } = target;
+  const { impactX, impactY } = kind === 'mine' ? direction : impactDirection(ship, direction);
+  if (kind === 'mine') applyMineHit(ship, direction.damage, impactX, impactY);
+  else if (kind === 'missile') applyMissileHit(ship, impactX, impactY, shot.rear);
+  else applyLaserHit(ship, impactX, impactY);
+  target.stats.hitsReceived++;
+  if (!target.bot && !ship.shieldRemainingMs) s.combat.playerHit = { impactX, impactY, time: s.time, kind };
+  if (own && !active(target)) s.stats.killPoints += 100 * ++s.stats.kills;
+}
+
+function collision(s, shot, a, b) {
+  const hit = trace(s, a, b);
+  const own = shot.shooterId === s.id;
+  let target = own && hit?.core && s.coreHp ? CORE : null;
+  let t = hit?.t ?? Infinity;
+  function check(p) {
+    if (!active(p)) return;
+    const time = contactTime(a, b, p.before, p.ship, RADIUS);
+    if (time < t) { t = time; target = p; }
+  }
+  if (own) s.pilots.forEach(check);
+  else check(s);
+  return { t, target };
+}
+
+function travel(a, velocity, seconds) {
+  return { x: a.x + velocity.vx * seconds, altitude: a.altitude + velocity.vy * seconds, z: a.z + velocity.vz * seconds };
+}
+
+function advanceLaser(s, shot) {
+  for (const bolt of shot.bolts) {
+    const dt = Math.min(s.time, bolt.endTime) - shot.checkedAt;
+    if (dt <= 0) continue;
+    const a = travel(bolt, bolt, (shot.checkedAt - shot.startTime) / 1000);
+    const { t, target } = collision(s, shot, a, travel(a, bolt, dt / 1000));
+    if (t < Infinity) bolt.endTime = shot.checkedAt + dt * t;
+    if (target && !shot.struck) {
+      damage(s, shot, target, bolt);
+      shot.struck = true;
+    }
+  }
+  shot.checkedAt = s.time;
+  shot.endTime = Math.max(shot.bolts[0].endTime, shot.bolts[1].endTime);
+}
+
+function advanceMissile(s, shot) {
+  const a = shot.positions.at(-1);
+  const dt = Math.min(s.time, shot.endTime) - a.time;
+  if (dt <= 0) return;
+  let { vx, vy, vz } = a;
+  const aim = targetById(s, shot.targetId)?.ship;
+  if (aim && !shot.terminal) {
+    const d = Math.hypot(aim.x - a.x, aim.altitude - a.altitude, aim.z - a.z);
+    const wanted = intercept(a, { x: vx/MISSILE_SPEED, y: vy/MISSILE_SPEED, z: vz/MISSILE_SPEED }, aim, MISSILE_SPEED);
+    const dot = (vx * wanted.vx + vy * wanted.vy + vz * wanted.vz) / MISSILE_SPEED ** 2;
+    if (dot > 0 && !marsTrace(a, aim, 0, !s.coreHp)) {
+      const turn = Math.PI * (shot.rear ? 1 : 0.9) * dt / 1000;
+      const mix = Math.min(1, turn / Math.max(0.001, Math.acos(Math.min(1, dot))));
+      vx += (wanted.vx - vx) * mix;
+      vy += (wanted.vy - vy) * mix;
+      vz += (wanted.vz - vz) * mix;
+      const k = MISSILE_SPEED / Math.hypot(vx, vy, vz);
+      vx *= k; vy *= k; vz *= k;
+      shot.terminal = d <= (shot.rear ? 650 : 2800);
+    } else shot.terminal = true;
+  }
+  const v = { vx, vy, vz };
+  const { t, target } = collision(s, shot, a, travel(a, v, dt / 1000));
+  const elapsed = Math.min(1, t) * dt;
+  const next = { ...travel(a, v, elapsed / 1000), ...v, time: a.time + elapsed };
+  shot.positions.push(next);
+  while (shot.positions.length > 2 && next.time - shot.positions[1].time > 180) shot.positions.shift();
+  if (t === Infinity) return;
+  shot.endTime = next.time;
+  shot.hitShip = !!target;
+  shot.wallImpact = !target;
+  if (target) damage(s, shot, target, next);
+}
+
+function collect(s, pilots) {
+  s.runes = s.runes.filter(rune => {
+    for (const p of pilots) {
+      const { ship } = p;
+      if (!active(p) || rune.mine?.team === p.team) continue;
+      const maxHull = p.bot ? PATROL_HULL : MAX_HULL;
+      if (rune.kind === 'repair' && ship.hull >= maxHull) continue;
+      const contact = runeContact(p.before, ship, rune);
+      if (!contact || trace(s, ship, rune)) continue;
+      if (rune.mine) {
+        const blast = { ...mineBlast(rune), time: s.time, id: ++s.serial };
+        s.combat.mineBlasts.push(blast);
+        for (const other of pilots) {
+          if (other.team === rune.mine.team || !active(other)) continue;
+          const point = other === p ? { ...ship, ...contact } : other.ship;
+          const impact = mineImpact(blast, point);
+          if (impact && !trace(s, blast, point)) damage(s, rune.mine, other, impact);
+        }
+        return false;
+      }
+      if (rune.kind === 'repair') {
+        ship.repaired = Math.min(5 + PARTICIPANTS, maxHull - ship.hull);
+        ship.hull = Math.round((ship.hull + ship.repaired) * 100) / 100;
+      } else if (rune.kind === 'mine') rune.mine = { team: p.team, shooterId: p.id, kind: 'mine' };
+      else if (rune.kind === 'shield') ship.shieldRemainingMs = POWERUP_DURATION_MS;
+      else if (rune.kind === 'nitro') ship.nitroRemainingMs = NITRO_DURATION_MS;
+      else if (rune.kind === 'overdrive') ship.overdriveRemainingMs = POWERUP_DURATION_MS;
+      p.pickup = { kind: rune.kind, time: s.time, repair: ship.repaired };
+      p.stats.actionPoints += 25;
+      return !!rune.mine;
+    }
+    return true;
+  });
+  s.armed = s.runes.filter(r => r.mine).map(r => r.id);
+}
+
+function updateHud(s) {
+  s.ship.score = s.stats.killPoints + s.stats.actionPoints;
+  s.ship.streak = s.stats.kills;
+  Object.assign(s.combat, s.stats, {
+    time: s.time, lock: s.lock, rearTargets: s.rear, killsThisLife: s.stats.kills,
+    targeted: s.pilots.some(p => p.lock?.id === s.id),
+    autoFire: {
+      laser: s.burst ? Math.max(1, s.burst.next - s.time) : reload(s, s, 'laser'),
+      missile: reload(s, s, 'missile'), 'rear-missile': reload(s, s, 'rear-missile'), portal: 0,
+    },
+  });
+}
+
+function stepMars(s, input = {}, dt = 1 / 60) {
+  if (s.phase === 'won' || s.phase === 'lost' || !(dt > 0)) return;
+  dt = Math.min(dt, 0.05);
+  s.time += dt * 1000;
+  if (s.phase === 'escape') s.remainingMs = Math.max(0, s.remainingMs - dt * 1000);
+  const pilots = [s, ...s.pilots];
+  for (const p of pilots) {
+    const { x, altitude, z } = p.ship;
+    p.before = { x, altitude, z };
+    p.input = p.bot ? guardInput(s, p) : { ...NEUTRAL, ...input };
+    const leader = findSlipstreamLeader(p.ship, pilots);
+    p.leader = leader && !trace(s, p.ship, leader) ? leader : null;
+  }
+  for (const p of pilots) if (active(p)) {
+    move(s, p, dt);
+    p.ship.clearance = p.ship.altitude;
+  }
+  collect(s, pilots);
+  const { combat } = s;
+  combat.mineBlasts = combat.mineBlasts.filter(blast => s.time - blast.time < MINE_BLAST_MS);
+  combat.shots = combat.shots.filter(shot => s.time < shot.endTime + (shot.kind ? 250 : 100));
+  for (const shot of combat.shots) {
+    if (shot.kind === 'missile') advanceMissile(s, shot);
+    else advanceLaser(s, shot);
+  }
+  s.pilots = s.pilots.filter(active);
+  for (const p of pilots) {
+    scan(s, p);
+    if (active(p)) attack(s, p);
+  }
+  if (!active(s)) {
+    s.phase = 'lost';
+    s.lostReason = 'Корабль уничтожен';
+    s.stats.deaths++;
+    s.ship.crashState = 'wrecked';
+  } else if (s.phase === 'escape') {
+    if (s.ship.z >= MARS_SECTORS[5].z1) s.phase = 'won';
+    else if (s.remainingMs <= 1e-6) {
+      s.remainingMs = 0;
+      s.phase = 'lost';
+      s.lostReason = 'Станция взорвалась до вылета';
+    }
+  }
+  updateHud(s);
+}
+
+return {createMars, stepMars};
+})();
+
+const marsModeModule = (() => {
+const { MARS_CORE, MARS_SECTORS, marsSector, marsTrace } = marsWorldModule;
+const { createMars, stepMars } = marsSimModule;
+const { drawMarsStation, drawMarsGuide, preloadMarsStation } = marsArtModule;
+const { drawMarsOrbit } = marsSkyModule;
+const mission = { draw:drawMarsStation, guide:drawMarsGuide, trace:marsTrace, core:MARS_CORE };
+const seconds = ms => Math.ceil(ms / 1000);
+const clock = ms => Math.floor(seconds(ms) / 60) + ':' + String(seconds(ms) % 60).padStart(2,'0');
+
+// Fixed north-up deck plan. Geometry and positions come from the same
+// coordinates used by collision detection, including the two bends.
+function radar(canvas, state) {
+  const ctx = canvas.getContext('2d');
+  const {ship,coreHp,pilots} = state;
+  const x = p => (p + 3580) * .019;
+  const y = p => (11900 - p) * .019 + 7;
+  ctx.clearRect(0,0,280,280);
+  for (const cell of MARS_SECTORS) {
+    const args = [x(cell.x0),y(cell.z1),(cell.x1-cell.x0)*.019,(cell.z1-cell.z0)*.019];
+    ctx.fillStyle = cell.id === marsSector(ship) ? '#235065' : '#112333';
+    ctx.fillRect(...args);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = cell.id === 5 && coreHp > 0 ? '#694d4d' : '#77a9be';
+    ctx.strokeRect(...args);
+  }
+  ctx.strokeStyle = coreHp > 0 ? '#ffb063' : '#55ffde';
+  ctx.setLineDash([5,5]);
+  ctx.beginPath();
+  if (coreHp > 0) { ctx.moveTo(x(0),y(0)); ctx.lineTo(x(0),y(6800)); ctx.lineTo(x(MARS_CORE.x),y(6800)); }
+  else { ctx.moveTo(x(7600),y(6800)); ctx.lineTo(x(7600),y(11600)); }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 4;
+  if (coreHp > 0) {
+    ctx.beginPath(); ctx.arc(x(MARS_CORE.x),y(MARS_CORE.z),8,0,Math.PI*2); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.moveTo(x(7050),y(11100)); ctx.lineTo(x(7600),y(11600)); ctx.lineTo(x(8150),y(11100)); ctx.stroke();
+  }
+  ctx.fillStyle='#ff615a';
+  for (const p of pilots) if (p.ship.hull > 0) {
+    ctx.beginPath(); ctx.arc(x(p.ship.x),y(p.ship.z),4,0,Math.PI*2); ctx.fill();
+  }
+  ctx.save();
+  ctx.translate(x(ship.x), y(ship.z));
+  ctx.rotate(ship.heading + (Math.cos(ship.pitch)<0 ? Math.PI : 0));
+  ctx.beginPath(); ctx.moveTo(0,-14); ctx.lineTo(10,11); ctx.lineTo(0,7); ctx.lineTo(-10,11); ctx.closePath();
+  ctx.strokeStyle='#000d18'; ctx.stroke(); ctx.fillStyle='#fff'; ctx.fill();
+  ctx.restore();
+}
+
+function createMarsMode({settings,prepare,start,exit,focus}) {
+  const get = id => document.querySelector('#mars-' + id);
+  const dialog = get('dialog'), hud = get('hud'), map = get('map'), poster = get('orbit');
+  const sector = get('sector'), task = get('task'), value = get('value'), bar = get('bar');
+  let session, animation;
+  const label = (element, text) => { if (element.textContent !== text) element.textContent = text; };
+  function show() {
+    prepare();
+    session?.fire.clear();
+    const state = session?.snapshot;
+    const win = state?.phase === 'won';
+    const lost = state?.phase === 'lost';
+    const paused = state && !session.ended;
+    get('chapter').textContent = 'Сюжетная игра   /   01';
+    get('subtitle').textContent = win ? 'Станция уничтожена' : lost ? 'Миссия провалена' :
+      paused ? 'Пауза · ' + MARS_SECTORS[marsSector(state.ship)]?.name : 'Побег со станции';
+    get('info').textContent = win ? 'Вы вышли на орбиту Марса. Время полёта ' + clock(state.time) + ' · Сбито кораблей ' + state.stats.kills + '.' :
+      lost ? state.lostReason :
+      state?.phase === 'escape' ? 'Реактор разрушен. Летите через зелёный шлюз в открытый космос. До взрыва ' + clock(state.remainingMs) + '.' :
+      'Вы внутри вражеской станции на орбите Марса. Летите прямо через ангар, на развилке поверните направо. Уничтожьте реактор и за 60 секунд выберитесь через шлюз.';
+    get('go').textContent = paused ? 'Продолжить' : state ? 'Пройти заново' : 'Начать миссию';
+    get('again').hidden = !paused;
+    if (!dialog.open) dialog.showModal();
+    get('go').focus({preventScroll:true});
+    const begin = performance.now();
+    function orbit(now) {
+      if (!dialog.open) return;
+      const t = win ? Math.min(3.5, (now-begin)/1000) : -1;
+      drawMarsOrbit(poster.getContext('2d'),poster.width,poster.height,t);
+      if (win && t < 3.5) animation = requestAnimationFrame(orbit);
+    }
+    orbit(begin);
+    if (!state) requestAnimationFrame(() => { if (dialog.open) preloadMarsStation(); });
+  }
+  function close() {
+    if (animation) cancelAnimationFrame(animation);
+    if (dialog.open) dialog.close();
+  }
+  function launch() {
+    prepare();
+    close();
+    const snapshot = createMars(settings());
+    snapshot.mars = mission;
+    session = { mars:true, snapshot, pilots:snapshot.pilots, fire:new Set(), audioScope:{}, ended:false, elapsed:0 };
+    hud.classList.remove('escaping','urgent');
+    hud.hidden = false;
+    start(snapshot.ship);
+  }
+  function stop() {
+    close();
+    session = null;
+    hud.hidden = true;
+  }
+  function pause() { if (session && !session.ended && !dialog.open) show(); }
+  function dismiss() {
+    if (session?.ended) return exit();
+    close();
+    focus();
+  }
+  function tick(input,delta) {
+    const state = session.snapshot;
+    if (dialog.open || session.ended) return state.ship;
+    session.elapsed += delta;
+    const action = {...input, fire:[...session.fire]};
+    while (session.elapsed >= 1/60 - 1e-9) {
+      stepMars(state,action,1/60);
+      session.elapsed -= 1/60;
+      action.fire.length = 0;
+      session.fire.clear();
+      session.pilots = state.pilots;
+      if (state.phase === 'won' || state.phase === 'lost') {
+        session.ended = true;
+        show();
+        break;
+      }
+    }
+    return state.ship;
+  }
+  function readout() {
+    const state = session.snapshot;
+    const open = state.coreHp <= 0, room = marsSector(state.ship);
+    label(sector, '01  /  ' + (MARS_SECTORS[room]?.name ?? 'Орбита Марса'));
+    label(task, open ? 'Вылетите из шлюза' : room === 4 ? 'Уничтожьте реактор' : 'К реактору');
+    label(value, open ? clock(state.remainingMs) : Math.ceil(state.coreHp) + '%');
+    hud.classList.toggle('escaping',open);
+    hud.classList.toggle('urgent',open && state.remainingMs <= 10000);
+    const progress = open ? state.remainingMs/60000 : state.coreHp/100;
+    bar.style.transform = 'scaleX(' + Math.max(0,progress) + ')';
+    if (!(state.time < session.nextMap)) {
+      radar(map,state);
+      session.nextMap = state.time + 50;
+    }
+  }
+  document.querySelector('#story-start').addEventListener('click',show);
+  get('go').addEventListener('click',() => session && !session.ended ? dismiss() : launch());
+  get('close').addEventListener('click',dismiss);
+  get('again').addEventListener('click',launch);
+  get('leave').addEventListener('click',() => session ? exit() : dismiss());
+  dialog.addEventListener('cancel',event => { event.preventDefault(); dismiss(); });
+  return { tick, stop, readout, pause, get session() { return session; }, get open() { return dialog.open; } };
+}
+
+return {createMarsMode};
+})();
+
 (() => {
 const { BATTLE_CARRIERS, inBattleHangar } = battleWorld;
+const { createMarsMode } = marsModeModule;
 const { createBattleMode } = battleModeModule;
 const { createFlightControls, isRightControl } = gameControls;
 const { createFlightAudio } = gameAudio;
@@ -16942,7 +18637,7 @@ const room = createMultiplayer({
   },
 });
 
-const battleMode = createBattleMode({
+const combatHooks = {
   room, offline: isStaticRoomPage, notify: showToast,
   settings: () => ({ name: multiplayerPilotName(), modelId: selectedShipModel, botSkill, botAggression }),
   prepare() {
@@ -16951,7 +18646,8 @@ const battleMode = createBattleMode({
     cancelWeaponGestures();
     flightAudio.stopEngine();
   },
-  start(ship) {
+  start(ship, mode = battleMode) {
+    if (battle && combatMode() !== mode) stopBattle();
     if (room.active) exitRoom();
     clearTraining();
     stopAIRace();
@@ -16961,11 +18657,11 @@ const battleMode = createBattleMode({
     window.clearTimeout(cockpitSparkTimer);
     cockpitSparks.replaceChildren();
     shell.classList.remove('is-targeted','is-crashed');
-    battle = battleMode.session;
+    battle = mode.session;
     flight = ship;
     shell.classList.toggle('is-battle', true);
     resetClock();
-    manualMenu = null;
+    manualMenu = battle.mars ? false : null;
     menuStoppedFor = 0;
     setMenuHidden(true);
     updateAIRoster();
@@ -16981,11 +18677,15 @@ const battleMode = createBattleMode({
     canvas.focus({ preventScroll: true });
     redraw();
   },
-});
+};
+const battleMode = createBattleMode(combatHooks);
+const marsMode = createMarsMode({ ...combatHooks, start: ship => combatHooks.start(ship, marsMode) });
+
+function combatMode() { return battle?.mars ? marsMode : battleMode; }
 
 function stopBattle() {
   if (!battle) return;
-  battleMode.stop();
+  combatMode().stop();
   battle = null;
   shell.classList.toggle('is-battle', false);
   shell.classList.toggle('is-targeted', false);
@@ -16998,7 +18698,7 @@ function stopBattle() {
 function updateBattle(input, delta, time) {
   const previousCrash = flight.crashState;
   const beforeHull = flight.hull;
-  flight = battleMode.tick(input, clamp(delta, 0, 0.1), time);
+  flight = combatMode().tick(input, clamp(delta, 0, 0.1), time);
   const { combat, pickup } = battle.snapshot;
   if (flight.hull < beforeHull && flight.hullWarning === 'HULL IMPACT'
       && !flight.crashState && battle.snapshot.time >= (battle.impactReady ?? 0)) {
@@ -17027,7 +18727,7 @@ function updateBattle(input, delta, time) {
 }
 
 function gunsReady() {
-  if (battleMode.open) return false;
+  if (battleMode.open || marsMode.open) return false;
   if (battle) return !battle.ended && !flight.crashState && !roomDialog.open;
   const pilotStatus = roomPilot()?.status;
   return !room.switching && (room.laserCombat || aiCombat) && trainingFinish.hidden && !roomDialog.open && !flight.crashState && !finishView
@@ -17601,7 +19301,7 @@ function updateScore() {
 
 function updateReadouts() {
   setHidden(courseMapPanel, (!room.active && !aiCombat) || Boolean(finishView));
-  if (battle) battleMode.readout(flight);
+  if (battle) combatMode().readout(flight);
   updateText(clearanceLabel, room.active ? 'WALL CLEARANCE' : 'ALTITUDE');
   updateText(altitudeValue, (flight.clearance / 1000).toFixed(2));
   updateText(speedValue, String(Math.round(flight.speed)).padStart(3, '0'));
@@ -17612,6 +19312,7 @@ function updateReadouts() {
   else if (flight.crashState) status = flight.crashState === 'falling' ? 'FALLING' : 'WRECKED';
   else if (flight.damageFlash > 0) status = flight.hullWarning;
   else if (battle && flight.contactCooldown > 0 && flight.shieldRemainingMs > 0) status = 'SHIELD BLOCK';
+  else if (battle?.mars) status = battle.snapshot.coreHp > 0 ? 'MARS · 01' : 'EVAC';
   else if (battle) status = flight.boundaryContact ? 'FLIGHT LIMIT' :
     battle.snapshot.combat.hangarThreat ? 'HANGAR GUNS' :
     battle.snapshot.combat.exteriorThreat ? 'TURRET LOCK' :
@@ -17622,7 +19323,7 @@ function updateReadouts() {
   else if (flight.speed < 1) status = 'HOVER';
   else status = !room.active && flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
   updateText(flightStatus, status);
-  const throttleTransform = `scaleX(${Math.min(1, flight.speed / flightSpeedLimit(flight)).toFixed(4)})`;
+  const throttleTransform = `scaleX(${Math.min(1, flight.speed / (flight.stationLimit ?? flightSpeedLimit(flight))).toFixed(4)})`;
   if (throttleFill.style.transform !== throttleTransform) throttleFill.style.transform = throttleTransform;
   if (hullMeter.value !== flight.hull) hullMeter.value = flight.hull;
   updateText(hullValue, Math.ceil(flight.hull * 10 - 1e-8) / 10);
@@ -17672,7 +19373,7 @@ function updateCombatReadout() {
   const pilot = lock && (battle?.pilots ?? (aiCombat ? aiRivals : remotePilots)).find(pilot => pilot.id === lock.id);
   setHidden(targetLock, !solo && !ready);
   targetLock.classList.toggle('is-locked', Boolean(lock) && !portalReloading);
-  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock?.carrier ? (lock.internal ? 'INNER CORE ×3' : 'CARRIER') : lock ? pilot?.name || 'LOCKED' : 'NO TARGET');
+  updateText(targetLock, solo ? 'WEAPONS OFFLINE' : portalReloading ? 'WEAPONS RELOADING' : lock?.id === 'reactor' ? 'РЕАКТОР' : lock?.carrier ? (lock.internal ? 'INNER CORE ×3' : 'CARRIER') : lock ? pilot?.name || 'LOCKED' : 'NO TARGET');
   if (!ready) shell.classList.toggle('is-targeted', false);
 }
 
@@ -17826,7 +19527,7 @@ function hasVisibleCombat(combat, time) {
 }
 
 function sceneIsMoving() {
-  if (battle) return !battle.ended && (Boolean(battle.network) || !battleMode.open);
+  if (battle) return !battle.ended && (Boolean(battle.network) || !combatMode().open);
   const combat = currentCombat();
   const serverTime = aiCombat ? combat?.time : room.combatTime;
   const shotsMoving = hasVisibleCombat(combat, serverTime);
@@ -18043,7 +19744,7 @@ function drawFrame(time, moving, monitor) {
   }
   const renderStart = monitor && performance.now();
   renderer.render(viewShip, null, battle?.pilots ?? (aiCombat ? aiRivals : remotePilots), room.active, {
-    battle: battle?.snapshot, drawIndicators: battleMode.drawIndicators,
+    battle: battle?.snapshot, drawIndicators: battle?.mars ? undefined : battleMode.drawIndicators,
     course: roomCourse,
     localCombat: Boolean(aiCombat || battle),
     craftQuality: graphics.craftQuality,
@@ -18117,6 +19818,11 @@ function runFrame(time, display, monitor) {
     previousTime = undefined;
     return;
   }
+  if (battle?.mars && marsMode.open) {
+    // Pausing freezes combat effects too. Resuming schedules a fresh frame.
+    if (display && sceneDirty) drawFrame(time, false);
+    return;
+  }
   if (trainingDeadline !== null && performance.now() >= trainingDeadline) finishTraining();
   if (!trainingFinish.hidden) {
     if (display) drawFrame(time, false);
@@ -18166,7 +19872,7 @@ function runFrame(time, display, monitor) {
     }
   }
   updateMenuVisibility(delta);
-  if (flight.crashState || finishView || roomDialog.open || battleMode.open) flightAudio.stopEngine();
+  if (flight.crashState || finishView || roomDialog.open || battleMode.open || marsMode.open) flightAudio.stopEngine();
   else flightAudio.thrust(flight.speed / MAX_SPEED, input.throttle, flight.hull);
   const moving = sceneIsMoving();
   if (combatWasOnScreen && !moving) sceneDirty = true;
@@ -18216,6 +19922,7 @@ function showToast(message) {
 }
 
 menuToggle.addEventListener('click', () => {
+  if (battle?.mars) return marsMode.pause();
   if (!trainingFinish.hidden) return;
   if (menuIsHidden) {
     manualMenu = true;
@@ -19175,6 +20882,10 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Escape') {
+    if (battle?.mars && !marsMode.open) {
+      event.preventDefault();
+      return marsMode.pause();
+    }
     if (!roomMenu.hidden) {
       closeMenus();
       roomToggle.focus({ preventScroll: true });
@@ -19211,6 +20922,7 @@ document.addEventListener('focusin', event => {
 document.addEventListener('visibilitychange', () => {
   resetClock();
   if (document.hidden) {
+    if (battle?.mars && !battle.ended) marsMode.pause();
     if (!battle?.ended) battle?.network?.observe?.('hidden', 1);
     battle?.network?.send(NEUTRAL_FLIGHT_INPUT);
     cancelWeaponGestures();
