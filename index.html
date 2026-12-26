@@ -6527,6 +6527,9 @@ const MULTIPLAYER_STRAFE_RESPONSE = 19;
 const MULTIPLAYER_DODGE_RESPONSE = 30;
 const SHIP_RADIUS = 12;
 const GROUND_CLEARANCE = 18;
+const GROUND_EXIT_ANGLE = 6 * Math.PI / 180;
+const GROUND_REBOUND_SECONDS = 0.2;
+const MIN_REBOUND_CLIMB = 60;
 const RING_DAMAGE = 5;
 const TUBE_IMPACT_DAMAGE = 5;
 const TUBE_PUSHBACK = 1;
@@ -7234,7 +7237,7 @@ function createFlightState(multiplayer = false, course = null) {
     clearance, trackOffset: 0,
     hull: MAX_HULL, damageParticipants: 0, damageFlash: 0, hullWarning: '', shieldRemainingMs: 0, nitroRemainingMs: 0,
     impactX: 0, impactY: -1,
-    groundContact: false, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
+    groundContact: false, groundRebound: 0, boundaryContact: false, tubeContact: false, touchingRings: new Set(),
     clearedRings: new Set(), missedRings: new Set(), collectedRunes: new Set(),
     score: 0, streak: 0, pointsAwarded: 0, repaired: 0,
     crashState: '', fallSpeed: 0,
@@ -7352,6 +7355,40 @@ function clipMotionAtGround(state, previous, clearance) {
     return true;
   }
   return false;
+}
+
+function steerFromGround(state) {
+  const ground = flightGround(state);
+  const { x, z, heading } = state;
+  const floor = state.altitude - GROUND_CLEARANCE;
+  const reach = Math.max(SHIP_RADIUS, state.speed * state.groundRebound);
+  const maxGrade = Math.tan(MAX_PITCH - GROUND_EXIT_ANGLE);
+  // A rising bank can get steeper within a few frames. Check the whole
+  // exit path, starting with the first metre at a sharp crest.
+  function exitPitch(direction) {
+    const dx = Math.sin(direction), dz = Math.cos(direction);
+    let grade = Math.max(0, ground(x + dx, z + dz) - floor);
+    for (let d = SHIP_RADIUS; ; d = Math.min(reach, d + 2 * SHIP_RADIUS)) {
+      grade = Math.max(grade, (ground(x + dx * d, z + dz * d) - floor) / d);
+      if (d >= reach || grade > maxGrade) break;
+    }
+    return Math.atan(grade) + GROUND_EXIT_ANGLE;
+  }
+  // Keep the pilot's heading unless the face is too steep to climb.
+  // Search outwards in five-degree steps for the nearest clear heading.
+  let pitch = exitPitch(heading);
+  for (let degrees = 5; pitch > MAX_PITCH && degrees <= 180; degrees += 5) {
+    const turn = degrees * Math.PI / 180;
+    const left = exitPitch(heading - turn), right = exitPitch(heading + turn);
+    if (Math.min(left, right) >= pitch) continue;
+    state.heading = (heading + (left < right ? -turn : turn) + Math.PI * 2) % (Math.PI * 2);
+    pitch = Math.min(left, right);
+  }
+  state.pitch = Math.max(state.pitch, Math.min(MAX_PITCH, pitch));
+  // A held down-dodge would otherwise undo the bounce in a single tick.
+  // Keep enough lift to separate even with the engines stopped.
+  state.verticalSpeed = Math.max(0, state.verticalSpeed, MIN_REBOUND_CLIMB - state.speed * Math.sin(state.pitch));
+  state.lateralSpeed = 0;
 }
 
 function canyonWallContact(state) {
@@ -7788,7 +7825,6 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
   const previous = { x: state.x, y: state.altitude, z: state.z };
   const previousSpeed = state.speed;
-  const previousLateralSpeed = state.lateralSpeed;
   const previousBoost = state.slipstreamBoost;
   const engineSpeed = previousSpeed - previousBoost;
   // Full thrust launches the ship; available thrust tapers as speed builds.
@@ -7818,6 +7854,11 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.lateralSpeed += (input.strafe * lateralLimit - state.lateralSpeed) * dodgeBlend;
   state.verticalSpeed = previousLift + (lift * lateralLimit - previousLift) * dodgeBlend;
   if (lift === 0 && Math.abs(state.verticalSpeed) < 0.01) state.verticalSpeed = 0;
+  const rebounding = !multiplayer && state.groundRebound > 1e-6;
+  if (rebounding) {
+    steerFromGround(state);
+    state.groundRebound = Math.max(0, state.groundRebound - dt);
+  }
   if (multiplayer && !course?.battle && state.tubeContact) {
     // The steering and drift controls can point outwards again on the very
     // next tick. Keep the escape angle until the craft clears the contact.
@@ -7861,17 +7902,8 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const racingAI = Number.isFinite(state.aiProgress);
   if (racingAI) state.aiProgress = aiCourseProgress(state);
   const wall = hitGround && racingAI ? canyonWallContact(state) : null;
-  if (hitGround) {
-    state.verticalSpeed = Math.max(0, state.verticalSpeed);
-    if (!state.groundContact) {
-      damage(state, GROUND_IMPACT_DAMAGE, wall ? 'WALL IMPACT' : 'GROUND IMPACT', wall?.impactX, wall?.impactY);
-    } else if (!wall) {
-      // Sustained contact slows the ship to a stop without repeated impact damage.
-      state.speed = Math.max(0, Math.min(state.speed, previousSpeed - BRAKING * dt));
-      const sideLimit = Math.max(0, Math.abs(previousLateralSpeed) - BRAKING * dt);
-      state.lateralSpeed = clamp(state.lateralSpeed, -sideLimit, sideLimit);
-      state.slipstreamBoost = Math.min(state.slipstreamBoost, state.speed);
-    }
+  if (hitGround && !state.groundContact && !rebounding) {
+    damage(state, GROUND_IMPACT_DAMAGE, wall ? 'WALL IMPACT' : 'GROUND IMPACT', wall?.impactX, wall?.impactY);
   }
   const wasTouchingTube = state.tubeContact;
   state.tubeContact = Boolean(tubeImpact) || (multiplayer && wasTouchingTube
@@ -7894,7 +7926,16 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     damage(state, TUBE_IMPACT_DAMAGE, 'TUBE IMPACT', tubeImpact.x, tubeImpact.y);
   }
   if (dt > 0 && !state.crashState) updateRunes(state, previous, multiplayer, course);
-  if (wall && !state.crashState) reboundFromCanyon(state, wall);
+  if (hitGround && !state.crashState) {
+    if (wall) reboundFromCanyon(state, wall);
+    // If the step began inside the surface, clipping found no safe point.
+    if (state.clearance < GROUND_CLEARANCE) {
+      state.altitude += GROUND_CLEARANCE - state.clearance;
+      state.clearance = GROUND_CLEARANCE;
+    }
+    state.groundRebound = GROUND_REBOUND_SECONDS;
+    steerFromGround(state);
+  }
   if (tubeImpact) {
     pushBackFromTube(state, tubeImpact.inward, !state.crashState, course);
     state.clearance = tubeClearance(state.x, state.altitude, state.z, null, course);
