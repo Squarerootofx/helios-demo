@@ -10305,7 +10305,214 @@ function createLavaStream() {
 return {venusColor, createBasaltPattern, shadeBasalt, drawVenusSky, createLavaStream};
 })();
 
+const gameWrecks = (() => {
+// Visual only. The collision and scoring systems never see a wreck as a ship.
+const WRECK_MS = 1350;
+const TAU = Math.PI * 2;
+const clamp = (n,lo,hi) => Math.max(lo,Math.min(n,hi));
+
+// Precompute both flight paths once. A fragment stops at the first bulkhead
+// even when a low frame rate would take it through the entire wall.
+function botWreck(pilot,time,trace) {
+  const {x,altitude,z,heading=0,pitch=0,speed=0,lateralSpeed=0,verticalSpeed=0} = pilot.ship;
+  const phase = (time*.017 + (pilot.slot ?? 0)*2.4) % TAU;
+  const origin = {x,altitude,z};
+  const sy=Math.sin(heading), cy=Math.cos(heading);
+  const forward=speed*Math.cos(pitch), climb=speed*Math.sin(pitch)+verticalSpeed;
+  const inertia=Math.min(.65,270/Math.max(1,Math.hypot(forward,lateralSpeed,climb)));
+  const pieces=[-1,1].map(sign=>{
+    const along=forward*inertia + sign*70*Math.sin(phase);
+    const side=lateralSpeed*inertia + sign*(320 + sign*30);
+    const vy=climb*inertia+sign*(132+55*Math.cos(phase));
+    const vx=sy*along+cy*side, vz=cy*along-sy*side;
+    const duration=WRECK_MS/1000;
+    const hit=trace?.(origin,{x:x+vx*duration,altitude:altitude+vy*duration,z:z+vz*duration},16);
+    return {vx,vy,vz,sign,stop:duration*(hit?.t ?? 1)};
+  });
+  return {...origin,time,phase,pieces};
+}
+
+function expireWrecks(wrecks,time) {
+  while(wrecks.length && time-wrecks[0].time>=WRECK_MS) wrecks.shift();
+}
+
+// Battle transmits live fighters only. Race pilots remain in the roster
+// through a crash, so only a transition to zero hull counts there.
+function createWreckTracker() {
+  const effects=[], alive=new Set();
+  let previous=[], round=null;
+  return function sample(scope,time,pilots,battle,racingAI,trace) {
+    if (!scope && !round) return effects;
+    if (scope!==round || !scope || !Number.isFinite(time)) {
+      effects.length=0;
+      if (previous.length) previous=[];
+      alive.clear();
+      round=scope;
+      if (!scope || !Number.isFinite(time)) return effects;
+    }
+    expireWrecks(effects,time);
+    if (battle) {
+      if (pilots!==previous && !battle.winner) {
+        for (const pilot of previous) {
+          if (pilot.bot && !pilots.some(p=>p.id===pilot.id)) effects.push(botWreck(pilot,time,trace));
+        }
+      }
+      previous=pilots;
+    } else {
+      for (const p of pilots) {
+        if ((!racingAI && !p.bot) || !p.ship) continue;
+        if (p.ship.hull>0 && !p.ship.crashState) alive.add(p.id);
+        else if (alive.delete(p.id) && p.ship.hull<=0) effects.push(botWreck(p,time));
+      }
+    }
+    return effects;
+  };
+}
+
+function circle(ctx,x,y,r,color) {
+  ctx.fillStyle=color;
+  ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fill();
+}
+
+function glow(ctx,x,y,r) {
+  const light=ctx.createRadialGradient(x,y,0,x,y,r);
+  light.addColorStop(0,'#fffdd9');
+  light.addColorStop(.21,'#ffce57');
+  light.addColorStop(.48,'#ff6417c0');
+  light.addColorStop(.77,'#ef310c52');
+  light.addColorStop(1,'#ff420000');
+  circle(ctx,x,y,r,light);
+}
+
+function fireball(ctx,p,seconds,phase,small,still) {
+  const age=seconds/.72;
+  if (age>=1) return;
+  const spread=1-(1-age)**3;
+  const r=p.scale*(still?100:60+88*spread);
+  ctx.save();
+  ctx.translate(p.x,p.y);
+  ctx.globalAlpha=(1-age)**1.4;
+  glow(ctx,0,0,r*1.55);
+  // Overlapping hot gas pockets separate and cool around the initial flash.
+  for (let i=0;i<(small?4:8);i++) {
+    const angle=phase+i*2.4;
+    const reach=r*(.22+.46*spread)*(.72+.1*(i%4));
+    glow(ctx,Math.cos(angle)*reach,Math.sin(angle)*reach,r*(.77-.32*age-.07*(i%3)));
+  }
+  ctx.globalAlpha=Math.max(0,1-age*3.6);
+  glow(ctx,0,0,r*.9);
+  circle(ctx,0,0,r*.32,'#fffef0');
+  if (!still) {
+    ctx.lineCap='round';
+    for (let i=0;i<(small?8:19);i++) {
+      const angle=phase+i*2.4;
+      const distance=(.48+spread*1.47)*r*(.92+.3*Math.sin(i*1.7+phase));
+      const x=distance*Math.cos(angle), y=distance*Math.sin(angle);
+      const tail=.68+.1*Math.cos(i*3.5)+age*.21;
+      ctx.globalAlpha=(1-age)**1.3;
+      ctx.beginPath();ctx.moveTo(x*tail,y*tail);ctx.lineTo(x,y);
+      ctx.strokeStyle='#ff6625';ctx.lineWidth=clamp(r*.046,1.6,5);ctx.stroke();
+      ctx.strokeStyle='#fff0ab';ctx.lineWidth=clamp(r*.02,.8,2);ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// Extrude two broken parts, keeping the torn ends hot as they tumble.
+function shard(outline,thickness,brokenEdges,trim) {
+  const n=outline.length;
+  const vertices=[-1,1].flatMap(sign=>outline.map(([x,z])=>[x,sign*thickness,z]));
+  const rim=outline.map((_,i)=>i);
+  const faces=[{ids:rim,tint:'#495765'}, {ids:rim.map(i=>i+n),tint:'#88949e'}];
+  for(let i=0;i<n;i++) {
+    const j=(i+1)%n;
+    faces.push({ids:[i,j,j+n,i+n],tint:i%2?'#2a3240':'#566575',hot:i>=n-brokenEdges});
+  }
+  // Exposed hull panels, bracing and a narrow stripe on either side.
+  for(const [color,shape] of trim) for(const sign of [-1,1]) {
+    const ids=shape.map(([x,z])=>vertices.push([x,sign*(thickness+.4),z])-1);
+    faces.push({ids,tint:color,detail:sign});
+  }
+  return {vertices,faces};
+}
+const wing=shard([[-39,-29],[32,-15],[48,4],[32,21],[-30,27],[-16,9],[-38,1],[-25,-6]],6,4,[
+  ['#293543',[[-20,-18],[28,-10],[37,5],[26,14],[-9,18],[-4,5]]],
+  ['#bd4732',[[15,-18],[24,-16],[37,20],[27,21]]]
+]);
+const engine=shard([[-18,-18],[31,-18],[41,-10],[41,12],[32,18],[-34,18],[-24,7],[-42,-2],[-22,-5]],14,4,[
+  ['#253243',[[-17,-9],[17,-9],[17,11],[-19,11]]],
+  ['#b4b1a8',[[20,-17],[26,-17],[26,17],[20,17]]]
+]);
+
+function fragment(ctx,wreck,part,seconds,project,still,small) {
+  const t=Math.min(seconds,part.stop);
+  const fade=clamp((WRECK_MS*.001-seconds)/.5,0,1)*clamp(1-(seconds-t)*5,0,1);
+  if (fade<=0) return;
+  const {vx,vy,vz,sign}=part;
+  const at=time=>({x:wreck.x+vx*time,altitude:wreck.altitude+vy*time,z:wreck.z+vz*time});
+  const pos=at(t), p=project(pos);
+  if(!p) return;
+  const a=wreck.phase+sign*(still?0:t*6.7), b=sign*.8+(still?0:t*4.3);
+  const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
+  const mesh=sign<0?wing:engine;
+  const points=mesh.vertices.map(([x,y,z])=>{
+    const u=x*ca-z*sa, w=x*sa+z*ca, k=p.modelScale;
+    return project({x:pos.x+u*k,altitude:pos.altitude+(y*cb-w*sb)*k,z:pos.z+(y*sb+w*cb)*k},true);
+  });
+  if(points.some(point=>!point)) return;
+  ctx.save();
+  const hot=clamp(1-seconds*.85,0,1);
+  // Short tapering streaks of burning fuel behind each chunk.
+  if (!still && !small && t>.08 && hot>0) {
+    for(let i=5;i>0;i--) {
+      const tail=project(at(Math.max(0,t-i*.048)),true);
+      if(!tail) continue;
+      ctx.globalAlpha=fade*hot*(.68-i*.1);
+      glow(ctx,tail.x,tail.y,p.scale*(40-i*4));
+    }
+  }
+  const cut=points[0];
+  ctx.globalAlpha=fade*hot;
+  glow(ctx,cut.x,cut.y,Math.max(3,p.scale*52));
+  ctx.globalAlpha=fade;
+  const depth=face=>face.ids.reduce((s,j)=>s+points[j].depth,0)/face.ids.length;
+  const order=mesh.faces.map(face=>({face,depth:depth(face)}));
+  const flange=order[0].depth<order[1].depth?-1:1;
+  order.sort((a,b)=>b.depth-a.depth);
+  ctx.lineJoin='round';
+  ctx.lineWidth=clamp(p.scale*1.5,.6,1.65);
+  function surface(face) {
+    ctx.beginPath();
+    const first=points[face.ids[0]];
+    ctx.moveTo(first.x,first.y);
+    for(let i=1;i<face.ids.length;i++) {
+      const p=points[face.ids[i]];
+      ctx.lineTo(p.x,p.y);
+    }
+    ctx.closePath();
+    ctx.fillStyle=face.hot?(hot>.24?'#ff8d24':'#783121'):face.tint;
+    ctx.fill();
+    ctx.strokeStyle=face.hot?'#ffde89':'#16212e';ctx.stroke();
+  }
+  for (const {face} of order) if(!face.detail) surface(face);
+  if(!small) for(const {face} of order) if(face.detail===flange) surface(face);
+  ctx.restore();
+}
+
+function drawWreck(ctx,wreck,time,project,small,still) {
+  const elapsed=time-wreck.time;
+  if (!(elapsed>=0 && elapsed<WRECK_MS)) return;
+  const seconds=elapsed*.001;
+  for(const part of wreck.pieces) fragment(ctx,wreck,part,seconds,project,still,small);
+  const center=project(wreck);
+  if(center) fireball(ctx,center,seconds,wreck.phase,small,still);
+}
+
+return {WRECK_MS, botWreck, expireWrecks, createWreckTracker, drawWreck};
+})();
+
 const gameRenderer = (() => {
+const { createWreckTracker, drawWreck } = gameWrecks;
 const { createRenderBuffer, drawBattleSpace } = battleArt;
 const { createBasaltPattern, createLavaStream, drawVenusSky, shadeBasalt, venusColor } = venusLandscape;
 const { BATTLE_CARRIERS, battleTrace } = battleWorld;
@@ -10892,6 +11099,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let activePortalRoom;
   let portalsAnimating = false;
   let minesAnimating = false;
+  const trackWrecks = createWreckTracker();
+  let wrecksAnimating = false;
   let frameNumber = 0;
   let width = 0;
   let height = 0;
@@ -10978,12 +11187,16 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, ownCraft = null, laserShots = [], lockedTargetId = null, serverTime, crown = null,
     racePortals = NO_RACE_OBJECTS, racePowerups = NO_RACE_OBJECTS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
-    battle = null, drawIndicators, rearTargets, trackDetailReduced = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS, armedMines = NO_RACE_OBJECTS,
+    wreckScope, wrecks, battle = null, drawIndicators, rearTargets, trackDetailReduced = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS, armedMines = NO_RACE_OBJECTS,
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
     const lightMirror = rearView && trackDetailReduced;
     const racingAI = !multiplayer && Number.isFinite(ship.aiProgress);
+    // Both cameras use one set of events and the same simulation clock.
+    wrecks ??= battle?.mars ? battle.combat?.wrecks :
+      trackWrecks(wreckScope,serverTime,remotePilots,battle,racingAI,battleTrace);
+    wrecksAnimating = !!wrecks?.length;
     const groundHeight = racingAI ? aiTerrainHeight : terrainHeight;
     if (renderAI !== racingAI) {
       renderAI = racingAI;
@@ -11069,7 +11282,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         lastRearTargetIds = rearTargetIds;
         rearRenderer.render({ ...localShip, heading: localShip.heading + Math.PI, pitch: -localShip.pitch,
           bank: -localShip.bank, cameraFov: BASE_FOV }, rival, remotePilots, multiplayer,
-        { laserShots, mineBlasts, armedMines, serverTime, racePortals, racePowerups: rearMines, portalRoomId, portalReveal: reveal, course: activeCourse,
+        { laserShots, mineBlasts, wrecks, armedMines, serverTime, racePortals, racePowerups: rearMines, portalRoomId, portalReveal: reveal, course: activeCourse,
           craftQuality: Math.min(1, modelQuality), standardCraftOnly, rearTargets, trackDetailReduced, localCombat, battle });
         visibleRearLockId = rearRenderer.rearLockId;
       }
@@ -12307,6 +12520,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (rearView) visibleRearLockId = null;
     for (const pilot of Array.isArray(remotePilots) ? remotePilots : []) {
       if (!pilot?.ship || pilot.ship === localShip) continue;
+      if ((pilot.bot || racingAI) && pilot.ship.hull <= 0) continue;
       const locked = !rearView && pilot.id === lockedTargetId;
       if (crown?.id === pilot.id) crownedCraft = pilot.ship;
       const centre = addCraft(pilot.ship, pilot.name, multiplayer || Boolean(battle), locked, pilot.modelId ?? pilot.ship.modelId, pilot.team);
@@ -12549,6 +12763,23 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.lineCap = 'round';
       for (const blast of mineBlasts) drawMineBlast(blast);
       context.restore();
+    }
+    if (wrecksAnimating) {
+      const small = rearView || trackDetailReduced || qualityLevel === 0;
+      const maxScale = Math.min(width,height) / 610;
+      const projectWreck = (pos, vertex=false) => {
+        const { side, up, depth } = cameraPoint(pos.x,pos.altitude,pos.z);
+        if (depth < NEAR_PLANE || depth > rivalRange) return null;
+        const {x,y} = rolledPoint(side,up,depth);
+        const scale = clamp(focal/depth, rearView ? .025 : .09, maxScale);
+        if (!vertex) {
+          const margin=scale*410;
+          if (x < -margin || x > width+margin || y < -margin || y > height+margin
+            || !visibleScenePoint(pos.x,pos.altitude,pos.z)) return null;
+        }
+        return {x,y,depth,scale,modelScale:scale*depth/focal};
+      };
+      for (const wreck of wrecks) drawWreck(context,wreck,serverTime,projectWreck,small,reducedMotion?.matches);
     }
     if (lightMirror) return;
     if (vignette) context.drawImage(vignette, 0, 0, width, height);
@@ -12920,6 +13151,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
   resize();
   return { resize, render, setQuality, setResolutionScale, get portalsAnimating() { return portalsAnimating; },
+    get wrecksAnimating() { return wrecksAnimating; },
     get minesAnimating() { return minesAnimating || Boolean(rearRenderer?.minesAnimating); },
     get rearLockId() { return visibleRearLockId; } };
 }
@@ -14909,7 +15141,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         const displayed = player && sourceTimed && !player.sourceTimed && !jumped && !restarted && !discontinuity
           ? player.ship : { ...ship };
         player = {
-          id, name, modelId: modelId ?? player?.modelId, ship: displayed, target: ship, history: [{ time: poseTime, ship }],
+          id, name, bot: Boolean(bot), modelId: modelId ?? player?.modelId, ship: displayed, target: ship, history: [{ time: poseTime, ship }],
           sourceTimed, sequence: sample?.sequence, portalJumpId, gridReset, arrivalOffset, jitter: 0, motionTime: -Infinity,
           playbackOffset: arrivalOffset + PEER_BUFFER_MS, targetOffset: arrivalOffset + PEER_BUFFER_MS,
         };
@@ -18197,6 +18429,7 @@ const {
   applyLaserHit, applyMineHit, applyMissileHit, clamp, createFlightState, findSlipstreamLeader,
   frontReloadBonusMs, mineBlast, mineImpact, runeContact, updateFlight,
 } = gameFlight;
+const { botWreck, expireWrecks } = gameWrecks;
 const { impactDirection, muzzle, nose } = aiCombatModule;
 const { BATTLE_FIGHTER_RADIUS } = battleWorld;
 const { intercept } = battleSim;
@@ -18284,7 +18517,7 @@ function createMars({ botSkill, botAggression, modelId = '01' } = {}) {
     phase: 'attack', coreHp: 100, remainingMs: 0, lostReason: '',
     pilots: GUARDS.map((position, i) => fighter(i, ...position)),
     runes: RUNES.map(([kind, x, y, z], i) => ({ id: 'mars-rune-' + i, kind, x, y, altitude: y, z, radius: 88 })),
-    armed: [], combat: { shots: [], mineBlasts: [], playerHit: null },
+    armed: [], combat: { shots: [], wrecks: [], mineBlasts: [], playerHit: null },
   };
   scan(state, state);
   updateHud(state);
@@ -18775,6 +19008,11 @@ function stepMars(s, input = {}, dt = 1 / 60) {
   for (const shot of combat.shots) {
     if (shot.kind === 'missile') advanceMissile(s, shot);
     else advanceLaser(s, shot);
+  }
+  expireWrecks(combat.wrecks,s.time);
+  // Capture the final pose exactly once, after all impacts for this tick.
+  for (const p of s.pilots) if (!active(p)) {
+    combat.wrecks.push(botWreck(p,s.time,(a,b,r)=>trace(s,a,b,r)));
   }
   s.pilots = s.pilots.filter(active);
   for (const p of pilots) {
@@ -20836,7 +21074,7 @@ function sceneIsMoving() {
   const shotsMoving = hasVisibleCombat(combat, serverTime);
   if (finishView) return finishView.elapsed < FINISH_FLYBY_SECONDS || roomMoving || shotsMoving;
   // Wrecked AI pilots still need simulation steps for their recovery timers.
-  if (shotsMoving || renderer.portalsAnimating || renderer.minesAnimating || aiRivals.length) return true;
+  if (shotsMoving || renderer.wrecksAnimating || renderer.portalsAnimating || renderer.minesAnimating || aiRivals.length) return true;
   if (room.active && !room.poseRelay) return roomMoving;
   if (flight.crashState === 'wrecked') return roomMoving;
   return flight.crashState === 'falling' || Math.abs(flight.speed) > 0.001
@@ -21057,6 +21295,7 @@ function drawFrame(time, moving, monitor) {
     ownCraft: finishView && finishView.elapsed < FINISH_FLYBY_SECONDS ? finishView.craft : null,
     laserShots,
     mineBlasts: combat?.mineBlasts,
+    wreckScope: battle?.audioScope ?? aiCombat ?? roomMatch?.raceId,
     serverTime,
     lockedTargetId: !finishView && !flight.crashState ? combat?.lock?.id : null,
     rearTargets: gunsReady() && !weaponsReloadingAfterPortal() ? combat?.rearTargets : undefined,
@@ -21080,7 +21319,7 @@ function drawFrame(time, moving, monitor) {
   const interval = 1000 / fpsLimit;
   nextDrawTime = moving ? deadline + (1 + Math.max(0, Math.floor((time - deadline) / interval))) * interval : undefined;
   const qualityChanged = moving && previousDrawTime !== undefined && graphics.observe(time - previousDrawTime, renderTime, fpsLimit);
-  sceneDirty = Boolean(renderer.portalsAnimating || renderer.minesAnimating || qualityChanged);
+  sceneDirty = Boolean(renderer.portalsAnimating || renderer.minesAnimating || renderer.wrecksAnimating || qualityChanged);
   previousDrawTime = moving ? time : undefined;
   updateFpsReadout();
   if (monitor) {
