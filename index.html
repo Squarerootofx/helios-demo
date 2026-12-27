@@ -9963,8 +9963,7 @@ function noise(x, y, columns, rows) {
 // The same seamless relief map is reused on nearby rock faces. Its light
 // and dark grains sit on top of each facet's directional shading.
 let basaltMap;
-function createBasaltPattern(ctx) {
-  if (!ctx.createPattern) return null;
+function basaltTexture() {
   const size = 256;
   if (basaltMap === undefined) basaltMap = createRenderBuffer(size, size, paint => {
     const image = paint.createImageData(size, size), data = image.data;
@@ -9984,7 +9983,181 @@ function createBasaltPattern(ctx) {
     }
     paint.putImageData(image, 0, 0);
   }, { dom: true });
-  return basaltMap && ctx.createPattern(basaltMap, 'repeat');
+  return basaltMap;
+}
+
+function createBasaltPattern(ctx) {
+  return ctx.createPattern && basaltTexture() && ctx.createPattern(basaltMap, 'repeat');
+}
+
+// Stream the same projected, near-clipped polygons in painter order. The
+// first draw covers the ground, the second covers the river and its banks.
+// Attribute z is basalt strength, or -1 for the animated lava texture.
+function createVenusBatch(gl) {
+  const program = gl.createProgram();
+  if (!program) return;
+  function shader(type, source) {
+    const part = gl.createShader(type);
+    gl.shaderSource(part, source);
+    gl.compileShader(part);
+    gl.attachShader(program, part);
+    gl.deleteShader(part);
+  }
+  shader(gl.VERTEX_SHADER, `
+    attribute vec3 face;
+    attribute vec2 tex;
+    attribute vec4 colour;
+    uniform vec4 view;
+    uniform vec2 roll;
+    varying vec3 sampleAt;
+    varying lowp vec4 tint;
+    void main() {
+      vec2 p = face.xy - view.xy;
+      vec2 q = vec2(p.x * roll.x - p.y * roll.y, dot(p, roll.yx)) + view.xy;
+      gl_Position = vec4(q * view.zw + vec2(-1.,1.), 0., 1.);
+      sampleAt = vec3(tex, face.z);
+      tint = colour;
+    }`);
+  shader(gl.FRAGMENT_SHADER, `
+    precision highp float;
+    varying vec3 sampleAt;
+    varying lowp vec4 tint;
+    uniform sampler2D crust;
+    uniform sampler2D river;
+    void main() {
+      vec3 rgb = tint.rgb;
+      if (sampleAt.z < 0.) {
+        rgb = texture2D(river, sampleAt.xy).rgb;
+      } else if (sampleAt.z > 0.) {
+        vec4 grain = texture2D(crust, sampleAt.xy);
+        rgb = mix(rgb, grain.rgb, grain.a * sampleAt.z);
+      }
+      gl_FragColor = vec4(rgb * tint.a, tint.a);
+    }`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.deleteProgram(program);
+    return;
+  }
+  gl.useProgram(program);
+  const view = gl.getUniformLocation(program, 'view'), roll = gl.getUniformLocation(program, 'roll');
+  const faceId = gl.getAttribLocation(program, 'face');
+  const texId = gl.getAttribLocation(program, 'tex');
+  const colorId = gl.getAttribLocation(program, 'colour');
+  const buffer = gl.createBuffer();
+  function texture(source, unit, name) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    if (unit === 2) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
+    gl.uniform1i(gl.getUniformLocation(program, name), unit);
+  }
+  const basalt = basaltTexture();
+  if (!basalt) return;
+  texture(basalt, 2, 'crust');
+  // Until the first lava draw both samplers refer to a complete texture.
+  gl.uniform1i(gl.getUniformLocation(program, 'river'), 2);
+  let uploaded = false;
+  function flowTexture(source) {
+    if (uploaded) return;
+    gl.useProgram(program);
+    texture(source, 3, 'river');
+    uploaded = true;
+  }
+
+  let data = new Float32Array(16384 * 9);
+  let n = 0, centerX, centerY, spanX, spanY, red, green, blue;
+  function reserve(points) {
+    let outside = 15;
+    for (let i = 0; i < points.length && outside; i++) {
+      const x = points[i].x - centerX, y = points[i].y - centerY;
+      outside &= (x < -spanX ? 1 : x > spanX ? 2 : 0) | (y < -spanY ? 4 : y > spanY ? 8 : 0);
+    }
+    if (outside) return false;
+    if (n + (points.length - 2) * 27 > data.length) {
+      const bigger = new Float32Array(data.length * 2);
+      bigger.set(data);
+      data = bigger;
+    }
+    return true;
+  }
+  function vertex(point, strength, u, v, opacity) {
+    data[n++] = point.x;
+    data[n++] = point.y;
+    data[n++] = strength;
+    data[n++] = u;
+    data[n++] = v;
+    data[n++] = red;
+    data[n++] = green;
+    data[n++] = blue;
+    data[n++] = opacity;
+  }
+  function face(points, shape, rgb, haze, opacity, strength) {
+    if (!reserve(points)) return false;
+    red = Math.round(mix(rgb[0], fog[0], haze)) / 255;
+    green = Math.round(mix(rgb[1], fog[1], haze)) / 255;
+    blue = Math.round(mix(rgb[2], fog[2], haze)) / 255;
+    // Only unclipped triangles previously received an affine basalt map.
+    if (strength) {
+      const [a,b,c] = shape;
+      if (Math.abs((b.x-a.x)*(c.z-a.z) - (b.z-a.z)*(c.x-a.x)) < 1e-6) strength = 0;
+      const x = Math.floor(a.x / 256), z = Math.floor(a.z / 256);
+      for (let i = 0; i < 3; i++) {
+        vertex(points[i], strength, shape[i].x / 256 - x, shape[i].z / 256 - z, opacity);
+      }
+    } else {
+      for (let i = 2; i < points.length; i++) {
+        vertex(points[0], 0, 0, 0, opacity);
+        vertex(points[i-1], 0, 0, 0, opacity);
+        vertex(points[i], 0, 0, 0, opacity);
+      }
+    }
+    return true;
+  }
+  function flow(points, uv, column, columns, y, h, opacity) {
+    if (!reserve(points)) return;
+    for (let i = 2; i < points.length; i++) {
+      for (let j = 0; j < 3; j++) {
+        const k = j ? i + j - 2 : 0;
+        vertex(points[k], -1, (column + uv[k][0]) / columns, y + uv[k][1] * h, opacity);
+      }
+    }
+  }
+  function begin(width, height, middleY, cos, sin) {
+    n = 0;
+    centerX = width * .5;
+    centerY = middleY;
+    const halfHeight = Math.max(middleY, height - middleY);
+    spanX = centerX * Math.abs(cos) + halfHeight * Math.abs(sin) + 4;
+    spanY = centerX * Math.abs(sin) + halfHeight * Math.abs(cos) + 4;
+    gl.useProgram(program);
+    gl.uniform4f(view, centerX, centerY, 2 / width, -2 / height);
+    gl.uniform2f(roll, cos, sin);
+  }
+  function flush() {
+    if (!n) return;
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(faceId);
+    gl.enableVertexAttribArray(texId);
+    gl.enableVertexAttribArray(colorId);
+    gl.vertexAttribPointer(faceId, 3, gl.FLOAT, false, 36, 0);
+    gl.vertexAttribPointer(texId, 2, gl.FLOAT, false, 36, 12);
+    gl.vertexAttribPointer(colorId, 4, gl.FLOAT, false, 36, 20);
+    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n), gl.STREAM_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, n / 9);
+    n = 0;
+  }
+  return { begin, face, flowTexture, flow, flush };
 }
 
 // Reuse the screen-space path just filled by the terrain renderer. Anchor
@@ -10033,7 +10206,7 @@ function cloudLayer() {
   }, { dom: true });
 }
 
-function drawVenusSky(ctx, width, height, horizon, focal, heading, rear) {
+function drawVenusSky(ctx, width, height, horizon, focal, heading, rear, bank = 0) {
   const sky = ctx.createLinearGradient(0, horizon - focal * 0.64, 0, horizon + 1);
   sky.addColorStop(0, '#301926');
   sky.addColorStop(0.38, '#85372b');
@@ -10073,19 +10246,28 @@ function drawVenusSky(ctx, width, height, horizon, focal, heading, rear) {
   // Successive hazy ridges continue behind the actual height mesh. Sample
   // from azimuth, so the calderas do not slide across the sky on a turn.
   const step = Math.max(4, width / (rear ? 48 : 176));
+  // The viewport rolls around 45% of its height (50% in the mirror).
+  // Skip offscreen samples on the original grid, leaving one extra segment
+  // at each edge so even a sharp turn preserves the visible silhouette.
+  const span = width / 2 * Math.abs(Math.cos(bank)) + height * (rear ? 0.5 : 0.55) * Math.abs(Math.sin(bank)) + 2;
+  let first = -width;
+  while (first < width / 2 - span - step) first += step;
+  const last = Math.min(width * 2 + step, width / 2 + span + step);
   const ridges = ['rgb(238,146,64)', 'rgb(219,121,57)', 'rgb(189,91,53)'];
   for (let layer = 0; layer < 3; layer++) {
     ctx.beginPath();
-    ctx.moveTo(-width, horizon + focal * 0.12);
-    for (let x = -width; x <= width * 2 + step; x += step) {
+    ctx.moveTo(first, horizon + focal * 0.12);
+    let end = first;
+    for (let x = first; x <= last; x += step) {
+      end = x;
       const a = heading + Math.atan((x - width / 2) / focal);
       const u = a / TAU, v = (layer + 1) * 0.217;
       const ridge = 0.062 * noise(u, v, 32, 4) + 0.018 * noise(u, v, 128, 4) + 0.006 * noise(u, v, 512, 4);
-      const flank = Math.max(0, 1 - 4.2 * Math.abs(Math.sin(a - 0.906)));
-      const volcano = layer === 0 ? 0.124 * Math.min(0.77, flank * flank) : 0;
+      const flank = layer === 0 ? Math.max(0, 1 - 4.2 * Math.abs(Math.sin(a - 0.906))) : 0;
+      const volcano = 0.124 * Math.min(0.77, flank * flank);
       ctx.lineTo(x, horizon - focal * (ridge + volcano - layer * 0.023));
     }
-    ctx.lineTo(width * 2 + step, horizon + focal * 0.12);
+    ctx.lineTo(end, horizon + focal * 0.12);
     ctx.closePath();
     ctx.fillStyle = ridges[layer];
     ctx.fill();
@@ -10118,13 +10300,26 @@ function plateSeam(u, v) {
 
 let molten;
 const textureLength = 1280;
-function lavaTexture() {
+function lavaTexture(onReady) {
   const w = 224, h = textureLength + 160;
   const palette = [[29, 20, 26], [69, 28, 26], [145, 35, 15], [230, 48, 6],
     [255, 91, 3], [255, 149, 9], [255, 206, 56], [255, 246, 163]];
-  return createRenderBuffer(w, h, ctx => {
-    const image = ctx.createImageData(w, h);
-    for (let y = 0, i = 0; y < textureLength; y++) {
+  let image, ctx;
+  const tile = createRenderBuffer(w, h, paint => {
+    ctx = paint;
+    image = ctx.createImageData(w, h);
+  }, { dom: true, alpha: false });
+  if (!tile) return null;
+  // Avoid generating the entire moving texture in a single flight frame.
+  // Both paths use identical pixels, including the wraparound strip.
+  let y = 0, i = 0;
+  function paintRows() {
+    const deadline = performance.now() + 3;
+    for (; y < textureLength; y++) {
+      if (onReady && (y & 7) === 0 && performance.now() >= deadline) {
+        setTimeout(paintRows, 0);
+        return;
+      }
       const v = y / textureLength;
       for (let x = 0; x < w; x++, i += 4) {
         const u = x / w;
@@ -10148,7 +10343,17 @@ function lavaTexture() {
     // tile boundary with one source rectangle and no per-frame uploads.
     image.data.copyWithin(textureLength * w * 4, 0, 160 * w * 4);
     ctx.putImageData(image, 0, 0);
-  }, { dom: true, alpha: false });
+    if (onReady) {
+      molten = tile;
+      onReady();
+    }
+  }
+  if (onReady) {
+    setTimeout(paintRows, 0);
+    return null;
+  }
+  paintRows();
+  return tile;
 }
 
 const streamNear = 4;
@@ -10218,18 +10423,28 @@ function crossSection(z) {
   const width = 74 + 15 * Math.sin(z / 220) + 10 * Math.cos(z / 63);
   const point = (x, y) => ({ x, y, z });
   function shore(side) {
-    const n = grain(z, side), detail = grain(z, 18 * side);
-    const lip = clamp(center + side * (width + 16 * (n - 0.5)), x - 130, x + 130);
-    const ridge = lip + side * (18 + 16 * detail);
-    const apron = ridge + side * (12 + 36 * n);
-    return [
-      point(lip, floor + 2),
-      point(lip + side * (2 + n * n * 12), floor + 3.5 + 5 * detail),
-      point(ridge, terrainHeight(ridge, z) + 5 + 9 * n),
-      point(apron, terrainHeight(apron, z) + 1),
-    ];
+    const lip = clamp(center + side * (width + 16 * (grain(z, side) - 0.5)), x - 130, x + 130);
+    return [point(lip, floor + 2)];
   }
-  return { left: shore(-1), right: shore(1), hot: point(center + 23 * Math.sin(z / 62), floor + 2) };
+  return { floor, left: shore(-1), right: shore(1), hot: point(center + 23 * Math.sin(z / 62), floor + 2) };
+}
+
+// Distant lava only needs the two lips. Adjacent bank spans share the
+// remaining terrain samples once either span comes within drawing range.
+function bankEdge(section, side) {
+  const points = section[side];
+  if (points.length > 1) return points;
+  const sign = side === 'left' ? -1 : 1;
+  const { x: lip, z } = points[0];
+  const n = grain(z, sign), detail = grain(z, 18 * sign);
+  const ridge = lip + sign * (18 + 16 * detail);
+  const apron = ridge + sign * (12 + 36 * n);
+  points.push(
+    { x: lip + sign * (2 + n * n * 12), y: section.floor + 3.5 + 5 * detail, z },
+    { x: ridge, y: terrainHeight(ridge, z) + 5 + 9 * n, z },
+    { x: apron, y: terrainHeight(apron, z) + 1, z },
+  );
+  return points;
 }
 
 // The toes of the basalt shelves protrude into the flow in small clusters.
@@ -10254,7 +10469,7 @@ function basalt(rocks, p, q, side, t, offset, size) {
   );
 }
 
-function createLavaStream() {
+function createLavaStream(onReady) {
   const sections = new Map();
   const segments = new Map();
   function section(z) {
@@ -10269,14 +10484,16 @@ function createLavaStream() {
     }
     return segments.get(key);
   }
-  function build(s) {
+  function buildBed(s) {
     const a = section(s.z), b = section(s.z + s.step);
     s.bed = [a.left[0], a.right[0], b.right[0], b.left[0]];
     s.current = [a.left[0], a.hot, b.hot, b.left[0]];
+  }
+  function buildBanks(s) {
+    const a = section(s.z), b = section(s.z + s.step);
     s.banks = [];
-    s.rocks = [];
     for (const side of ['left', 'right']) {
-      const p = a[side], q = b[side];
+      const p = bankEdge(a, side), q = bankEdge(b, side);
       const light = grain(s.z, side === 'left' ? 4 : 7);
       const heat = 48 * light;
       // A broken obsidian lip, a bright lava-facing wall and a cooler slope.
@@ -10287,6 +10504,11 @@ function createLavaStream() {
         { shape: [q[1], p[2], q[2]], tint: [44 + heat, 25 + heat / 6, 24] },
         { shape: [p[0], p[1], q[1], q[0]], tint: [135 + 1.5 * heat, 36 + heat / 2, 14] },
       );
+    }
+  }
+  function buildRocks(s) {
+    s.rocks = [];
+    for (const side of ['left', 'right']) {
       const sign = side === 'left' ? -1 : 1;
       // Anchor clusters in world space across changes in segment length.
       for (let z = Math.ceil(s.z / 80) * 80; z < s.z + s.step; z += 80) {
@@ -10300,7 +10522,8 @@ function createLavaStream() {
       }
     }
   }
-  function draw({ ctx, ship, range, rear, step, qualityLevel = 2, basaltPattern, now, cameraPoint, projectTerrain, visible, polygon, focal, width, height }) {
+  function draw({ ctx, ship, range, rear, step, qualityLevel = 2, basaltPattern, now, cameraPoint, projectTerrain, visible,
+    polygon, focal, width, height, batch, halfWidth, halfHeight, middleY }) {
     const spans = [];
     const extent = Math.min(range, rear ? 5000 : 12500);
     const first = Math.floor((ship.z - extent) / step) * step;
@@ -10321,51 +10544,69 @@ function createLavaStream() {
       for (let offset = 0; offset < step; offset += stride) {
         const patch = stride === step ? s : segment(z + offset, stride);
         if (patch !== s) patch.view = cameraPoint(patch.x, patch.y, patch.station, patch.view);
-        if (!patch.bed) build(patch);
+        if (!patch.bed) buildBed(patch);
         spans.push(patch);
       }
     }
     spans.sort((a, b) => b.view.depth - a.view.depth);
     const textured = !rear && typeof ctx.transform === 'function' && typeof ctx.clip === 'function';
-    if (textured && molten === undefined) molten = lavaTexture();
+    if (textured && molten === undefined) molten = lavaTexture(typeof setTimeout === 'function' ? onReady : null);
+    if (batch && molten) batch.flowTexture(molten);
     const drift = (now * 0.005) % textureLength;
     for (const s of spans) {
       const d = Math.max(0, s.view.depth);
       const haze = clamp(d / extent, 0, 1) ** 0.85;
       const alpha = clamp((extent - d) / 1800, 0, 1);
+      if (alpha <= 0) continue;
+      let opacity = alpha;
       const paint = (shape, rgb) => {
-        const points = projectTerrain(shape, streamNear);
-        if (points.length < 3 || !polygon(points, venusColor(rgb, haze))) return;
-        if (basaltPattern && qualityLevel >= 2 && d < 580 && shape.length === 3 && shape.every(p => p.screen)) {
-          shadeBasalt(ctx, basaltPattern, shape, points, 0.75 * (1 - d / 580));
-        }
+        const points = projectTerrain(shape, streamNear, true);
+        if (points.length < 3) return;
+        const stone = qualityLevel >= 2 && d < 580 && shape.length === 3 && shape.every(p => p.screen)
+          ? 0.75 * (1 - d / 580) : 0;
+        if (batch) return batch.face(points, shape, rgb, haze, opacity, stone);
+        ctx.globalAlpha = opacity;
+        if (!polygon(points, venusColor(rgb, haze))) return;
+        if (basaltPattern && stone) shadeBasalt(ctx, basaltPattern, shape, points, stone);
       };
-      ctx.globalAlpha = alpha;
-      const surface = projectTerrain(s.bed, streamNear);
-      if (surface.length >= 3 && polygon(surface, venusColor([237, 77, 11], haze))) {
+      if (!batch) ctx.globalAlpha = alpha;
+      const surface = projectTerrain(s.bed, streamNear, true);
+      if (surface.length >= 3 && (batch
+        ? batch.face(surface, s.bed, [237,77,11], haze, alpha, 0)
+        : polygon(surface, venusColor([237, 77, 11], haze)))) {
         if (textured && molten && d < 3400) {
           const y = ((s.z - drift) % textureLength + textureLength) % textureLength;
-          ctx.globalAlpha = alpha * (1 - haze) * clamp((3400 - d) / 800, 0, 1);
+          const flow = alpha * (1 - haze) * clamp((3400 - d) / 800, 0, 1);
+          if (!batch) ctx.globalAlpha = flow;
           const columns = d < 85 && qualityLevel >= 3 ? 8 : d < 180 && qualityLevel >= 2 ? 4 : d < 380 ? 2 : 1;
           if (s.strips?.length !== columns) s.strips = flowPatches(s.bed, columns);
           const w = molten.width / columns;
           for (let column = 0; column < columns; column++) {
             const bed = s.strips[column];
-            const pts = columns === 1 ? surface : projectTerrain(bed, streamNear);
+            const pts = columns === 1 ? surface : projectTerrain(bed, streamNear, true);
             if (pts.length < 3) continue;
             const uv = bed.every(point => point.screen) ? unitQuad : clippedUV(bed);
+            if (batch) {
+              batch.flow(pts, uv, column, columns, y / molten.height, s.step / molten.height, flow);
+              continue;
+            }
             for (let j = 2; j < pts.length; j++) {
-              paintTriangle(ctx, pts[0], pts[j - 1], pts[j], uv[0], uv[j - 1], uv[j], column * w, y, w, s.step);
+              const a = pts[0], b = pts[j-1], c = pts[j];
+              if (Math.max(a.x,b.x,c.x) < width / 2 - halfWidth || Math.min(a.x,b.x,c.x) > width / 2 + halfWidth
+                || Math.max(a.y,b.y,c.y) < middleY - halfHeight || Math.min(a.y,b.y,c.y) > middleY + halfHeight) continue;
+              paintTriangle(ctx, a, b, c, uv[0], uv[j - 1], uv[j], column * w, y, w, s.step);
             }
           }
-          ctx.globalAlpha = alpha;
+          if (!batch) ctx.globalAlpha = alpha;
         } else if (d < 4800) paint(s.current, [255, 156, 17]);
       }
       if (d < 6500) {
-        ctx.globalAlpha = alpha * clamp((6500 - d) / 2100, 0, 1);
+        if (!s.banks) buildBanks(s);
+        opacity = alpha * clamp((6500 - d) / 2100, 0, 1);
         for (const face of s.banks) paint(face.shape, face.tint);
         if (!rear && d < 2750) {
-          ctx.globalAlpha = alpha * clamp((2750 - d) / 850, 0, 1);
+          if (!s.rocks) buildRocks(s);
+          opacity = alpha * clamp((2750 - d) / 850, 0, 1);
           for (const face of s.rocks) paint(face.shape, face.tint);
         }
       }
@@ -10379,12 +10620,12 @@ function createLavaStream() {
   return { draw, clear() { sections.clear(); segments.clear(); } };
 }
 
-return {venusColor, grain, noise, createBasaltPattern, shadeBasalt, drawVenusSky, createLavaStream};
+return {venusColor, grain, noise, createBasaltPattern, createVenusBatch, shadeBasalt, drawVenusSky, createLavaStream};
 })();
 
 const surfaceDetailModule = (() => {
 const { clamp } = gameFlight;
-const { grain, noise, shadeBasalt } = venusLandscape;
+const { createVenusBatch, grain, noise, shadeBasalt } = venusLandscape;
 const fade = t => t * t * (3 - 2 * t);
 const SIZE = 512;
 
@@ -10406,16 +10647,19 @@ function createSurfaceDetail(ctx, onReady) {
   if (typeof document === 'undefined' || !document.createElement || !ctx.createPattern) return result;
   const maps = [];
   const build = prepare(maps);
+  // Start batching the ordinary terrain right away. Only the near-field
+  // overlay needs the two maps that are still baking in the background.
+  let gpu, fallback;
+  try { gpu = surfaceGL(ctx); } catch { /* Keep the Canvas renderer. */ }
+  result.begin = frame => gpu?.begin(frame) ?? (result.ready && (frame.multiplayer || frame.clearance < 340)
+    ? (fallback ??= canvasDetail(ctx, maps))(frame) : null);
   function step() {
     try {
       const until = performance.now() + 3;
       do {
         if (build.next().done) {
           if (maps.length !== 2) return;
-          let gpu;
-          try { gpu = surfaceGL(ctx, maps); } catch { /* Canvas-only devices use the same maps. */ }
-          let fallback;
-          result.begin = frame => gpu?.(frame) ?? (fallback ??= canvasDetail(ctx, maps))(frame);
+          try { gpu?.upload(maps); } catch { gpu = null; }
           result.ready = true;
           onReady?.();
           return;
@@ -10651,7 +10895,7 @@ function canvasDetail(ctx, maps) {
 // The local overlay uses the same camera and depth as the game. Only
 // nearby triangles enter the stream. The base colour stays visible through
 // the relief, so the original shading, distance haze and contacts survive.
-function surfaceGL(ctx, maps) {
+function surfaceGL(ctx) {
   const layer = document.createElement('canvas');
   const gl = layer.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
   if (!gl) return;
@@ -10691,7 +10935,7 @@ function surfaceGL(ctx, maps) {
     uniform bool tube;
     void main() {
       float d = length(eye);
-      if (d >= reach) discard;
+      if (d >= reach) { gl_FragColor = vec4(0.); return; }
       vec3 rgb;
       float opacity;
       if (stone.z > 0.) {
@@ -10712,12 +10956,14 @@ function surfaceGL(ctx, maps) {
             + .061 * sin(wave * 5. + wave.yx * 2.) + vec2(1.3, .8) * (block.r - block.g - .12) * .04;
           vec3 chips = texture2D(gravel, location).rgb;
           float wet = smoothstep(.72, .86, chips.r);
-          float skim = 1. - abs(eye.y) / max(1., d);
-          float shine = pow(max(0., .99 - abs(eye.x/d - .16) * 1.8), 9.);
           chips *= .82 + block.r * .56;
-          vec3 reflection = vec3(.15,.066,.048) + chips * vec3(.45,.54,.69)
-            + vec3(.38,.3,.14) * (shine + .2 * skim);
-          chips = mix(chips, reflection, wet);
+          if (wet > 0.) {
+            float skim = 1. - abs(eye.y) / max(1., d);
+            float shine = pow(max(0., .99 - abs(eye.x/d - .16) * 1.8), 9.);
+            vec3 reflection = vec3(.15,.066,.048) + chips * vec3(.45,.54,.69)
+              + vec3(.38,.3,.14) * (shine + .2 * skim);
+            chips = mix(chips, reflection, wet);
+          }
           rgb = mix(rgb, chips, floorMix);
           opacity = mix(opacity, .87, floorMix);
         }
@@ -10733,7 +10979,13 @@ function surfaceGL(ctx, maps) {
   const loc = name => gl.getUniformLocation(program, name);
   const scale = loc('scale'), roll = loc('roll'), reach = loc('reach'), low = loc('low'), tube = loc('tube');
   const filter = gl.getExtension('EXT_texture_filter_anisotropic');
-  maps.forEach((map, index) => {
+  let ready = false;
+  function upload(maps) {
+    gl.useProgram(program);
+    maps.forEach(uploadMap);
+    ready = true;
+  }
+  function uploadMap(map, index) {
     gl.activeTexture(gl.TEXTURE0 + index);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, map);
@@ -10742,14 +10994,11 @@ function surfaceGL(ctx, maps) {
     if (filter) gl.texParameterf(gl.TEXTURE_2D, filter.TEXTURE_MAX_ANISOTROPY_EXT,
       Math.min(4, gl.getParameter(filter.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     gl.uniform1i(loc(index ? 'gravel' : 'basalt'), index);
-  });
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  for (const [name, count, offset] of [['pos', 3, 0], ['uv', 2, 12], ['material', 3, 20]]) {
-    const attribute = gl.getAttribLocation(program, name);
-    gl.enableVertexAttribArray(attribute);
-    gl.vertexAttribPointer(attribute, count, gl.FLOAT, false, 32, offset);
   }
-  gl.enable(gl.DEPTH_TEST);
+  const buffer = gl.createBuffer();
+  const attributes = [['pos', 3, 0], ['uv', 2, 12], ['material', 3, 20]]
+    .map(([name, count, offset]) => [gl.getAttribLocation(program, name), count, offset]);
+  let venus;
   let batch = new Float32Array(8 * 8192);
   let n = 0;
   function vertex(view, u, v, floor, light, alpha) {
@@ -10767,10 +11016,16 @@ function surfaceGL(ctx, maps) {
     batch[n++] = light;
     batch[n++] = alpha;
   }
-  return frame => {
+  function begin(frame) {
     if (gl.isContextLost()) return;
     const { ship, width, height, multiplayer, clearance, focal, middleY, qualityLevel } = frame;
-    const range = rangeFor(frame);
+    if (frame.training && venus === undefined) {
+      try { venus = createVenusBatch(gl) || null; } catch { venus = null; }
+    }
+    const ground = frame.training && venus;
+    const range = ready && (multiplayer || clearance < 340) ? rangeFor(frame) : 0;
+    if (!range && !ground) return;
+    if (ground) ground.begin(width, height, middleY, Math.cos(ship.bank), Math.sin(ship.bank));
     const intensity = multiplayer ? 1 : fade(clamp((340 - clearance) / 255, 0, 1));
     const origin = Math.floor(ship.z / 768) * 768;
     n = 0;
@@ -10790,14 +11045,15 @@ function surfaceGL(ctx, maps) {
       tri(a, b, c, u0, u1, u2);
       if (d) tri(a, c, d, u0, u2, surfaceU(d, a.turn));
     }
-    function draw() {
+    function drawDetail() {
       if (!n) return;
-      const ratio = Math.min(1, (qualityLevel === 4 ? 1600 : 1152) / Math.max(width, height));
-      const w = Math.ceil(width * ratio), h = Math.ceil(height * ratio);
-      if (layer.width !== w) layer.width = w;
-      if (layer.height !== h) layer.height = h;
-      gl.viewport(0, 0, w, h);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(program);
+      gl.enable(gl.DEPTH_TEST);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      for (const [attribute, count, offset] of attributes) {
+        gl.enableVertexAttribArray(attribute);
+        gl.vertexAttribPointer(attribute, count, gl.FLOAT, false, 32, offset);
+      }
       gl.uniform3f(scale, 2 * focal / width, 2 * focal / height, 1 - 2 * middleY / height);
       gl.uniform2f(roll, Math.cos(ship.bank), Math.sin(ship.bank));
       gl.uniform1f(reach, range);
@@ -10805,6 +11061,22 @@ function surfaceGL(ctx, maps) {
       gl.uniform1i(tube, multiplayer ? 1 : 0);
       gl.bufferData(gl.ARRAY_BUFFER, batch.subarray(0, n), gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, n / 8);
+    }
+    function draw() {
+      if (!n && !ground) return;
+      const ratio = ground ? frame.ratio : Math.min(1, (qualityLevel === 4 ? 1600 : 1152) / Math.max(width, height));
+      const w = Math.ceil(width * ratio), h = Math.ceil(height * ratio);
+      if (layer.width !== w) layer.width = w;
+      if (layer.height !== h) layer.height = h;
+      gl.viewport(0, 0, w, h);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (ground) ground.flush();
+      else gl.disable(gl.BLEND);
+      drawDetail();
+    }
+    function composite() {
+      if (!n && !ground) return;
+      if (ground) ground.flush();
       ctx.save();
       ctx.translate(width / 2, middleY);
       ctx.rotate(-ship.bank);
@@ -10812,8 +11084,9 @@ function surfaceGL(ctx, maps) {
       ctx.drawImage(layer, 0, 0, width, height);
       ctx.restore();
     }
-    return { range, add, draw };
-  };
+    return { range, add, draw, ground, composite };
+  }
+  return { upload, begin };
 }
 
 // A repeating 128 m apron of dust, broken basalt and mineral pools.
@@ -11472,14 +11745,14 @@ function basaltFacet(a, b, c) {
   const seam = Math.max(0, 1 - Math.abs(Math.sin(strata / 17)) * 3);
   const light = (sun - 0.65) * 62 + Math.sin(strata / 41) * 6 - seam * 11;
   const tint = [72 + highland * 67 + light * 1.6, 39 + highland * 35 + light * 0.83, 37 + highland * 14 + light * 0.42];
-  return { x, y, z, corners: [a, b, c], tint, rock: tint };
+  return { x, y, z, corners: [a, b, c], tint, rock: tint, depth: 0, distance: 0 };
 }
 
 function venusPatch(cell, x, z) {
   const [a, b, c, d] = cell.corners;
   const base = d ? cell.y : (a.y + b.y) * 0.5;
   const height = terrainHeight(x, z);
-  const mid = { x, y: height, z };
+  const mid = { x, y: height, z, frame: -1, camera: {}, screen: null };
   const faces = d
     ? [basaltFacet(a, b, mid), basaltFacet(b, c, mid), basaltFacet(c, d, mid), basaltFacet(d, a, mid)]
     : [basaltFacet(c, a, mid), basaltFacet(b, c, mid)];
@@ -11629,9 +11902,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   // Adjacent sections share the same ring of vertices at their boundary.
   const tubeSections = new Map();
   const tubeSlices = new Map();
-  const lava = createLavaStream();
+  const lava = createLavaStream(onDetailReady ? () => {
+    releaseBackground();
+    backgroundKey = '';
+    onDetailReady();
+  } : null);
   let surfaceDetail;
   let motionBuffer;
+  const terrainTriangle = new Array(3);
+  const terrainQuad = new Array(4);
   let basaltPattern;
   const soloRuneCache = new Map();
   const multiplayerRuneCache = new Map();
@@ -11989,6 +12268,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const cosPitch = Math.cos(ship.pitch);
     const sinRoll = Math.sin(ship.bank);
     const cosRoll = Math.cos(ship.bank);
+    const terrainHalfWidth = width * .5 * Math.abs(cosRoll) + height * .55 * Math.abs(sinRoll) + 4;
+    const terrainHalfHeight = width * .5 * Math.abs(sinRoll) + height * .55 * Math.abs(cosRoll) + 4;
     const nextBackgroundKey = [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
       qualityLevel, width, height, ratio, terrainRange, sceneryRange, gateRange, Boolean(multiplayer), Boolean(battle),
       trackDetailReduced, surfaceDetail?.ready].join('|');
@@ -12043,10 +12324,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       let below = true;
       for (const point of points) {
         if (!point) return false;
-        left &&= point.x < -width * 0.3;
-        right &&= point.x > width * 1.3;
-        above &&= point.y < -height * 0.4;
-        below &&= point.y > height * 1.4;
+        left &&= point.x < width * .5 - terrainHalfWidth;
+        right &&= point.x > width * .5 + terrainHalfWidth;
+        above &&= point.y < middleY - terrainHalfHeight;
+        below &&= point.y > middleY + terrainHalfHeight;
       }
       if (left || right || above || below) return false;
       // Cover the subpixel seams between adjacent terrain faces. Expand
@@ -12103,7 +12384,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       context.restore();
     }
     if (drawScenery && !multiplayer && !racingAI) {
-      drawVenusSky(context, width, height, horizon, focal, ship.heading, rearView);
+      drawVenusSky(context, width, height, horizon, focal, ship.heading, rearView, ship.bank);
     } else if (drawScenery && racingAI) {
       const sky = context.createLinearGradient(0, horizon - height, 0, horizon + 50);
       sky.addColorStop(0, '#07111e');
@@ -12164,7 +12445,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const step = racingAI ? quality.step : Math.max(320, quality.step);
       const venusReachSq = racingAI || rearView ? 0 : 2 * (step * VENUS_DETAIL[qualityLevel]) ** 2;
       const heightSq = Math.max(clearance, 32) ** 2;
-      const facetView = {};
+      // Filter refined facets before sorting. The farthest corner bounds
+      // the projected triangle even if the camera intersects its near edge.
+      const sideSlope = terrainHalfWidth / focal, upSlope = terrainHalfHeight / focal;
+      const depthX = sinYaw * cosPitch, depthZ = cosYaw * cosPitch;
       const firstX = Math.floor((ship.x - terrainRange) / CHUNK_SIZE);
       const lastX = Math.floor((ship.x + terrainRange) / CHUNK_SIZE);
       const firstZ = Math.floor((ship.z - terrainRange) / CHUNK_SIZE);
@@ -12215,11 +12499,25 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
               if (distanceSquared + heightSq < venusReachSq) {
                 const first = surface.length;
                 refineVenus(cell, ship, heightSq, venusReachSq, venusPatches, frameNumber, surface);
+                let keep = first;
                 for (let i = first; i < surface.length; i++) {
                   const face = surface[i];
-                  face.depth = cameraPoint(face.x, face.y, face.z, facetView).depth;
-                  face.distance = Math.sqrt((face.x - ship.x) ** 2 + (face.z - ship.z) ** 2);
+                  const dx = face.x - ship.x, dz = face.z - ship.z;
+                  const dy = face.y - ship.altitude;
+                  const depth = dx * depthX + dy * sinPitch + dz * depthZ;
+                  const a = face.corners[0], b = face.corners[1], c = face.corners[2];
+                  // The hypotenuse spans the longest horizontal dimension.
+                  // Account for changing vertex heights and protruding rocks.
+                  const extent = Math.max(Math.abs(a.x-b.x), Math.abs(a.z-b.z))
+                    + Math.max(Math.abs(a.y-face.y), Math.abs(b.y-face.y), Math.abs(c.y-face.y)) + 12;
+                  const far = depth + extent;
+                  if (far < GROUND_NEAR_PLANE || Math.abs(dx * cosYaw - dz * sinYaw) > far * sideSlope + extent
+                    || Math.abs(dy * cosPitch - (dx * sinYaw + dz * cosYaw) * sinPitch) > far * upSlope + extent) continue;
+                  face.depth = depth;
+                  face.distance = Math.sqrt(dx * dx + dz * dz);
+                  surface[keep++] = face;
                 }
+                surface.length = keep;
               } else {
                 cell.depth = view.depth;
                 cell.distance = Math.sqrt(distanceSquared);
@@ -12240,9 +12538,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       surface.sort((a, b) => b.depth - a.depth);
     }
 
-    function projectTerrain(corners, nearPlane = NEAR_PLANE) {
+    function projectTerrain(corners, nearPlane = NEAR_PLANE, scratch = false) {
       let visibleCorners = 0;
-      for (const corner of corners) {
+      for (let i = 0; i < corners.length; i++) {
+        const corner = corners[i];
         if (corner.frame !== frameNumber) {
           corner.frame = frameNumber;
           corner.camera = cameraPoint(corner.x, corner.y, corner.z, corner.camera);
@@ -12250,7 +12549,16 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         }
         if (corner.screen) visibleCorners += 1;
       }
-      if (visibleCorners === corners.length) return corners.map(corner => corner.screen);
+      if (visibleCorners === corners.length) {
+        // Terrain and shore polygons are consumed immediately, before the
+        // next projection. Other callers can keep their own point lists.
+        if (scratch && (visibleCorners === 3 || visibleCorners === 4)) {
+          const points = visibleCorners === 3 ? terrainTriangle : terrainQuad;
+          for (let i = 0; i < visibleCorners; i++) points[i] = corners[i].screen;
+          return points;
+        }
+        return corners.map(corner => corner.screen);
+      }
       if (visibleCorners === 0) return [];
       const clipped = [];
       let previous = corners[corners.length - 1];
@@ -12267,14 +12575,14 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       return clipped;
     }
 
-    // Reuse only the visible faces of the existing collision-aligned mesh.
-    // The surface layer is drawn before lava, gates, pilots and weapons.
+    // Use one GPU layer for terrain, the detailed near surface and the
+    // river. The mirror stays on its own cheaper Canvas pass.
     let detail;
-    // Start baking at normal launch height, before the pilot descends.
-    if (enhanced && (multiplayer || clearance < 500)) {
+    const training = !multiplayer && !racingAI;
+    if (enhanced && (multiplayer || training || clearance < 500)) {
       surfaceDetail ??= createSurfaceDetail(context, onDetailReady);
-      if (surfaceDetail.ready && (multiplayer || clearance < 340)) detail = surfaceDetail.begin({
-        ship, focal, width, height, middleY, multiplayer, clearance, qualityLevel, cameraPoint,
+      if (training || (surfaceDetail.ready && (multiplayer || clearance < 340))) detail = surfaceDetail.begin?.({
+        ship, focal, width, height, middleY, multiplayer, clearance, qualityLevel, cameraPoint, ratio, training,
       });
     }
 
@@ -12466,23 +12774,30 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       drawTube();
     } else if (drawScenery) {
       const rockRange = rearView || racingAI || qualityLevel < 2 ? 0 : 360 * qualityLevel;
-      if (rockRange && basaltPattern === undefined) basaltPattern = createBasaltPattern(context);
+      const ground = detail?.ground;
+      if (!ground && rockRange && basaltPattern === undefined) basaltPattern = createBasaltPattern(context);
       for (const cell of surface) {
         const distance = cell.distance;
         const haze = Math.max(0, (distance - terrainFadeStart) / (terrainRange - terrainFadeStart));
-        const points = projectTerrain(cell.corners, GROUND_NEAR_PLANE);
+        const points = projectTerrain(cell.corners, GROUND_NEAR_PLANE, true);
         if (points.length < 3) continue;
-        context.globalAlpha = 1 - haze * haze;
+        if (!ground) context.globalAlpha = 1 - haze * haze;
         const fog = distance / terrainRange * 0.84;
         const bandRange = trackDetailReduced || qualityLevel === 0 ? 2100 : 3600;
         if (!racingAI) {
-          if (!polygon(points, venusColor(cell.tint, fog), 0.6 / ratio)) continue;
-          if (detail && distance < detail.range + 240) detail.add(cell);
-          if (basaltPattern && cell.rock
+          let stone = 0;
+          if ((ground || basaltPattern) && cell.rock
             && cell.depth > 0 && distance < rockRange && cell.corners.every(corner => corner.screen)) {
             const range = Math.hypot(distance, ship.altitude - cell.y);
-            if (range < rockRange) shadeBasalt(context, basaltPattern, cell.corners, points, 0.88 * (1 - range / rockRange));
+            if (range < rockRange) stone = 0.88 * (1 - range / rockRange);
           }
+          if (ground) {
+            ground.face(points, cell.corners, cell.tint, fog, 1 - haze * haze, stone);
+          } else {
+            if (!polygon(points, venusColor(cell.tint, fog), 0.6 / ratio)) continue;
+            if (stone) shadeBasalt(context, basaltPattern, cell.corners, points, stone);
+          }
+          if (detail?.range && distance < detail.range + 240) detail.add(cell);
         } else if (polygon(points, color(cell.tint, fog)) && !rearView && distance < bandRange) {
           if (detail && distance < detail.range + cell.radius) detail.add(cell);
           // Build bands lazily, only for visible near-field rock. A reduced
@@ -12715,8 +13030,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
 
     if (drawScenery && !multiplayer && !racingAI) {
       lava.draw({ ctx: context, ship, range: sceneryRange, rear: rearView, step: quality.streamStep, qualityLevel, basaltPattern, now,
-        cameraPoint, projectTerrain, visible, polygon, focal, width, height });
+        cameraPoint, projectTerrain, visible, polygon, focal, width, height, batch: detail?.ground,
+        halfWidth: terrainHalfWidth, halfHeight: terrainHalfHeight, middleY });
     }
+    detail?.composite?.();
 
     // Capture only the background, before any gates or spacecraft are painted.
     // Only keep a full-resolution backup for stationary views. Cache it
