@@ -11620,6 +11620,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   const tubeSlices = new Map();
   const lava = createLavaStream();
   let surfaceDetail;
+  let motionBuffer;
   let basaltPattern;
   const soloRuneCache = new Map();
   const multiplayerRuneCache = new Map();
@@ -11715,6 +11716,50 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     backgroundBitmap = null;
   }
 
+  // Integrate a short exposure from this frame alone. Each zoom doubles the
+  // sample count on a small canvas, without reading pixels back to JavaScript.
+  function blurSurface(strength, axisX, axisY, start, focal, middleY, driftX, driftY) {
+    const scale = Math.min(1, 672 / Math.max(canvas.width, canvas.height));
+    const w = Math.max(1, Math.round(canvas.width * scale));
+    const h = Math.max(1, Math.round(canvas.height * scale));
+    if (motionBuffer?.width !== w || motionBuffer.height !== h) {
+      if (motionBuffer) motionBuffer.width = 0;
+      motionBuffer = createRenderBuffer(w, h, () => {}, { dom: true });
+    }
+    if (!motionBuffer) return;
+    const paint = motionBuffer.getContext('2d');
+    const sx = w / width, sy = h / height;
+    paint.save();
+    paint.drawImage(canvas, 0, 0, w, h);
+    paint.globalAlpha = 0.5;
+    const ox = (width * 0.5 + driftX * focal) * sx;
+    const oy = (middleY + driftY * focal) * sy;
+    for (let step = 1; step <= 8; step *= 2) {
+      const zoom = step * strength * 0.007;
+      paint.drawImage(motionBuffer, -ox * zoom, -oy * zoom, w * (1 + zoom), h * (1 + zoom));
+    }
+
+    // The frame is already banked. Fade in from the horizon (or tube axis)
+    // towards the near surface, leaving the opposite side untouched.
+    const end = start + focal * 0.42;
+    const mask = paint.createLinearGradient(
+      w / 2 + axisX * start * sx, (middleY + axisY * start) * sy,
+      w / 2 + axisX * end * sx, (middleY + axisY * end) * sy);
+    mask.addColorStop(0, 'rgba(0,0,0,0)');
+    mask.addColorStop(1, '#000');
+    paint.globalAlpha = 1;
+    paint.globalCompositeOperation = 'destination-in';
+    paint.fillStyle = mask;
+    paint.fillRect(0, 0, w, h);
+    paint.restore();
+
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.globalAlpha = 0.96 * Math.min(1, strength * 1.65);
+    context.drawImage(motionBuffer, 0, 0, canvas.width, canvas.height);
+    context.restore();
+  }
+
   function drawVignette(paint) {
     const shade = paint.createRadialGradient(width / 2, height * 0.5, height * 0.25, width / 2, height * 0.5, Math.max(width, height) * 0.72);
     shade.addColorStop(0, 'rgba(0,8,16,0)');
@@ -11760,6 +11805,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const previousStep = quality.step;
     qualityLevel = nextLevel;
     quality = QUALITY_TIERS[qualityLevel];
+    if (qualityLevel <= 2 && motionBuffer) {
+      motionBuffer.width = 0;
+      motionBuffer = null;
+    }
     releaseBackground();
     backgroundKey = '';
     if (quality.step !== previousStep) {
@@ -11936,7 +11985,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     const useBackground = backgroundBitmap !== null;
     const drawScenery = !battle && !lightMirror && !useBackground;
-    const enhanced = drawScenery && !rearView && qualityLevel > 2 && !trackDetailReduced;
+    const detailedSurface = !battle && !rearView && qualityLevel > 2 && !trackDetailReduced;
+    const enhanced = drawScenery && detailedSurface;
     let clearance;
 
     function cameraPoint(x, y, z, target = {}) {
@@ -12653,11 +12703,36 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     // Capture only the background, before any gates or spacecraft are painted.
-    // A moving camera never copies pixels or builds a backup surface. Bound the
-    // optional opaque bitmap to16MB even on very large/high-DPI displays.
+    // Only keep a full-resolution backup for stationary views. Cache it
+    // before motion blur so stopping never leaves a blurred frame behind.
     if (drawScenery && repeatedBackground >= 2 && canvas.width * canvas.height <= 4000000) {
       backgroundBitmap = createRenderBuffer(canvas.width, canvas.height,
         paint => paint.drawImage(canvas, 0, 0), { dom: true, alpha: false });
+    }
+
+    if (detailedSurface && !reducedMotion?.matches && Math.abs(ship.speed) > 350) {
+      const gap = multiplayer ? localShip.clearance : clearance ?? ship.altitude - groundHeight(ship.x, ship.z);
+      const proximity = clamp((340 - gap) / 285, 0, 1);
+      const speed = clamp((Math.abs(ship.speed) - 350) / (MAX_SPEED - 350), 0, 1);
+      const strength = speed * proximity * (2 - proximity);
+      if (strength > 0.025) {
+        let axisX = 0, axisY = 1;
+        let start = horizon - middleY;
+        if (multiplayer) {
+          const centre = multiplayerTubeCenterline(ship.z, activeCourse);
+          const axis = cameraPoint(centre.x, centre.y, ship.z);
+          const length = Math.hypot(axis.side, axis.up) || 1;
+          axisX = -axis.side / length;
+          axisY = axis.up / length;
+          start = 0;
+        }
+        // Move the focus with a lateral or vertical dodge. Signed speed also
+        // keeps the streaks aligned with the flight path when reversing.
+        const side = (ship.lateralSpeed || 0) / ship.speed;
+        const up = (ship.verticalSpeed || 0) * cosPitch / ship.speed;
+        blurSurface(strength, axisX * cosRoll - axisY * sinRoll, axisX * sinRoll + axisY * cosRoll,
+          start, focal, middleY, side * cosRoll + up * sinRoll, side * sinRoll - up * cosRoll);
+      }
     }
 
     function gatePoint(gate, side, up) {
@@ -21779,7 +21854,8 @@ function preparePrivateRace(pose) {
 function startFinishView(previous = null) {
   if (finishView) return;
   resetWeaponControls();
-  const camera = { ...flight };
+  // The ship keeps moving past the finish, but the camera has no motion blur.
+  const camera = { ...flight, speed: 0, lateralSpeed: 0, verticalSpeed: 0 };
   const cosPitch = Math.cos(flight.pitch);
   const dx = Math.sin(flight.heading) * cosPitch;
   const dy = Math.sin(flight.pitch);
