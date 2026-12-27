@@ -1663,6 +1663,14 @@ input {
   border-bottom: 1px solid var(--line);
 }
 
+.graphics-setting .toggle-setting {
+  grid-column: 1 / -1;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+  padding-block: 5px;
+  font-weight: 400;
+}
+
 #graphics-detail {
   display: block;
   margin-top: 3px;
@@ -4318,7 +4326,10 @@ input {
                   <option value="3">High</option>
                   <option value="4">Ultra</option>
                 </select>
-                <small id="graphics-help">Detail drops if FPS dips and returns when stable.</small>
+                <label class="setting-row toggle-setting" for="graphics-optimize">
+                  <span><strong>Optimize</strong><small id="graphics-help">Adjust detail automatically to keep FPS stable.</small></span>
+                  <input id="graphics-optimize" type="checkbox" checked aria-label="Optimize" aria-describedby="graphics-help" />
+                </label>
               </div>
               <div class="ship-setting fps-setting">
                 <label for="fps-limit">FPS limit</label>
@@ -11689,6 +11700,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   let lastRearPortals = '';
   let lastRearPowerups = '';
   let renderCourse = null;
+  let fixedTier = null;
   let renderRepairs;
   let renderAI = false;
   const portalOpened = new Map();
@@ -11832,7 +11844,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   function render(ship, rival = null, remotePilots = [], multiplayer = false, {
     finishGate = false, trainingMenuVisible = false, ownCraft = null, laserShots = [], lockedTargetId = null, serverTime, crown = null,
     racePortals = NO_RACE_OBJECTS, racePowerups = NO_RACE_OBJECTS, portalRoomId = null, portalReveal, course = null, craftQuality, standardCraftOnly = false,
-    wreckScope, wrecks, battle = null, drawIndicators, rearTargets, trackDetailReduced = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS, armedMines = NO_RACE_OBJECTS,
+    wreckScope, wrecks, battle = null, drawIndicators, rearTargets, trackDetailReduced = false, fixedQuality = false, localCombat = false, mineBlasts = NO_RACE_OBJECTS, armedMines = NO_RACE_OBJECTS,
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
@@ -11860,7 +11872,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       lastRearTime = -Infinity;
     }
     const modelQuality = clamp(craftQuality ?? (qualityLevel === 0 ? 1 : 2), 0, 2);
-    if (renderCourse !== activeCourse) {
+    // A deliberate switch to a fixed preset should show that mesh right
+    // away, including sections streamed at lower detail before the switch.
+    const newFixedTier = fixedQuality && fixedTier !== qualityLevel;
+    fixedTier = fixedQuality ? qualityLevel : null;
+    if (renderCourse !== activeCourse || newFixedTier) {
       renderCourse = activeCourse;
       tubeSections.clear();
       tubeSlices.clear();
@@ -11933,7 +11949,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         visibleRearLockId = rearRenderer.rearLockId;
       }
     }
-    const blend = frameNumber === 0 ? 1 : 1 - Math.exp(-6 * clamp((now - lastRenderTime) / 1000, 0, 0.1));
+    const blend = frameNumber === 0 || fixedQuality ? 1 : 1 - Math.exp(-6 * clamp((now - lastRenderTime) / 1000, 0, 0.1));
     lastRenderTime = now;
     const terrainTarget = rearView ? REAR_VIEW_RANGE : quality.range;
     const sceneryTarget = rearView ? REAR_VIEW_RANGE : quality.scenery;
@@ -15032,6 +15048,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
   let level = Number.isFinite(initialLevel) ? Math.max(0, Math.min(QUALITY_NAMES.length - 1, Math.round(initialLevel))) : 2;
   let resolutionLevel = 0;
   let preference = 'auto';
+  let optimize = true;
   let ceiling = QUALITY_NAMES.length - 1;
   let craftQuality = meshForLevel(level);
   let elapsed = 0;
@@ -15070,14 +15087,20 @@ function createAdaptiveGraphics(initialLevel = 2) {
     ceiling = choice < 0 ? QUALITY_NAMES.length - 1 : choice;
     reset();
     craftHeadroom = 0;
-    if (choice < 0) return;
-    // Only an explicit choice starts at the requested tier. Pausing or
-    // switching modes keeps any lower setting learned during flight.
-    level = choice;
+    // Auto adapts from the current level. Without adaptation the ceiling
+    // is the fixed tier, so Auto uses Ultra until a preset is selected.
+    if (choice < 0 && optimize) return;
+    level = ceiling;
     craftQuality = meshForLevel(level);
     resolutionLevel = 0;
     trackDetailReduced = false;
     cooldown = 0;
+  }
+
+  function setOptimize(enabled) {
+    if (optimize === enabled) return;
+    optimize = enabled;
+    setPreference(preference);
   }
 
   function sampleCraftPerformance(fps) {
@@ -15106,6 +15129,17 @@ function createAdaptiveGraphics(initialLevel = 2) {
 
   function observe(interval, renderTime, fpsLimit = DEFAULT_FPS_LIMIT) {
     if (!Number.isFinite(interval) || interval <= 0) return false;
+    measuredElapsed += interval;
+    frames += 1;
+    // Keep measuring presentation intervals even if a long frame would
+    // normally trigger the emergency quality reduction.
+    if (!optimize) {
+      if (measuredElapsed >= SAMPLE_MS) {
+        measuredFps = Math.round(frames * 1000 / measuredElapsed);
+        resetSamples();
+      }
+      return false;
+    }
     // With a manual preset, don't mistake the time spent waiting for a
     // user-selected frame cap for a slow render. The HUD still reports real FPS.
     const manual = preference !== 'auto';
@@ -15115,8 +15149,6 @@ function createAdaptiveGraphics(initialLevel = 2) {
     const upgradeDelay = manual ? 4000 : UPGRADE_MS;
     // Bound the influence of a one-off interruption without hiding sustained stalls.
     elapsed += Math.min(interval, 250 + pacing);
-    measuredElapsed += interval;
-    frames += 1;
     renderTotal += Number.isFinite(renderTime) ? Math.max(0, renderTime) * target / DEFAULT_FPS_LIMIT : 0;
     if (interval > 40 + pacing) slowFrames += 1;
     const fps = 1000 / Math.max(1, elapsed / frames - pacing);
@@ -15204,6 +15236,7 @@ function createAdaptiveGraphics(initialLevel = 2) {
 
   return {
     get preference() { return preference; }, setPreference,
+    get optimize() { return optimize; }, setOptimize,
     get level() { return level; }, get fps() { return measuredFps; }, get craftQuality() { return craftQuality; },
     get standardCraftOnly() { return standardCraftOnly; },
     get trackDetailReduced() { return trackDetailReduced; },
@@ -20338,6 +20371,8 @@ const settingsToggle = document.querySelector('#settings-toggle');
 const fpsLimitInput = document.querySelector('#fps-limit');
 const fpsSlider = document.querySelector('#fps-slider');
 const graphicsSelect = document.querySelector('#graphics-quality');
+const optimizeInput = document.querySelector('#graphics-optimize');
+const graphicsHelp = document.querySelector('#graphics-help');
 const menuToggle = document.querySelector('#menu-toggle');
 const shipModelSelect = document.querySelector('#ship-model');
 const invertPitchInput = document.querySelector('#invert-pitch');
@@ -20454,6 +20489,7 @@ const AUTO_RECOVERY_STORAGE_KEY = 'helios-auto-recovery';
 const INVERT_PITCH_STORAGE_KEY = 'helios-invert-pitch';
 const FPS_LIMIT_STORAGE_KEY = 'helios-fps-limit';
 const GRAPHICS_STORAGE_KEY = 'helios-graphics-quality';
+const OPTIMIZE_STORAGE_KEY = 'helios-graphics-optimize';
 const BOT_AGGRESSION_STORAGE_KEY = 'helios-bot-aggression';
 const BOT_SKILL_STORAGE_KEY = 'helios-bot-skill';
 const MAX_ROOM_BOTS = 5;
@@ -20467,6 +20503,7 @@ let fpsLimit = DEFAULT_FPS_LIMIT;
 const graphics = createAdaptiveGraphics(1);
 try {
   graphics.setPreference(localStorage.getItem(GRAPHICS_STORAGE_KEY));
+  graphics.setOptimize(localStorage.getItem(OPTIMIZE_STORAGE_KEY) !== 'false');
   const savedLimit = Number(localStorage.getItem(FPS_LIMIT_STORAGE_KEY));
   if (Number.isInteger(savedLimit) && savedLimit >= 1 && savedLimit <= 90) fpsLimit = savedLimit;
   selectedShipModel = normalizeCraftModelId(localStorage.getItem(SHIP_MODEL_STORAGE_KEY));
@@ -20482,6 +20519,7 @@ try {
 }
 shipModelSelect.value = selectedShipModel;
 graphicsSelect.value = graphics.preference;
+updateOptimizeSetting();
 const renderer = createRenderer(canvas, graphics.level, { rearCanvas, onDetailReady: redraw });
 fpsLimitInput.value = fpsSlider.value = String(fpsLimit);
 defaultRoomInput.value = defaultRoomCode;
@@ -22031,6 +22069,7 @@ function drawFrame(time, moving, monitor) {
     craftQuality: graphics.craftQuality,
     standardCraftOnly: graphics.standardCraftOnly,
     trackDetailReduced: graphics.trackDetailReduced,
+    fixedQuality: !graphics.optimize,
     finishGate: trainingDeadline !== null || Number.isFinite(roomPilot()?.progress),
     trainingMenuVisible: trainingDeadline !== null && !menuIsHidden,
     ownCraft: finishView && finishView.elapsed < FINISH_FLYBY_SECONDS ? finishView.craft : null,
@@ -22232,12 +22271,29 @@ function setFpsLimit(value) {
 }
 fpsSlider.addEventListener('input', () => setFpsLimit(fpsSlider.value));
 fpsLimitInput.addEventListener('change', () => setFpsLimit(fpsLimitInput.value));
-graphicsSelect.addEventListener('change', () => {
-  graphics.setPreference(graphicsSelect.value);
-  try { localStorage.setItem(GRAPHICS_STORAGE_KEY, graphics.preference); } catch {}
+function updateOptimizeSetting() {
+  optimizeInput.checked = graphics.optimize;
+  graphicsHelp.textContent = graphics.optimize
+    ? 'Adjust detail automatically to keep FPS stable.'
+    : graphics.preference === 'auto'
+      ? 'Auto stays at Ultra while Optimize is off.'
+      : 'Keep the selected detail even if FPS drops.';
+}
+function refreshGraphics() {
+  updateOptimizeSetting();
   nextDrawTime = previousDrawTime = undefined;
   updateFpsReadout();
   redraw();
+}
+graphicsSelect.addEventListener('change', () => {
+  graphics.setPreference(graphicsSelect.value);
+  try { localStorage.setItem(GRAPHICS_STORAGE_KEY, graphics.preference); } catch {}
+  refreshGraphics();
+});
+optimizeInput.addEventListener('change', () => {
+  graphics.setOptimize(optimizeInput.checked);
+  try { localStorage.setItem(OPTIMIZE_STORAGE_KEY, String(graphics.optimize)); } catch {}
+  refreshGraphics();
 });
 shipModelSelect.addEventListener('change', () => {
   selectedShipModel = normalizeCraftModelId(shipModelSelect.value);
