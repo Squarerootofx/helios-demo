@@ -8767,7 +8767,7 @@ return {isRightControl, createFlightControls};
 const gameSoundSamples = (() => {
 const TAU = 2 * Math.PI;
 const durations = {
-  turbine: 1.8, missile: 1.12, laser: 0.34, missileHit: 1.28, laserHit: 0.48, hullAlarm: 1.45,
+  turbine: 1.8, scrape: 0.42, missile: 1.12, laser: 0.34, missileHit: 1.28, laserHit: 0.48, hullAlarm: 1.45,
   repair: 0.69, shield: 0.54, overdrive: 0.69, nitro: 1.42, mine: 1.18,
 };
 
@@ -8862,9 +8862,9 @@ function hullAlarm(t) {
   return envelope * (0.61 * Math.sin(phase) + 0.12 * Math.sin(2 * phase));
 }
 
-// Pickup Foley is drawn into the cached buffer once. Time parameters below
+// Mechanical and pickup Foley is drawn into the cached buffer once. Time parameters below
 // are in milliseconds, including the decay constants of struck materials.
-function renderPickup(kind, samples, rate) {
+function renderFoley(kind, samples, rate) {
   const perMs = rate / 1000;
   let seed = samples.length + 0x724dab;
   function random() {
@@ -8942,7 +8942,19 @@ function renderPickup(kind, samples, rate) {
     punch(at + 2, gain * 0.88, 303, 93, 24);
   }
 
-  if (kind === 'repair') {
+  if (kind === 'scrape') {
+    // A sliding edge catches unevenly on the plating. Short, inharmonic
+    // resonances give the rubbing noise a metallic texture without a bang.
+    noise(0, 360, 0.13, 650, 420, 2.5, 42);
+    noise(0, 290, 0.09, 2900, 1250, 4, 35);
+    noise(8, 315, 0.12, 1540, 1080, 40, 70);
+    noise(86, 275, 0.08, 2480, 1970, 28, 75);
+    for (let t = 6; t < 320; t += 5 + random() * 14) {
+      const pressure = (0.12 + 0.16 * random()) * Math.sin(Math.PI * t / 330);
+      noise(t, 16, pressure * 0.47, 4200, 1900, 1.4, 2);
+      strike(t, pressure * 0.64, steel);
+    }
+  } else if (kind === 'repair') {
     // An arc strikes, sputters, then catches again. Irregular, paired
     // micro-discharges ride over the lower electrical buzz of the welder.
     for (const [at, length, level] of [[0, 119, 0.94], [151, 63, 0.72], [243, 225, 1]]) {
@@ -9035,7 +9047,7 @@ function renderPickup(kind, samples, rate) {
   }
 
   // Short, damped cockpit reflections. The original attack stays in front.
-  const room = { repair: 0.19, shield: 0.34, overdrive: 0.22, nitro: 0.26, mine: 0.14 }[kind];
+  const room = { scrape: 0.11, repair: 0.19, shield: 0.34, overdrive: 0.22, nitro: 0.26, mine: 0.14 }[kind];
   for (const ms of [11.3, 17.9, 23.7, 31.1]) {
     const offset = Math.round(perMs * ms);
     let reflected = 0;
@@ -9058,7 +9070,7 @@ function synthFlightSound(kind, sampleRate = 24000) {
   } else {
     const voice = { laser, missile, laserHit, missileHit, hullAlarm }[kind];
     if (!voice) {
-      renderPickup(kind, samples, sampleRate);
+      renderFoley(kind, samples, sampleRate);
       return samples;
     }
     const noise = airFilter(sampleRate);
@@ -9151,7 +9163,7 @@ function createFlightAudio(document, window) {
         master.connect(context.destination);
         // Prepare one short clip per idle slot instead of stalling the first volley.
         if (window.requestIdleCallback) {
-          const queue = ['turbine', 'laser', 'missile', 'laserHit', 'missileHit', 'hullAlarm', ...PICKUPS];
+          const queue = ['turbine', 'laser', 'missile', 'laserHit', 'missileHit', 'hullAlarm', 'scrape', ...PICKUPS];
           const prepare = () => {
             if (!toggle.checked || document.hidden) return;
             getBuffer(queue.shift());
@@ -9269,6 +9281,10 @@ function createFlightAudio(document, window) {
     if (kind !== 'mine') play(kind === 'missile' ? 'missileHit' : 'laserHit');
   }
 
+  function scrape(speed) {
+    play('scrape', 0.13 + 0.10 * Math.min(1, speed / 1200));
+  }
+
   function pickup(kind) {
     if (PICKUPS.includes(kind)) play(kind);
   }
@@ -9294,7 +9310,7 @@ function createFlightAudio(document, window) {
     }
     while (seen.size > 64) seen.delete(seen.keys().next().value);
   }
-  return { thrust, stopEngine, hit, weapons, pickup };
+  return { thrust, stopEngine, hit, weapons, pickup, scrape };
 }
 
 return {createFlightAudio};
@@ -18679,12 +18695,12 @@ function move(s, p, dt) {
     altitude: clear.altitude + (dy + ny*approach) * (1 - hit.t),
     z: clear.z + (dz + nz*approach) * (1 - hit.t) };
   Object.assign(ship, trace(s, clear, slide, RADIUS) ? before : slide);
-  if (approach > 120 * dt && !ship.contactCooldown && !ship.shieldRemainingMs) {
-    const { impactX, impactY } = impactDirection(ship, { vx: nx, vy: ny, vz: nz });
-    applyLaserHit(ship, impactX, impactY);
-    ship.hullWarning = 'HULL IMPACT';
+  // Contact with station plating only changes motion. Keep the first touch
+  // across substeps and wait for the ship to move clear before playing it again.
+  if (!p.bot && !ship.contactCooldown && approach > 0) {
+    s.scrape = { speed: Math.hypot(dx, dy, dz) / dt };
   }
-  ship.contactCooldown = 0.3;
+  ship.contactCooldown = 0.45;
   const f = nose(ship);
   const sign = Math.sign(ship.speed);
   const facing = sign * (nx*f.x + ny*f.y + nz*f.z);
@@ -20312,8 +20328,10 @@ function stopBattle() {
 function updateBattle(input, delta, time) {
   const previousCrash = flight.crashState;
   const beforeHull = flight.hull;
+  const previousScrape = battle.snapshot.scrape;
   flight = combatMode().tick(input, clamp(delta, 0, 0.1), time);
-  const { combat, pickup } = battle.snapshot;
+  const { combat, pickup, scrape } = battle.snapshot;
+  if (battle.mars && !battle.ended && scrape && scrape !== previousScrape) flightAudio.scrape(scrape.speed);
   if (flight.hull < beforeHull && flight.hullWarning === 'HULL IMPACT'
       && !flight.crashState && battle.snapshot.time >= (battle.impactReady ?? 0)) {
     battle.impactReady = battle.snapshot.time + 250;
