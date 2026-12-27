@@ -1676,6 +1676,7 @@ return { battleTrace, battleSpawn, BATTLE_CARRIERS, BATTLE_FIGHTER_RADIUS, BATTL
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
+const MAX_REVERSE_SPEED = 1800;
 const NITRO_MAX_SPEED = 3000;
 const flightSpeedLimit = state => state.nitroRemainingMs > 0 ? NITRO_MAX_SPEED : MAX_SPEED;
 const BASE_FOV = 74;
@@ -1715,6 +1716,7 @@ const LAUNCH_ACCELERATION = 1320;
 const HIGH_SPEED_ACCELERATION = 150;
 const THRUST_ROLLOFF_SPEED = 1100;
 const BRAKING = 600;
+const QUICK_THRUST_LIMIT = 700;
 const LATERAL_SPEED = 330;
 const MULTIPLAYER_STRAFE_RESPONSE = 19;
 const MULTIPLAYER_DODGE_RESPONSE = 30;
@@ -1741,6 +1743,8 @@ function flightPitch(pitch, battle) {
   if (pitch < -Math.PI) return pitch + Math.PI * 2;
   return pitch;
 }
+const LOW_SPEED_TURN_LIMIT = 600;
+const LOW_SPEED_TURN_BONUS = 0.4;
 const STEERING_FADE_SPEED = 2000;
 const MAX_STEERING_LOSS = 0.45;
 const GROUND_IMPACT_DAMAGE = 15;
@@ -2552,9 +2556,12 @@ function clipMotionAtGround(state, previous, clearance) {
 
 function steerFromGround(state) {
   const ground = flightGround(state);
-  const { x, z, heading } = state;
+  const { x, z } = state;
+  const sign = state.speed < 0 ? -1 : 1;
+  const original = state.heading;
+  const heading = original + (sign < 0 ? Math.PI : 0);
   const floor = state.altitude - GROUND_CLEARANCE;
-  const reach = Math.max(SHIP_RADIUS, state.speed * state.groundRebound);
+  const reach = Math.max(SHIP_RADIUS, Math.abs(state.speed) * state.groundRebound);
   const maxGrade = Math.tan(MAX_PITCH - GROUND_EXIT_ANGLE);
   // A rising bank can get steeper within a few frames. Check the whole
   // exit path, starting with the first metre at a sharp crest.
@@ -2574,10 +2581,10 @@ function steerFromGround(state) {
     const turn = degrees * Math.PI / 180;
     const left = exitPitch(heading - turn), right = exitPitch(heading + turn);
     if (Math.min(left, right) >= pitch) continue;
-    state.heading = (heading + (left < right ? -turn : turn) + Math.PI * 2) % (Math.PI * 2);
+    state.heading = (original + (left < right ? -turn : turn) + Math.PI * 2) % (Math.PI * 2);
     pitch = Math.min(left, right);
   }
-  state.pitch = Math.max(state.pitch, Math.min(MAX_PITCH, pitch));
+  state.pitch = sign * Math.max(sign * state.pitch, Math.min(MAX_PITCH, pitch));
   // A held down-dodge would otherwise undo the bounce in a single tick.
   // Keep enough lift to separate even with the engines stopped.
   state.verticalSpeed = Math.max(0, state.verticalSpeed, MIN_REBOUND_CLIMB - state.speed * Math.sin(state.pitch));
@@ -2731,9 +2738,11 @@ function steerFromTube(state, inward, impact = false) {
     directionX = nx * alongNormal + nz * alongWall;
     directionZ = nz * alongNormal - nx * alongWall;
   }
-  state.heading = (Math.atan2(directionX, directionZ) + Math.PI * 2) % (Math.PI * 2);
-  state.pitch = Math.asin(vertical);
-  state.speed = Math.min(flightSpeedLimit(state), Math.hypot(state.speed, state.lateralSpeed));
+  // The wall deflects the direction of travel, which is opposite the nose in reverse.
+  const sign = state.speed < 0 ? -1 : 1;
+  state.heading = (Math.atan2(sign * directionX, sign * directionZ) + Math.PI * 2) % (Math.PI * 2);
+  state.pitch = sign * Math.asin(vertical);
+  state.speed = sign * Math.min(sign < 0 ? MAX_REVERSE_SPEED : flightSpeedLimit(state), Math.hypot(state.speed, state.lateralSpeed));
   state.lateralSpeed = 0;
   state.verticalSpeed = 0;
 }
@@ -2965,14 +2974,15 @@ function carrierContact(state, previous, dt) {
     const dx = vx + impulse * nx, dy = vy + impulse * ny, dz = vz + impulse * nz;
     const horizontal = Math.hypot(dx,dz);
     const speed = Math.hypot(horizontal,dy);
+    const sign = state.speed < 0 ? -1 : 1;
     if (speed > 0.01 && !state.crashState) {
       const inverted = Math.cos(state.pitch) < 0;
       if (horizontal > 0.01) {
-        state.heading = (Math.atan2(dx,dz) + (inverted ? 3 : 2) * Math.PI) % (Math.PI*2);
+        state.heading = (Math.atan2(sign*dx,sign*dz) + (inverted ? 3 : 2) * Math.PI) % (Math.PI*2);
       }
-      state.pitch = Math.atan2(dy, inverted ? -horizontal : horizontal);
+      state.pitch = Math.atan2(sign*dy, inverted ? -horizontal : horizontal);
     }
-    state.speed = Math.min(flightSpeedLimit(state), speed * IMPACT_SPEED_FACTOR);
+    state.speed = sign * Math.min(sign < 0 ? MAX_REVERSE_SPEED : flightSpeedLimit(state), speed * IMPACT_SPEED_FACTOR);
     state.lateralSpeed = state.verticalSpeed = state.slipstreamBoost = 0;
   }
   state.boundaryContact = Math.abs(state.x) >= BATTLE_EXTENT || Math.abs(state.z) >= BATTLE_EXTENT
@@ -3021,20 +3031,32 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const previousBoost = state.slipstreamBoost;
   const engineSpeed = previousSpeed - previousBoost;
   // Full thrust launches the ship; available thrust tapers as speed builds.
-  const rolloff = engineSpeed / THRUST_ROLLOFF_SPEED;
+  const thrustSpeed = Math.abs(engineSpeed);
+  const rolloff = thrustSpeed / THRUST_ROLLOFF_SPEED;
   const availableAcceleration = HIGH_SPEED_ACCELERATION
     + (LAUNCH_ACCELERATION - HIGH_SPEED_ACCELERATION) / (1 + rolloff * rolloff * rolloff);
-  const accelerationRate = input.throttle < 0 ? BRAKING : availableAcceleration * (nitro ? 2 : 1);
-  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, 0, speedLimit);
-  const targetBoost = input.throttle < 0 || state.groundContact ? 0
+  // Opposing thrust brakes to an exact stop before the next tick changes direction.
+  const braking = engineSpeed * input.throttle < 0;
+  // Both gears get the same low-speed response. Blend back to cruise thrust
+  // above 700 to avoid a step in acceleration when crossing the threshold.
+  const thrustScale = 1.5 - 0.5 * smoothStep(QUICK_THRUST_LIMIT, QUICK_THRUST_LIMIT + 150, thrustSpeed);
+  const accelerationRate = thrustScale * (braking ? BRAKING : availableAcceleration * (nitro && input.throttle > 0 ? 2 : 1));
+  const low = course?.bot || (braking && engineSpeed > 0) ? 0 : -MAX_REVERSE_SPEED;
+  const high = braking && engineSpeed < 0 ? 0 : speedLimit;
+  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, low, high);
+  const targetBoost = drivenSpeed <= 0 || input.throttle < 0 || state.groundContact ? 0
     : SLIPSTREAM_GAIN * wakeStrength(state, leader) * smoothStep(55, 180, drivenSpeed);
   const boost = previousBoost + (targetBoost - previousBoost) * (1 - Math.exp(-3 * dt));
-  state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
+  state.slipstreamBoost = drivenSpeed <= 0 || boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
-  const speedSteering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
+  const pace = Math.abs(state.speed);
+  const agility = nitro ? 1 - smoothStep(STEERING_FADE_SPEED, NITRO_MAX_SPEED, pace)
+    : 1 - smoothStep(LOW_SPEED_TURN_LIMIT, STEERING_FADE_SPEED, pace);
+  const speedSteering = 1 + LOW_SPEED_TURN_BONUS * agility
+    - (nitro ? 0 : MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, pace));
   // Share the response across local play, server physics and prediction.
   // Keep the raw control axes unchanged for banking and network validation.
-  const steering = speedSteering * (course?.battle && !course.bot ? BATTLE_PLAYER_TURN_SCALE : 1);
+  const steering = speedSteering * (course?.battle && !course.station && !course.bot ? BATTLE_PLAYER_TURN_SCALE : 1);
   const yaw = course?.battle && Math.cos(state.pitch) < 0 ? -input.yaw : input.yaw;
   state.heading = (state.heading + yaw * 0.65 * dt * steering + Math.PI * 2) % (Math.PI * 2);
   state.pitch = flightPitch(state.pitch + input.pitch * 0.42 * dt * steering, course?.battle);
@@ -3063,7 +3085,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.altitude += (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel;
   if (course?.battle) {
     state.contactCooldown = Math.max(0, (state.contactCooldown ?? 0) - dt);
-    if (dt > 0) carrierContact(state, previous, dt);
+    if (dt > 0 && !course.station) carrierContact(state, previous, dt);
   } else if (state.altitude >= 4200) {
     state.altitude = 4200;
     state.verticalSpeed = Math.min(0, state.verticalSpeed);
@@ -3082,10 +3104,10 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     state.slipstreamBoost = 0;
   }
   // Actual acceleration avoids a zoom pulse when holding a key at either limit.
-  const acceleration = dt > 0 ? (state.speed - previousSpeed) / dt : 0;
+  const acceleration = dt > 0 ? (pace - Math.abs(previousSpeed)) / dt : 0;
   const accelerationKick = clamp(acceleration / LAUNCH_ACCELERATION, 0, 1) * 4;
   const brakingKick = clamp(-acceleration / BRAKING, 0, 1) * 7;
-  const targetFov = BASE_FOV + state.speed / MAX_SPEED * 18 + accelerationKick - brakingKick;
+  const targetFov = BASE_FOV + pace / MAX_SPEED * 18 + accelerationKick - brakingKick;
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
   const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
@@ -4812,7 +4834,7 @@ const POSE_LIMITS = {
   x: [-20000, 20000], z: [-MULTIPLAYER_EXTENT_Z, MULTIPLAYER_EXTENT_Z], altitude: [MULTIPLAYER_MIN_ALTITUDE, 4200],
   heading: [0, 2 * Math.PI], pitch: [-0.45, 0.45], bank: [-0.34, 0.34],
   // Rolling deployments still accept old clients that reported up to 4000.
-  speed: [0, Math.max(4000, MAX_SPEED)], lateralSpeed: [-DODGE_SPEED, DODGE_SPEED],
+  speed: [-MAX_REVERSE_SPEED, Math.max(4000, MAX_SPEED)], lateralSpeed: [-DODGE_SPEED, DODGE_SPEED],
 };
 const POSE_FIELDS = [...Object.keys(POSE_LIMITS), 'crashState'];
 const travelSpeed = speed => Math.hypot(speed * Math.cos(POSE_LIMITS.pitch[1]), DODGE_SPEED,
@@ -6307,7 +6329,7 @@ function updateCrown(room, now) {
   const holder = crown && match.pilots.get(crown.id);
   const ship = holder && room.players.get(holder.id)?.ship;
   if (!ship || holder.status !== 'active' || ship.crashState) {
-    match.crown = { id: leader.id, heldMs: 0, lastAt: now, flying: room.players.get(leader.id).ship.speed > 0 };
+    match.crown = { id: leader.id, heldMs: 0, lastAt: now, flying: room.players.get(leader.id).ship.speed !== 0 };
     return;
   }
   const previous = Math.floor(crown.heldMs / CROWN_INTERVAL);
@@ -6319,7 +6341,7 @@ function updateCrown(room, now) {
     stats.actionPoints = (stats.actionPoints ?? 0) + 50 * (completed - previous) * (completed + previous + 1);
   }
   crown.id = leader.id;
-  crown.flying = room.players.get(leader.id).ship.speed > 0;
+  crown.flying = room.players.get(leader.id).ship.speed !== 0;
 }
 
 function addPortalTrail(player, pose, now, discontinuity = false, gap = false) {
@@ -7378,7 +7400,7 @@ function createMultiplayerService({
         const [botIndex, heldMs] = progress.crown;
         const owner = botIndex === -1 ? player : restoreBots && [...room.players.values()].find(p => p.bot?.index === botIndex);
         if (owner && racePortalLeader(room)?.id === owner.id) {
-          room.quick.crown = { id: owner.id, heldMs, lastAt: now, flying: owner.ship.speed > 0 };
+          room.quick.crown = { id: owner.id, heldMs, lastAt: now, flying: owner.ship.speed !== 0 };
         }
       }
     }
@@ -7551,6 +7573,7 @@ function createMultiplayerService({
         smoothTube: true, tubeCourseVersion: TUBE_COURSE_VERSION, roomStatus: true, privateRace: true, roomBots: true,
         roomResume: true, resumeStats: true, armedMines: true, nitro: true, crown: true, crownTransfer: true,
         rematch: true, botRematchCountdown: true, rematchGrid: true, actionPoints: true,
+        maxSpeed: MAX_SPEED, maxReverseSpeed: MAX_REVERSE_SPEED,
         nitroDurationMs: NITRO_DURATION_MS, nitroMaxSpeed: NITRO_MAX_SPEED,
       });
       return true;

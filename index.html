@@ -287,15 +287,16 @@ input {
 #mars-dialog.paused .mars-picture > div { display:none; }
 #mars-dialog.paused #mars-orbit { height:auto; object-fit:contain; }
 #mars-dialog.paused .mars-picture { display:grid; align-content:center; }
-#mars-lift {
-  position:absolute;
-  left:var(--stick-edge,var(--control-edge));
-  bottom:var(--stick-clearance,calc(var(--control-size) + 66px + env(safe-area-inset-bottom)));
-  z-index:9; display:flex; gap:6px;
+#mars-dialog.paused .mars-body { padding-block:16px; }
+#mars-dialog.paused #mars-info { margin:6px 0 16px; }
+#mars-lift { display:none; }
+#mars-hud:not([hidden]) ~ .flight-control-left .control-caption { display:none; }
+#mars-hud:not([hidden]) ~ .flight-control-left #mars-lift {
+  display:flex; gap:6px; position:absolute; left:0; width:100%; bottom:calc(100% + 8px); z-index:2;
 }
 #mars-lift button {
   --jet:#66eaff;
-  min-width:58px; min-height:46px; padding:5px;
+  flex:1; min-width:0; min-height:46px; padding:5px;
   pointer-events:auto; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
   display:grid; grid-template-columns:auto auto; column-gap:3px; place-items:center;
   background:linear-gradient(#10293bf5,#05101cf5); color:var(--jet);
@@ -306,9 +307,9 @@ input {
 #mars-lift [data-flight-action="descend"] { --jet:#ffb259; }
 #mars-lift button svg { grid-column:1/3; width:22px; height:20px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linejoin:round; }
 #mars-lift kbd { color:#a8b7c5; font:inherit; }
-#mars-hud[data-lift="up"] [data-flight-action="ascend"],
-#mars-hud[data-lift="down"] [data-flight-action="descend"],
-#mars-hud[data-lift="both"] #mars-lift button {
+#mars-hud[data-lift="up"] ~ .flight-control-left [data-flight-action="ascend"],
+#mars-hud[data-lift="down"] ~ .flight-control-left [data-flight-action="descend"],
+#mars-hud[data-lift="both"] ~ .flight-control-left #mars-lift button {
   border-color:var(--jet); box-shadow:inset 0 0 9px #59d4ec40,0 0 6px #0009;
 }
 #mars-lift button.is-active { background:var(--jet); color:#071822; }
@@ -319,13 +320,11 @@ input {
   #mars-lift button svg { grid-column:auto; }
 }
 @media (max-height:520px) {
-  #mars-lift { bottom:calc(var(--control-size) + 42px + env(safe-area-inset-bottom)); left:16px; gap:4px; }
-  #mars-lift button { min-width:48px; min-height:42px; padding:3px; font-size:9px; }
+  #mars-lift button { min-height:42px; padding:3px; font-size:9px; }
   #mars-hint { font-size:11px; margin:-3px 0 12px; }
 }
 @media(max-width:520px) {
-  #mars-lift { left:12px; }
-  #mars-lift button { min-width:48px; }
+  #mars-lift kbd { display:none; }
   #mars-hint span { flex-basis:100%; }
 }
 #mars-hud { --goal:#ffb476; pointer-events:none; }
@@ -338,14 +337,28 @@ input {
 }
 @keyframes mars-evac { 0%,100% { opacity:0; } 10%, 70% { opacity:1; } }
 #mars-hud.urgent { --goal:#ff776a; }
-#mars-mission, #mars-map { position:absolute; z-index:4; background:#030f1cda; border:1px solid #93c7e640; border-radius:8px; }
+#mars-mission, #mars-navigation { position:absolute; z-index:4; background:#030f1cda; border:1px solid #93c7e640; border-radius:8px; }
 #mars-mission { top:var(--hud-top); left:max(78px,7vw); width:clamp(190px,20vw,245px); color:white; font:600 14px/1.5 system-ui,sans-serif; padding:9px 12px; overflow:hidden; }
 #mars-sector { display:block; font:600 11px/1.5 system-ui,sans-serif; color:#bfd3e0; margin-bottom:4px; }
 #mars-mission > div { display:flex; justify-content:space-between; gap:4px; align-items:center; }
 #mars-value { color:var(--goal); font:700 14px ui-monospace,Consolas,monospace; }
 #mars-bar { position:absolute; bottom:0; left:0; width:100%; height:3px; background:var(--goal); transform-origin:left; }
-#mars-map { top:calc(var(--hud-top) + 32px); right:max(12px,env(safe-area-inset-right)); width:clamp(88px,12vw,146px); height:auto; }
-.game-shell:has(.powerup-timer:not([hidden])) #mars-map { top:calc(var(--hud-top) + 60px); }
+#mars-navigation {
+  right:max(12px,env(safe-area-inset-right)); top:calc(var(--hud-top) + 32px);
+  width:clamp(122px,min(18vw,31vh),212px); overflow:hidden;
+  background:radial-gradient(ellipse at 50% 60%,#0c2739db,#020d19ed);
+}
+#mars-map { display:block; width:100%; height:auto; }
+#mars-compass {
+  position:absolute; top:0; right:0; width:44px; height:44px; padding:2px;
+  background:transparent; border:0; color:#b5c5d1; font:700 8px/1 ui-monospace,monospace;
+  display:grid; justify-items:center; align-items:center;
+  cursor:pointer; pointer-events:auto; touch-action:manipulation;
+}
+#mars-compass svg { width:28px; height:28px; }
+#mars-compass[aria-pressed="true"] { color:#66f4e8; }
+#mars-compass:focus-visible { outline:1px solid white; outline-offset:-2px; }
+.game-shell:has(.powerup-timer:not([hidden])) #mars-navigation { top:calc(var(--hud-top) + 60px); }
 @media (max-width:1020px) {
   .site-shell .top-menu { gap:3px; }
   .site-shell .top-menu .menu-button { padding-inline:6px; }
@@ -357,7 +370,7 @@ input {
   .site-shell .top-menu { flex-wrap:wrap; justify-content:flex-end; height:auto; }
   .top-menu .story-start svg { display:none; }
   #mars-mission { left:8px; top:calc(var(--hud-top) + 46px); width:154px; }
-  #mars-map { width:min(22vw,21vh); }
+  #mars-navigation { width:clamp(104px,26vw,145px); }
   .mars-actions button { font-size:13px; padding:11px 9px; }
 }
 @media (max-height:520px) and (min-width:560px) {
@@ -4291,7 +4304,7 @@ input {
       </header>
 
       <main class="game-shell" aria-label="Game">
-        <canvas id="game" tabindex="0" aria-label="Spaceship view. W speeds up, S brakes, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Story Mode, hold E to ascend or Q to descend. In Story Mode, Battle, Race AI and multiplayer, press right Control to fire, or press it twice to switch between automatic lasers and missiles. Space, F or a double-tap on the right stick fires both lasers."></canvas>
+        <canvas id="game" tabindex="0" aria-label="Spaceship view. W accelerates, S brakes and reverses, A moves left, D moves right. Drag the left stick diagonally for sideways movement with climb or descent. Use the right stick, arrow keys or I J K L to steer the nose. In Story Mode, hold E to ascend or Q to descend. In Story Mode, Battle, Race AI and multiplayer, lasers fire automatically on lock. Tap the other weapon or press right Ctrl to fire it manually. Double-tap a weapon to toggle auto, or double-press right Ctrl to switch auto weapons. Space, F or a double-tap on the right stick fires both lasers."></canvas>
         <section class="rear-view-display" aria-label="Rear view">
           <canvas id="rear-view" aria-hidden="true"></canvas>
           <span aria-hidden="true">REAR VIEW</span>
@@ -4337,13 +4350,14 @@ input {
         </div>
         <section id="mars-hud" hidden>
           <div id="mars-mission"><small id="mars-sector"></small><div><span id="mars-task"></span><b id="mars-value"></b></div><i id="mars-bar"></i></div>
-          <canvas id="mars-map" width="280" height="280" aria-label="Deck map. White marks your ship, cyan arrows lead up and amber arrows lead down."></canvas>
-          <div id="mars-lift" role="group" aria-label="Vertical thrusters">
-            <button data-flight-action="ascend" type="button" aria-label="Ascend" aria-keyshortcuts="E" title="Hold E to ascend">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 12 5 20 12 M4 19 12 12 20 19"/></svg><span>UP</span><kbd>E</kbd>
-            </button>
-            <button data-flight-action="descend" type="button" aria-label="Descend" aria-keyshortcuts="Q" title="Hold Q to descend">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5 12 12 20 5 M4 12 12 19 20 12"/></svg><span>DOWN</span><kbd>Q</kbd>
+          <div id="mars-navigation">
+            <canvas id="mars-map" width="400" height="400" aria-label="3D map of explored areas. The white arrow is your ship. Red dots are enemy ships."></canvas>
+            <button type="button" id="mars-compass" aria-label="Rotate map with ship" aria-pressed="true" title="Fix the map in place">
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.4"/>
+                <g id="mars-needle"><path d="M16 4 21 16 16 14 11 16Z" fill="currentColor"/><path d="M16 28 11 16 16 18 21 16Z" fill="#7997ab"/></g>
+              </svg>
+              <span id="mars-tracking">TRACK</span>
             </button>
           </div>
         </section>
@@ -4405,8 +4419,16 @@ input {
           <div class="console-edge"></div>
         </div>
         <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
+          <div id="mars-lift" role="group" aria-label="Vertical thrusters">
+            <button data-flight-action="ascend" type="button" aria-label="Ascend" aria-keyshortcuts="E" title="Hold E to ascend">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 12 5 20 12 M4 19 12 12 20 19"/></svg><span>UP</span><kbd>E</kbd>
+            </button>
+            <button data-flight-action="descend" type="button" aria-label="Descend" aria-keyshortcuts="Q" title="Hold Q to descend">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5 12 12 20 5 M4 12 12 19 20 12"/></svg><span>DOWN</span><kbd>Q</kbd>
+            </button>
+          </div>
           <div class="control-caption"><span class="control-number">01</span> W/S SPEED &middot; A/D MOVE</div>
-          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, S to brake, A to move left, or D to move right. Drag the left stick vertically for speed, or sideways and diagonally to dodge." aria-describedby="movement-help" title="Drag up or down for speed. Drag sideways to dodge, or diagonally to also climb or descend.">
+          <div class="control-circle movement-pad" id="movement-pad" tabindex="0" role="group" aria-label="Use W to accelerate, hold S to brake and reverse, A to move left, or D to move right. Drag the left stick vertically for speed, or sideways and diagonally to dodge." aria-describedby="movement-help" title="Drag up to accelerate. Hold down to brake and reverse. Drag sideways to dodge, or diagonally to also climb or descend.">
             <span class="stick-hit-area" aria-hidden="true"></span>
             <span class="pad-axis pad-axis-x" aria-hidden="true"></span><span class="pad-axis pad-axis-y" aria-hidden="true"></span>
             <span class="control-hub" aria-hidden="true"><i></i></span>
@@ -4426,11 +4448,11 @@ input {
           <div class="control-footer" id="look-help"><span>ARROWS / DRAG</span><span class="alternate-keys">I J K L</span></div>
         </section>
         <div class="gun-controls" id="gun-controls" role="group" aria-label="Weapon controls" hidden>
-          <button class="gun-button gun-left" id="gun-left" type="button" data-fire="missile" aria-label="Launch missile" aria-pressed="false" title="Tap to fire at a locked target. Double-tap to toggle automatic fire." disabled>
+          <button class="gun-button gun-left" id="gun-left" type="button" data-fire="missile" aria-label="Launch missile" aria-pressed="false" title="Tap to launch a missile during auto laser fire. Double-tap to toggle auto missiles." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2c2 2 3 4 3 7v4H7V9c0-3 1-5 3-7ZM7 9l-3 3v3h3m6-6 3 3v3h-3m-3 0v3"/></svg>
             <span class="weapon-label">MISSILE</span><span class="weapon-auto" aria-hidden="true">AUTO</span>
           </button>
-          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-pressed="false" aria-keyshortcuts="Space F" title="Tap for a three-shot burst. Double-tap to toggle automatic fire. On a keyboard, double-tap right Ctrl to cycle automatic weapons." disabled>
+          <button class="gun-button gun-right" id="gun-right" type="button" data-fire="laser" aria-label="Fire both lasers" aria-pressed="false" aria-keyshortcuts="Space F" title="Auto laser fire starts on lock. Tap for a manual burst. Double-tap to toggle auto lasers. Double-press right Ctrl to switch auto weapons." disabled>
             <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/><circle cx="10" cy="10" r="5"/></svg>
             <span class="weapon-label">LASERS</span><span class="weapon-auto" aria-hidden="true">AUTO</span>
           </button>
@@ -4510,7 +4532,7 @@ input {
         <div class="mars-body">
           <h3 id="mars-subtitle"></h3>
           <p id="mars-info"></p>
-          <p id="mars-hint"><b>↑ E</b> Ascend <b>↓ Q</b> Descend <span>or hold the on-screen arrows</span></p>
+          <p id="mars-hint"><b>↑ E</b> Ascend <b>↓ Q</b> Descend <span>Slide from the left stick to climb or dive under thrust.</span></p>
           <div class="mars-actions">
             <button id="mars-go" type="button">Start Mission</button>
             <button id="mars-again" type="button" hidden>Restart</button>
@@ -6626,6 +6648,7 @@ const gameFlight = (() => {
 const { BATTLE_FIGHTER_RADIUS, battleTrace } = battleWorld;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
+const MAX_REVERSE_SPEED = 1800;
 const NITRO_MAX_SPEED = 3000;
 const flightSpeedLimit = state => state.nitroRemainingMs > 0 ? NITRO_MAX_SPEED : MAX_SPEED;
 const BASE_FOV = 74;
@@ -6665,6 +6688,7 @@ const LAUNCH_ACCELERATION = 1320;
 const HIGH_SPEED_ACCELERATION = 150;
 const THRUST_ROLLOFF_SPEED = 1100;
 const BRAKING = 600;
+const QUICK_THRUST_LIMIT = 700;
 const LATERAL_SPEED = 330;
 const MULTIPLAYER_STRAFE_RESPONSE = 19;
 const MULTIPLAYER_DODGE_RESPONSE = 30;
@@ -6691,6 +6715,8 @@ function flightPitch(pitch, battle) {
   if (pitch < -Math.PI) return pitch + Math.PI * 2;
   return pitch;
 }
+const LOW_SPEED_TURN_LIMIT = 600;
+const LOW_SPEED_TURN_BONUS = 0.4;
 const STEERING_FADE_SPEED = 2000;
 const MAX_STEERING_LOSS = 0.45;
 const GROUND_IMPACT_DAMAGE = 15;
@@ -7502,9 +7528,12 @@ function clipMotionAtGround(state, previous, clearance) {
 
 function steerFromGround(state) {
   const ground = flightGround(state);
-  const { x, z, heading } = state;
+  const { x, z } = state;
+  const sign = state.speed < 0 ? -1 : 1;
+  const original = state.heading;
+  const heading = original + (sign < 0 ? Math.PI : 0);
   const floor = state.altitude - GROUND_CLEARANCE;
-  const reach = Math.max(SHIP_RADIUS, state.speed * state.groundRebound);
+  const reach = Math.max(SHIP_RADIUS, Math.abs(state.speed) * state.groundRebound);
   const maxGrade = Math.tan(MAX_PITCH - GROUND_EXIT_ANGLE);
   // A rising bank can get steeper within a few frames. Check the whole
   // exit path, starting with the first metre at a sharp crest.
@@ -7524,10 +7553,10 @@ function steerFromGround(state) {
     const turn = degrees * Math.PI / 180;
     const left = exitPitch(heading - turn), right = exitPitch(heading + turn);
     if (Math.min(left, right) >= pitch) continue;
-    state.heading = (heading + (left < right ? -turn : turn) + Math.PI * 2) % (Math.PI * 2);
+    state.heading = (original + (left < right ? -turn : turn) + Math.PI * 2) % (Math.PI * 2);
     pitch = Math.min(left, right);
   }
-  state.pitch = Math.max(state.pitch, Math.min(MAX_PITCH, pitch));
+  state.pitch = sign * Math.max(sign * state.pitch, Math.min(MAX_PITCH, pitch));
   // A held down-dodge would otherwise undo the bounce in a single tick.
   // Keep enough lift to separate even with the engines stopped.
   state.verticalSpeed = Math.max(0, state.verticalSpeed, MIN_REBOUND_CLIMB - state.speed * Math.sin(state.pitch));
@@ -7681,9 +7710,11 @@ function steerFromTube(state, inward, impact = false) {
     directionX = nx * alongNormal + nz * alongWall;
     directionZ = nz * alongNormal - nx * alongWall;
   }
-  state.heading = (Math.atan2(directionX, directionZ) + Math.PI * 2) % (Math.PI * 2);
-  state.pitch = Math.asin(vertical);
-  state.speed = Math.min(flightSpeedLimit(state), Math.hypot(state.speed, state.lateralSpeed));
+  // The wall deflects the direction of travel, which is opposite the nose in reverse.
+  const sign = state.speed < 0 ? -1 : 1;
+  state.heading = (Math.atan2(sign * directionX, sign * directionZ) + Math.PI * 2) % (Math.PI * 2);
+  state.pitch = sign * Math.asin(vertical);
+  state.speed = sign * Math.min(sign < 0 ? MAX_REVERSE_SPEED : flightSpeedLimit(state), Math.hypot(state.speed, state.lateralSpeed));
   state.lateralSpeed = 0;
   state.verticalSpeed = 0;
 }
@@ -7915,14 +7946,15 @@ function carrierContact(state, previous, dt) {
     const dx = vx + impulse * nx, dy = vy + impulse * ny, dz = vz + impulse * nz;
     const horizontal = Math.hypot(dx,dz);
     const speed = Math.hypot(horizontal,dy);
+    const sign = state.speed < 0 ? -1 : 1;
     if (speed > 0.01 && !state.crashState) {
       const inverted = Math.cos(state.pitch) < 0;
       if (horizontal > 0.01) {
-        state.heading = (Math.atan2(dx,dz) + (inverted ? 3 : 2) * Math.PI) % (Math.PI*2);
+        state.heading = (Math.atan2(sign*dx,sign*dz) + (inverted ? 3 : 2) * Math.PI) % (Math.PI*2);
       }
-      state.pitch = Math.atan2(dy, inverted ? -horizontal : horizontal);
+      state.pitch = Math.atan2(sign*dy, inverted ? -horizontal : horizontal);
     }
-    state.speed = Math.min(flightSpeedLimit(state), speed * IMPACT_SPEED_FACTOR);
+    state.speed = sign * Math.min(sign < 0 ? MAX_REVERSE_SPEED : flightSpeedLimit(state), speed * IMPACT_SPEED_FACTOR);
     state.lateralSpeed = state.verticalSpeed = state.slipstreamBoost = 0;
   }
   state.boundaryContact = Math.abs(state.x) >= BATTLE_EXTENT || Math.abs(state.z) >= BATTLE_EXTENT
@@ -7971,17 +8003,29 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const previousBoost = state.slipstreamBoost;
   const engineSpeed = previousSpeed - previousBoost;
   // Full thrust launches the ship; available thrust tapers as speed builds.
-  const rolloff = engineSpeed / THRUST_ROLLOFF_SPEED;
+  const thrustSpeed = Math.abs(engineSpeed);
+  const rolloff = thrustSpeed / THRUST_ROLLOFF_SPEED;
   const availableAcceleration = HIGH_SPEED_ACCELERATION
     + (LAUNCH_ACCELERATION - HIGH_SPEED_ACCELERATION) / (1 + rolloff * rolloff * rolloff);
-  const accelerationRate = input.throttle < 0 ? BRAKING : availableAcceleration * (nitro ? 2 : 1);
-  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, 0, speedLimit);
-  const targetBoost = input.throttle < 0 || state.groundContact ? 0
+  // Opposing thrust brakes to an exact stop before the next tick changes direction.
+  const braking = engineSpeed * input.throttle < 0;
+  // Both gears get the same low-speed response. Blend back to cruise thrust
+  // above 700 to avoid a step in acceleration when crossing the threshold.
+  const thrustScale = 1.5 - 0.5 * smoothStep(QUICK_THRUST_LIMIT, QUICK_THRUST_LIMIT + 150, thrustSpeed);
+  const accelerationRate = thrustScale * (braking ? BRAKING : availableAcceleration * (nitro && input.throttle > 0 ? 2 : 1));
+  const low = course?.bot || (braking && engineSpeed > 0) ? 0 : -MAX_REVERSE_SPEED;
+  const high = braking && engineSpeed < 0 ? 0 : speedLimit;
+  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, low, high);
+  const targetBoost = drivenSpeed <= 0 || input.throttle < 0 || state.groundContact ? 0
     : SLIPSTREAM_GAIN * wakeStrength(state, leader) * smoothStep(55, 180, drivenSpeed);
   const boost = previousBoost + (targetBoost - previousBoost) * (1 - Math.exp(-3 * dt));
-  state.slipstreamBoost = boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
+  state.slipstreamBoost = drivenSpeed <= 0 || boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
   state.speed = drivenSpeed + state.slipstreamBoost;
-  const speedSteering = nitro ? 1 : 1 - MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, state.speed);
+  const pace = Math.abs(state.speed);
+  const agility = nitro ? 1 - smoothStep(STEERING_FADE_SPEED, NITRO_MAX_SPEED, pace)
+    : 1 - smoothStep(LOW_SPEED_TURN_LIMIT, STEERING_FADE_SPEED, pace);
+  const speedSteering = 1 + LOW_SPEED_TURN_BONUS * agility
+    - (nitro ? 0 : MAX_STEERING_LOSS * smoothStep(STEERING_FADE_SPEED, MAX_SPEED, pace));
   // Share the response across local play, server physics and prediction.
   // Keep the raw control axes unchanged for banking and network validation.
   const steering = speedSteering * (course?.battle && !course.station && !course.bot ? BATTLE_PLAYER_TURN_SCALE : 1);
@@ -8032,10 +8076,10 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
     state.slipstreamBoost = 0;
   }
   // Actual acceleration avoids a zoom pulse when holding a key at either limit.
-  const acceleration = dt > 0 ? (state.speed - previousSpeed) / dt : 0;
+  const acceleration = dt > 0 ? (pace - Math.abs(previousSpeed)) / dt : 0;
   const accelerationKick = clamp(acceleration / LAUNCH_ACCELERATION, 0, 1) * 4;
   const brakingKick = clamp(-acceleration / BRAKING, 0, 1) * 7;
-  const targetFov = BASE_FOV + state.speed / MAX_SPEED * 18 + accelerationKick - brakingKick;
+  const targetFov = BASE_FOV + pace / MAX_SPEED * 18 + accelerationKick - brakingKick;
   state.cameraFov += (targetFov - state.cameraFov) * (1 - Math.exp(-5 * dt));
   const targetBank = -clamp(input.yaw, -1, 1) * 0.17 - input.strafe * 0.08;
   state.bank += (targetBank - state.bank) * (1 - Math.exp(-4 * dt));
@@ -8086,7 +8130,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   }
 }
 
-return {clamp, MAX_SPEED, NITRO_MAX_SPEED, flightSpeedLimit, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, BOT_NAMES, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, NITRO_DURATION_MS, MINE_BLAST_MS, MINE_BLAST_RADIUS, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, runeCaptureRadius, runeContact, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, mineBlast, mineImpact, applyMineHit, applyMissileHit, findSlipstreamLeader, updateFlight};
+return {clamp, MAX_SPEED, MAX_REVERSE_SPEED, NITRO_MAX_SPEED, flightSpeedLimit, BASE_FOV, ARROW_STEERING_SCALE, REAR_VIEW_RANGE, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_VERTICAL_FOCAL, GATE_SPACING, AI_GATE_COUNT, AI_LAP_LENGTH, BOT_NAMES, repairRuneCount, frontReloadBonusMs, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_TUBE_START_Z, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_EXTENT_Z, MULTIPLAYER_MIN_ALTITUDE, DODGE_SPEED, MULTIPLAYER_REBOUND_FRACTION, MAX_RING_RADIUS, MAX_HULL, POWERUP_DURATION_MS, NITRO_DURATION_MS, MINE_BLAST_MS, MINE_BLAST_RADIUS, trackX, terrainHeight, TUBE_COURSE_VERSION, aiTerrainHeight, aiCoursePoint, aiRingAt, aiCourseProgress, createAIFlightState, createMultiplayerCourse, ringAt, crossesMultiplayerFinish, multiplayerRaceProgress, multiplayerRingWindow, recordSkippedMultiplayerRings, multiplayerTubeCenterline, multiplayerTubeClearance, multiplayerRuneWindow, runeAt, aiRepairRunes, multiplayerPowerups, runeCaptureRadius, runeContact, crossesMultiplayerPowerup, isCourseObjectInBounds, createFlightState, applyLaserHit, mineBlast, mineImpact, applyMineHit, applyMissileHit, findSlipstreamLeader, updateFlight};
 })();
 
 const gameControls = (() => {
@@ -8193,7 +8237,7 @@ function bindStick(pad, move, release, onDoubleTap, readMonitor) {
     }
     if (press.tap && distance(event, press) > TAP_TRAVEL_PX) press.tap = false;
     const { x, y, radius } = press.geometry ??= measure();
-    if (radius > 0) move((event.clientX - x) / radius, (event.clientY - y) / radius);
+    if (radius > 0) move((event.clientX - x) / radius, (event.clientY - y) / radius, event, press.geometry);
   }
 
   function clearPress() {
@@ -8311,6 +8355,7 @@ function bindStick(pad, move, release, onDoubleTap, readMonitor) {
 function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readInvertPitch = () => false,
   readMonitor, canUseLift = () => false) {
   const buttons = [...document.querySelectorAll("[data-flight-action]")];
+  const liftButtons = buttons.filter(button => ["ascend", "descend"].includes(button.dataset.flightAction));
   const movementPad = document.querySelector("#movement-pad");
   const movementThumb = movementPad.querySelector(".stick-thumb");
   const lookPad = document.querySelector("#look-pad");
@@ -8322,15 +8367,18 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
   let movementX = 0;
   let movementY = 0;
   let sideWeight = 0;
+  let stickLift = null;
   let lookX = 0;
   let lookY = 0;
 
   function actions() {
-    return new Set([
+    const active = new Set([
       ...keys.values(),
       ...[...heldPointers.values()].map(({ action }) => action),
       ...buttonKeys.values(),
     ]);
+    if (stickLift) active.add(stickLift);
+    return active;
   }
 
   function readInputs(active, invertPitch = false) {
@@ -8379,9 +8427,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     controlKeys.clear();
     buttonKeys.clear();
     movementStick.reset();
-    movementX = 0;
-    movementY = 0;
-    sideWeight = 0;
+    clearMovement();
     const captures = [...heldPointers.entries()];
     heldPointers.clear();
     lookStick.reset();
@@ -8393,12 +8439,38 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
     renderInputs();
   }
 
-  function setMovement(dx, dy) {
+  function clearMovement() {
+    movementX = 0;
+    movementY = 0;
+    sideWeight = 0;
+    stickLift = null;
+  }
+
+  function slideLiftAt({ clientX, clientY }, geometry) {
+    // The stick keeps pointer capture, so a slide never presses the button
+    // itself. Cache its bounds alongside the pad until release or resize.
+    if (!canUseLift()) return null;
+    const targets = geometry.liftTargets ??= liftButtons.map(button => ({
+      action: button.dataset.flightAction, bounds: button.getBoundingClientRect(),
+    }));
+    for (const { action, bounds } of targets) {
+      if (clientX >= bounds.left && clientX < bounds.right
+        && clientY >= bounds.top && clientY < bounds.bottom) return action;
+    }
+    return null;
+  }
+
+  function setMovement(dx, dy, event, geometry) {
+    stickLift = slideLiftAt(event, geometry);
     const distance = Math.hypot(dx, dy);
-    if (distance < 0.06) {
+    if (stickLift) {
+      // A slide selects the thruster at full forward travel. The button's
+      // lateral offset must not turn the gesture into a diagonal dodge.
       movementX = 0;
-      movementY = 0;
+      movementY = -1;
       sideWeight = 0;
+    } else if (distance < 0.06) {
+      clearMovement();
     } else {
       const divisor = Math.max(1, distance);
       movementX = clamp(dx / divisor);
@@ -8413,9 +8485,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
   }
 
   const movementStick = bindStick(movementPad, setMovement, () => {
-    movementX = 0;
-    movementY = 0;
-    sideWeight = 0;
+    clearMovement();
     renderInputs();
   }, undefined, readMonitor);
 
@@ -8427,7 +8497,7 @@ function createFlightControls(onInput = () => {}, onDoubleTap = () => {}, readIn
   document.addEventListener("pointercancel", releaseButton, true);
   for (const button of buttons) {
     const action = button.dataset.flightAction;
-    const vertical = action === "ascend" || action === "descend";
+    const vertical = liftButtons.includes(button);
     button.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || (vertical && !canUseLift())) return;
       event.preventDefault();
@@ -11964,7 +12034,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         faces.push(face);
       }
       const powered = !lightMirror && !craft.crashState;
-      const speedRatio = clamp(craft.speed / MAX_SPEED, 0, 1);
+      const speedRatio = clamp(Math.abs(craft.speed) / MAX_SPEED, 0, 1);
       const rearFacing = (ship.x - craft.x) * forward.x
         + (ship.altitude - craft.altitude) * forward.y + (ship.z - craft.z) * forward.z < 0;
       const nozzleSize = model.nozzleSize ?? 1;
@@ -18041,6 +18111,24 @@ const CALLSIGNS = [...BOT_NAMES, 'Rigel', 'Zenith', 'Echo', 'Sol', 'Frost', 'Arg
 // Weapon cadence, repairs and hull resistance stay at the original six-ship
 // encounter values, independent of patrols stationed on distant decks.
 const PARTICIPANTS = 6;
+// Search backwards from each destination once. Both ends of every passage
+// are legal, including vertical shafts and the return route after a U-turn.
+const CENTERS = MARS_SECTORS.map(c => ({
+  x: (c.x0 + c.x1) / 2, altitude: c.y, z: (c.z0 + c.z1) / 2,
+}));
+const NEXT_HOP = MARS_SECTORS.map(({ id }) => {
+  const next = [];
+  next[id] = id;
+  const queue = [id];
+  for (const at of queue) {
+    for (const adjacent of MARS_SECTORS[at].links) {
+      if (next[adjacent] !== undefined) continue;
+      next[adjacent] = at;
+      queue.push(adjacent);
+    }
+  }
+  return next;
+});
 const RUNES = [
   ['shield', 0, -60, 210], ['repair', -940, 80, 660],
   ['repair', 0, 0, 6000], ['nitro', -1250, 0, 7220], ['mine', 880, -120, 7380],
@@ -18072,7 +18160,7 @@ function fighter(slot, x, altitude, z, heading, modelId) {
     stats: { kills: 0, deaths: 0, hitsDealt: 0, hitsReceived: 0, shotsFired: 0,
       killPoints: 0, actionPoints: 0, carrierDamage: 0 },
     last: { laser: -Infinity, missile: -Infinity, 'rear-missile': -Infinity },
-    lock: null, rear: [], burst: null, attackAt: 0, volleys: 0, pickup: null,
+    lock: null, rear: [], burst: null, alert: false, attackAt: 0, volleys: 0, pickup: null,
   };
 }
 
@@ -18120,7 +18208,7 @@ function trace(s, a, b, radius = 0) {
 function levelAtDeck(p) {
   const {ship,before,input}=p;
   const direction=input.lift;
-  if(Math.abs(direction)!==1 || ship.speed>5) {
+  if(Math.abs(direction)!==1 || Math.abs(ship.speed)>5) {
     p.transfer=null;
     return;
   }
@@ -18139,17 +18227,12 @@ function levelAtDeck(p) {
 function move(s, p, dt) {
   const { ship, before } = p;
   ship.overdriveRemainingMs = Math.max(0, ship.overdriveRemainingMs - dt * 1000);
-  updateFlight(ship, p.input, dt, p.leader, true, p.bot ? BOT_STATION : STATION);
-  const cap = ship.nitroRemainingMs ? 1540 : 1100;
-  ship.stationLimit = cap;
-  if (ship.speed > cap) {
-    const excess = (ship.speed - cap) * dt;
-    const f = nose(ship);
-    ship.x -= f.x * excess;
-    ship.altitude -= f.y * excess;
-    ship.z -= f.z * excess;
-    ship.speed = cap;
+  // A standalone lift command holds the horizontal position over a shaft.
+  // Keep thrust and strafing when the pilot is also using the stick.
+  if (!p.bot && p.input.lift && !p.input.throttle && !p.input.strafe) {
+    ship.speed = ship.slipstreamBoost = ship.lateralSpeed = 0;
   }
+  updateFlight(ship, p.input, dt, p.leader, true, p.bot ? BOT_STATION : STATION);
   if (!p.bot) levelAtDeck(p);
   const hit = trace(s, before, ship, RADIUS);
   ship.tubeContact = !!hit;
@@ -18171,38 +18254,92 @@ function move(s, p, dt) {
   }
   ship.contactCooldown = 0.3;
   const f = nose(ship);
-  ship.speed = Math.max(0, ship.speed + Math.min(0, nx*f.x + ny*f.y + nz*f.z) * approach / dt);
+  const sign = Math.sign(ship.speed);
+  const facing = sign * (nx*f.x + ny*f.y + nz*f.z);
+  const remaining = Math.abs(ship.speed) + Math.min(0, facing) * approach / dt;
+  ship.speed = remaining > 0 ? sign * remaining : 0;
   ship.slipstreamBoost = 0;
+}
+
+function spotsPlayer(s, ship) {
+  const dx = s.ship.x - ship.x, dy = s.ship.altitude - ship.altitude, dz = s.ship.z - ship.z;
+  const distance = Math.hypot(dx, dy, dz);
+  if (distance > 2100 + 950 * s.aggression) return false;
+  const f = nose(ship);
+  return dx * f.x + dy * f.y + dz * f.z >= 0.5 * distance && !trace(s, ship, s.ship);
+}
+
+function pursue(s, ship, from, to) {
+  if (from < 0 || to < 0) return CENTERS[5];
+  // Cut across open rooms, but leave clearance for braking at shaft rims
+  // and doorways. Once in the player's room, aim even at a wall-hugging ship.
+  const direct = trace(s, ship, s.ship, from === to ? RADIUS : 150);
+  if (!direct) return s.ship;
+  if (from === 4 && (from === to ? direct : trace(s, ship, CENTERS[from], RADIUS))?.core) {
+    // The casing stays solid even during escape.
+    const goal = from === to ? s.ship : CENTERS[from];
+    for (const dz of [900, -900]) {
+      const side = { x: MARS_CORE.x + MARS_CORE.radius, altitude: 0, z: MARS_CORE.z + dz };
+      if (!trace(s, ship, side, RADIUS) && !trace(s, side, goal, RADIUS)) return side;
+    }
+  }
+  const next = NEXT_HOP[to][from];
+  const ahead = NEXT_HOP[to][next];
+  if (!trace(s, ship, CENTERS[ahead], 150)) return CENTERS[ahead];
+  if (!trace(s, ship, CENTERS[next], 150)) return CENTERS[next];
+  return CENTERS[from];
 }
 
 function guardInput(s, p) {
   const { ship, slot } = p;
   const [x, y, z] = GUARDS[slot];
   const pace = s.time / (3100 + slot * 160) + slot * 1.7;
-  const sight = Math.hypot(ship.x - s.ship.x, ship.altitude - s.ship.altitude, ship.z - s.ship.z) <= 2100 + 950 * s.aggression
-    && !trace(s, ship, s.ship);
-  if (sight && !p.alert) p.attackAt = s.time + 1800 - 180 * s.aggression + (slot ? slot % 2 * 350 : 1100);
-  p.alert = sight;
-  const patrol = { x: x + 460 * Math.sin(pace), altitude: y + 160 * Math.sin(1.2 * pace),
+  // Only visual contact starts pursuit. A corner breaks the weapon lock
+  // (scan), but an alerted guard continues following the player.
+  if (!p.alert && spotsPlayer(s, ship)) {
+    p.alert = true;
+    p.attackAt = s.time + 1800 - 180 * s.aggression + (slot ? slot % 2 * 350 : 1100);
+  }
+  const from = p.alert ? marsSector(ship) : -1;
+  const to = p.alert ? marsSector(s.ship) : -1;
+  const target = p.alert ? pursue(s, ship, from, to) : {
+    x: x + 460 * Math.sin(pace), altitude: y + 160 * Math.sin(1.2 * pace),
     z: z + 440 * Math.cos(pace) };
-  const target = sight ? s.ship : patrol;
   const dx = target.x - ship.x, dy = target.altitude - ship.altitude, dz = target.z - ship.z;
-  const bearing = Math.atan2(dx, dz) - ship.heading;
+  const bearing = Math.hypot(dx, dz) < 5 ? 0 : Math.atan2(dx, dz) - ship.heading;
   const turn = Math.atan2(Math.sin(bearing), Math.cos(bearing));
   const pitch = Math.atan2(dy, Math.hypot(dx, dz)) - ship.pitch;
   const steering = 1.55 + 0.45 * s.skill;
   const missile = s.combat.shots.some(shot => shot.targetId === p.id && shot.kind === 'missile'
     && shot.endTime > s.time && shot.startTime + 150 - 20 * s.skill <= s.time);
   const evade = missile ? (slot % 2 ? -1 : 1) * (70 + 13 * s.skill) : 0;
-  const forward = (patrol.x - ship.x) * Math.sin(ship.heading) + (patrol.z - ship.z) * Math.cos(ship.heading);
-  const side = (patrol.x - ship.x) * Math.cos(ship.heading) - (patrol.z - ship.z) * Math.sin(ship.heading);
-  const speed = clamp(forward, 0, 200 + 32 * s.skill);
+  const forward = dx * Math.sin(ship.heading) + dz * Math.cos(ship.heading);
+  const side = dx * Math.cos(ship.heading) - dz * Math.sin(ship.heading);
+  let speed = clamp(forward, 0, 200 + 32 * s.skill);
+  let strafe = side * (1.2 + 0.24 * s.skill), lift = dy * 2;
+  if (p.alert) {
+    const distance = Math.max(1, Math.hypot(dx, dy, dz));
+    const engage = target === s.ship && from === to;
+    const remaining = Math.max(0, distance - (engage ? 830 + 60 * (slot % 3) : 0));
+    // Brake for the bend, and use the independent vertical/lateral jets
+    // to stay on the desired line even while the nose is still turning.
+    const rate = Math.min(730 + 50 * s.skill, Math.sqrt(950 * remaining), 1.6 * remaining) / distance;
+    speed = Math.min(950, Math.max(0, forward * rate) / Math.max(0.3, Math.cos(ship.pitch)));
+    // Turn before strafing towards a point behind the ship. Otherwise a
+    // U-turn at the edge of a passage can alternate between its two jambs.
+    strafe = forward > 0 ? side * rate : 0;
+    lift = dy * rate;
+    if (engage && distance < 1600 && !trace(s, ship, ship, 250)) {
+      strafe += 145 * Math.sin(3 * pace);
+      lift += 80 * Math.cos(4 * pace);
+    }
+  }
   return {
-    throttle: clamp((speed - ship.speed) / 380, -1, 1),
+    throttle: clamp((speed - ship.speed) / (p.alert ? 130 : 380), -1, 1),
     yaw: clamp(turn * steering, -ARROW_STEERING_SCALE, ARROW_STEERING_SCALE),
     pitch: clamp(pitch * steering, -ARROW_STEERING_SCALE, ARROW_STEERING_SCALE),
-    strafe: clamp((side + evade) * (1.2 + 0.24 * s.skill) / DODGE_SPEED, -1, 1),
-    lift: clamp(((patrol.altitude - ship.altitude - evade * 0.5) * 2 - Math.sin(ship.pitch) * ship.speed) / DODGE_SPEED, -1, 1),
+    strafe: clamp((strafe + 2 * evade) / DODGE_SPEED, -1, 1),
+    lift: clamp((lift - evade - Math.sin(ship.pitch) * ship.speed) / DODGE_SPEED, -1, 1),
   };
 }
 
@@ -18515,8 +18652,182 @@ function stepMars(s, input = {}, dt = 1 / 60) {
 return {createMars, stepMars};
 })();
 
+const marsMapModule = (() => {
+const { MARS_CORE, MARS_SECTORS, marsSector } = marsWorldModule;
+const colors = { upper:'#52e4ff', main:'#9ac6fa', lower:'#ffb463' };
+const names = { 0:'Dock', 2:'Transit', 4:'Reactor', 5:'Exit', 6:'Freight', 9:'Observatory',
+  10:'Comms', 11:'Solar', 14:'Coolant', 15:'Pumps', 16:'Engines' };
+
+// The chart is local to a run. A connecting doorway never unlocks the room
+// beyond it until the centre of the ship crosses into that room.
+function exploreMars(state) {
+  const id = marsSector(state.ship);
+  if (id >= 0) state.visited.add(id);
+}
+
+// Axonometric camera. After undoing the ship's yaw and pitch, rotate the
+// axes so one metre straight ahead projects equally far left and up.
+function marsProjection(ship, tracking) {
+  const heading = tracking ? ship.heading : 0;
+  const pitch = tracking ? ship.pitch : 0;
+  const c = Math.cos(heading), s = Math.sin(heading);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const tilt = 0.6, cosTilt = 0.8;
+  const yaw = Math.atan(tilt);
+  const a = Math.cos(yaw), b = Math.sin(yaw);
+  return (x,y,z) => {
+    const side = x*c - z*s;
+    const along = x*s + z*c;
+    const ahead = along*cp + y*sp, up = y*cp - along*sp;
+    const far = side*b + ahead*a;
+    return { x:side*a - ahead*b, y:-far*tilt - up*cosTilt, depth:far*cosTilt - up*tilt };
+  };
+}
+
+// Bevel the room corners and extrude the chart from the real deck heights.
+// Store the topology once; only the explored meshes get projected each frame.
+function volume(cell) {
+  const {x0,x1,z0,z1,y,h,kind} = cell;
+  const d = kind === 'room' ? 470 : kind === 'shaft' ? 280 : 0;
+  const outline = d ? [[x0+d,z0],[x1-d,z0],[x1,z0+d],[x1,z1-d],
+    [x1-d,z1],[x0+d,z1],[x0,z1-d],[x0,z0+d]] : [[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
+  const rim = altitude => outline.map(([x,z]) => [x,altitude,z]);
+  const n = outline.length, base = outline.map((_,i) => i);
+  return {
+    cell, center:[(x0+x1)/2,y,(z0+z1)/2], points:[...rim(y-h), ...rim(y+h)],
+    faces:[base.slice().reverse(), base.map(i=>i+n), ...base.map(i=>{
+      const next=(i+1)%n;
+      return [i,next,next+n,i+n];
+    })],
+  };
+}
+const meshes = MARS_SECTORS.map(volume);
+
+function dot(ctx, p, r, color) {
+  ctx.beginPath(); ctx.arc(p.x,p.y,r,0,Math.PI*2);
+  ctx.fillStyle=color; ctx.fill(); ctx.strokeStyle='#03111f'; ctx.lineWidth=2; ctx.stroke();
+}
+
+function hull(ctx, mesh, here, big) {
+  const color = colors[mesh.cell.deck];
+  const room = mesh.cell.kind==='room';
+  for (const [i,indices] of mesh.faces.entries()) {
+    const a=mesh.points[indices[0]], b=mesh.points[indices[1]], c=mesh.points[indices[2]];
+    if ((b.x-a.x)*(c.y-a.y) >= (b.y-a.y)*(c.x-a.x)) continue;
+    ctx.beginPath();
+    for (const j of indices) ctx.lineTo(mesh.points[j].x,mesh.points[j].y);
+    ctx.closePath();
+    const brightness = i<=1 ? (here?'58':room?'32':'46') : i%2 ? '1b':'28';
+    ctx.fillStyle='#06162892'; ctx.fill();
+    ctx.fillStyle=color+brightness; ctx.fill();
+    ctx.strokeStyle=here?'#e1fbff':color+(room?'ab':'da');
+    ctx.lineWidth=(here?2.6:1.55)*(big?1.15:1); ctx.stroke();
+  }
+}
+
+function marker(ctx,p,angle) {
+  ctx.save();
+  ctx.translate(p.x,p.y); ctx.rotate(angle);
+  ctx.beginPath();ctx.moveTo(0,-29);ctx.lineTo(0,-39);
+  ctx.strokeStyle='#f4ffff';ctx.lineWidth=3;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(0,-23);ctx.lineTo(13,15);ctx.lineTo(0,8);ctx.lineTo(-13,15);ctx.closePath();
+  ctx.lineWidth=5;ctx.strokeStyle='#03111f';ctx.stroke();ctx.fillStyle='white';ctx.fill();
+  ctx.restore();
+}
+
+function drawMarsMap(canvas, state, tracking, big=false) {
+  const { ship, visited } = state;
+  const width = canvas.width, height = canvas.height;
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.clearRect(0,0,width,height);
+  if (big) {
+    ctx.fillStyle='#071626'; ctx.fillRect(0,0,width,height);
+  }
+  ctx.lineJoin='round'; ctx.lineCap='round';
+  const sector = marsSector(ship);
+  const deck = MARS_SECTORS[sector]?.deck ?? 'main';
+  const project = marsProjection(ship, tracking);
+  const cells = [];
+  let left=Infinity, right=-Infinity, top=Infinity, bottom=-Infinity;
+  for (const id of visited) {
+    const mesh=meshes[id];
+    const points=mesh.points.map(v=>project(...v));
+    for (const p of points) {
+      left=Math.min(left,p.x); right=Math.max(right,p.x);
+      top=Math.min(top,p.y); bottom=Math.max(bottom,p.y);
+    }
+    cells.push({...mesh, points, center:project(...mesh.center)});
+  }
+  // Leave a safe border for the ship glyph even at the edge of a new sector.
+  const y0=big?60:84, y1=height-(big?48:35);
+  const scale=Math.min((width-(big?192:68))/(right-left),(y1-y0)/(bottom-top));
+  function place(p) {
+    p.x=width/2 + (p.x-(left+right)*.5)*scale;
+    p.y=(y0+y1)/2 + (p.y-(top+bottom)*.5)*scale;
+    return p;
+  }
+  const point = obj => place(project(obj.x,obj.altitude,obj.z));
+  const self = point(ship);
+  const step = big?36:25;
+  ctx.fillStyle='#7cc8fa32';
+  for(let y=step;y<height;y+=step) for(let x=step;x<width;x+=step) ctx.fillRect(x,y,2,2);
+  cells.sort((a,b)=>b.center.depth-a.center.depth);
+  for (const mesh of cells) {
+    mesh.points.forEach(place);
+    place(mesh.center);
+    hull(ctx,mesh,mesh.cell.id===sector,big);
+  }
+
+  if (big) {
+    ctx.font='600 21px system-ui,sans-serif';ctx.textAlign='center';
+    const occupied = [{x:self.x,y:self.y,w:36}];
+    for (const {cell,center} of cells) {
+      const text = names[cell.id];
+      if (!text) continue;
+      const x = center.x, w = ctx.measureText(text).width/2+10;
+      const free = y => y>58 && y<height-20 &&
+        !occupied.some(p=>Math.abs(y-p.y)<34 && Math.abs(x-p.x)<w+p.w);
+      const y = [center.y-34,center.y+36,center.y-72,center.y+74].find(free);
+      if (y===undefined) continue;
+      occupied.push({x,y,w});
+      ctx.fillStyle='#041321e3';ctx.fillRect(x-w,y-16,w*2,32);
+      ctx.fillStyle=colors[cell.deck];ctx.fillText(text,x,y+7);
+    }
+  }
+  if (state.coreHp>0 && visited.has(4)) {
+    const core=point(MARS_CORE);
+    dot(ctx,core,11,'#ff943b');dot(ctx,core,5,'#ffedbb');
+  }
+  for (const {ship:enemy} of state.pilots) {
+    if (enemy.hull>0 && visited.has(marsSector(enemy))) dot(ctx,point(enemy),big?8:6,'#ff665d');
+  }
+  const forward = project(Math.sin(ship.heading)*Math.cos(ship.pitch), Math.sin(ship.pitch),
+    Math.cos(ship.heading)*Math.cos(ship.pitch));
+  marker(ctx,self,Math.atan2(forward.x,-forward.y));
+  ctx.textAlign='left';ctx.font='bold 23px ui-monospace,monospace';
+  ctx.fillStyle=colors[deck];
+  ctx.fillText(big?'STATION  /  3D':deck.toUpperCase()+'  /  3D',big?32:20,big?40:38);
+  if (big) {
+    ctx.font='600 20px ui-monospace,monospace'; ctx.fillStyle='#a4c2d6';
+    ctx.fillText(visited.size+' EXPLORED   ·   '+(tracking?'TRACKING':'FIXED'),32,height-21);
+    ctx.textAlign='right';
+    for (const [i,key] of ['upper','main','lower'].entries()) {
+      if (!cells.some(m=>m.cell.deck===key)) continue;
+      ctx.fillStyle=colors[key];ctx.fillText(key.toUpperCase(),width-32-(2-i)*108,height-21);
+    }
+  }
+  ctx.restore();
+  const north=project(0,0,1);
+  return Math.atan2(north.x,-north.y)*180/Math.PI;
+}
+
+return {exploreMars, marsProjection, drawMarsMap};
+})();
+
 const marsModeModule = (() => {
-const { MARS_CORE, MARS_SECTORS, marsSector, marsTrace, marsNextPassage } = marsWorldModule;
+const { MARS_CORE, MARS_SECTORS, marsSector, marsTrace } = marsWorldModule;
+const { drawMarsMap, exploreMars } = marsMapModule;
 const { createMars, stepMars } = marsSimModule;
 const { drawMarsStation, drawMarsGuide, preloadMarsStation } = marsArtModule;
 const { drawMarsOrbit } = marsSkyModule;
@@ -18524,122 +18835,34 @@ const mission = { draw:drawMarsStation, guide:drawMarsGuide, trace:marsTrace, co
 const seconds = ms => Math.ceil(ms / 1000);
 const clock = ms => Math.floor(seconds(ms) / 60) + ':' + String(seconds(ms) % 60).padStart(2,'0');
 
-const deckColor={upper:'#61edff',main:'#b6d6e9',lower:'#ffb259'};
-const mapX=x=>140+(x-3800)*.02;
-const mapY=z=>141+(4800-z)*.019;
-const midX=s=>mapX((s.x0+s.x1)/2);
-const midY=s=>mapY((s.z0+s.z1)/2);
-const mapNames={0:'Dock',2:'Transit',4:'Core',6:'Freight',9:'Obs.',10:'Comms',11:'Solar',14:'Coolant',15:'Pumps',16:'Engine'};
 const shafts=MARS_SECTORS.filter(s=>s.kind==='shaft');
-function shipDeck(ship) {
-  const cell=MARS_SECTORS[marsSector(ship)];
-  if(!cell)return 'main';
-  if(cell.kind!=='shaft')return cell.deck;
-  return Math.abs(ship.altitude)<Math.abs(cell.y)?'main':cell.deck;
-}
 function shaftAt(ship) {
   const s=MARS_SECTORS[marsSector(ship)];
   if(!s)return;
   if(s.kind==='shaft')return s;
   return shafts.find(h=>h.links.includes(s.id));
 }
-function mapLine(ctx,x,y,a,b,color,width) {
-  ctx.strokeStyle=color; ctx.lineWidth=width;
-  ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(a,b); ctx.stroke();
-}
-function mapDot(ctx,x,y,r,color) {
-  ctx.fillStyle=color; ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
-}
-function plan(ctx,deck,state,large=false) {
-  const {ship,coreHp,pilots}=state;
-  const room=marsSector(ship);
-  const active=shipDeck(ship)===deck;
-  const next=active?marsNextPassage(ship,coreHp<=0):-1;
-  const goal=coreHp>0?'#ffb368':'#4fffd2';
-  const accent=deckColor[deck];
-  ctx.save();
-  ctx.textAlign='left'; ctx.font='700 21px Arial';
-  ctx.fillStyle=accent; ctx.fillText(deck.toUpperCase(),13,31);
-  if(large && active) mapDot(ctx,117,24,5,'white');
-  // Draw each deck independently. A shaft has a footprint on both decks.
-  for(const kind of ['corridor','room']) for(const s of MARS_SECTORS) {
-    if(s.deck!==deck || s.kind!==kind)continue;
-    const rect=[mapX(s.x0),mapY(s.z1),mapX(s.x1)-mapX(s.x0),mapY(s.z0)-mapY(s.z1)];
-    const here=s.id===room;
-    ctx.fillStyle=here?'#26485a':s.id===next?'#52412d':'#122638';
-    ctx.fillRect(...rect);
-    ctx.lineWidth=here?3:2;
-    ctx.strokeStyle=here?'#edfaff':s.id===next?goal:s.id===5&&coreHp>0?'#735550':accent+'9c';
-    ctx.strokeRect(...rect);
-    if(large && kind==='room') {
-      ctx.font='600 16px Arial'; ctx.fillStyle='#e5f4ff';ctx.textAlign='center';
-      ctx.fillText(mapNames[s.id],midX(s),mapY(s.z1)+17,76);
-    }
-  }
-  for(const s of shafts) {
-    if(deck!=='main' && deck!==s.deck) continue;
-    const up=deck==='main'?s.y>0:s.y<0;
-    const color=up?deckColor.upper:deckColor.lower;
-    const x=midX(s), y=midY(s)+(large?6:0), d=up?-1:1;
-    ctx.fillStyle=color+'20';ctx.fillRect(x-20,y-19,40,38);
-    ctx.lineWidth=s.id===next?3:1.5;ctx.strokeStyle=color;ctx.strokeRect(x-20,y-19,40,38);
-    for(const j of [-5,5]) {
-      ctx.beginPath();ctx.moveTo(x-10,y+j-4*d);ctx.lineTo(x,y+j+4*d);ctx.lineTo(x+10,y+j-4*d);
-      ctx.lineWidth=4;ctx.stroke();
-    }
-  }
-  // Only the current route segment is suggested. Side corridors stay visible.
-  if(active && !large && next!==-1) {
-    const passage=MARS_SECTORS[next];
-    const target=MARS_SECTORS[passage.links[1]];
-    const a=mapX(ship.x), b=mapY(ship.z);
-    const end=passage.kind==='shaft'?passage:target;
-    ctx.setLineDash([5,5]);
-    mapLine(ctx,a,b,midX(passage),midY(passage),goal,2.6);
-    if(end)mapLine(ctx,midX(passage),midY(passage),midX(end),midY(end),goal,2.6);
-    ctx.setLineDash([]);
-  }
-  if(deck==='main') {
-    if (coreHp>0) {
-      const x=mapX(MARS_CORE.x),y=mapY(MARS_CORE.z);
-      mapDot(ctx,x,y,10,goal);mapDot(ctx,x,y,6,'#8c3719');mapDot(ctx,x,y,3,'#ffdda9');
-    } else {
-      mapLine(ctx,206,27,216,14,goal,5);
-      mapLine(ctx,216,14,226,27,goal,5);
-    }
-  }
-  for(const p of pilots) if(p.ship.hull>0 && shipDeck(p.ship)===deck) {
-    mapDot(ctx,mapX(p.ship.x),mapY(p.ship.z),4,'#ff5956');
-  }
-  if(active) {
-    ctx.translate(mapX(ship.x),mapY(ship.z));
-    ctx.rotate(ship.heading+(Math.cos(ship.pitch)<0?Math.PI:0));
-    ctx.beginPath(); ctx.moveTo(0,-14); ctx.lineTo(10,11); ctx.lineTo(0,7); ctx.lineTo(-10,11); ctx.closePath();
-    ctx.lineWidth=4;ctx.strokeStyle='#000d18';ctx.stroke();ctx.fillStyle='#fff';ctx.fill();
-  }
-  ctx.restore();
-}
-function radar(canvas,state) {
-  const ctx=canvas.getContext('2d');
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  plan(ctx,shipDeck(state.ship),state);
-}
-function deckOverview(canvas,state) {
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#08121e';ctx.fillRect(0,0,canvas.width,canvas.height);
-  for(const [i,deck] of ['upper','main','lower'].entries()) {
-    ctx.save();
-    ctx.translate(33+i*350,53);ctx.scale(1.25,1.25);
-    plan(ctx,deck,state,true);
-    ctx.restore();
-  }
-}
 
 function createMarsMode({settings,prepare,start,exit,focus}) {
   const get = id => document.querySelector('#mars-' + id);
   const dialog = get('dialog'), hud = get('hud'), map = get('map'), poster = get('orbit');
   const sector = get('sector'), task = get('task'), value = get('value'), bar = get('bar');
-  let session, animation;
+  const compass = get('compass'), needle = get('needle');
+  let session, animation, tracking = true;
+  function redraw(state) {
+    const north = drawMarsMap(map,state,tracking);
+    needle.setAttribute('transform','rotate(' + north + ' 16 16)');
+    session.nextMap = state.time + 50;
+  }
+  compass.addEventListener('click', () => {
+    if (!session || session.ended) return;
+    tracking = !tracking;
+    compass.setAttribute('aria-pressed',String(tracking));
+    compass.title = tracking ? 'Fix the map in place' : 'Follow ship heading';
+    get('tracking').textContent = tracking ? 'TRACK' : 'FIXED';
+    redraw(session.snapshot);
+    focus();
+  });
   const label = (element, text) => { if (element.textContent !== text) element.textContent = text; };
   function show() {
     prepare();
@@ -18656,7 +18879,7 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     get('info').textContent = win ? 'You made it back to Mars orbit. Flight time ' + clock(state.time) + ' · Downed ' + state.stats.kills + '.' :
       lost ? state.lostReason :
       state?.phase === 'escape' ? 'Reactor destroyed. Follow the green lights through the airlock. Time remaining ' + clock(state.remainingMs) + '.' :
-      paused ? 'The white arrow marks your ship. Cyan shafts lead up, amber shafts lead down. The reactor is on the main deck.' :
+      paused ? 'The map shows explored areas only. The white arrow marks your ship. Tap the compass to switch tracking on or off.' :
       'Reach the reactor through Transit or Freight, or take a shaft to the upper or lower deck. Once the reactor is destroyed, you have 60 seconds to reach the airlock.';
     get('go').textContent = paused ? 'Resume' : state ? 'Play Again' : 'Start Mission';
     get('again').hidden = !paused;
@@ -18669,7 +18892,8 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
       drawMarsOrbit(poster.getContext('2d'),poster.width,poster.height,t);
       if (win && t < 3.5) animation = requestAnimationFrame(orbit);
     }
-    if (paused) deckOverview(poster,state);
+    poster.height = paused ? 620 : 440;
+    if (paused) drawMarsMap(poster,state,tracking,true);
     else orbit(begin);
     if (!state) requestAnimationFrame(() => { if (dialog.open) preloadMarsStation(); });
   }
@@ -18682,6 +18906,8 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     close();
     const snapshot = createMars(settings());
     snapshot.mars = mission;
+    snapshot.visited = new Set();
+    exploreMars(snapshot);
     session = { mars:true, snapshot, pilots:snapshot.pilots, fire:new Set(), audioScope:{}, ended:false, elapsed:0 };
     hud.classList.remove('escaping','urgent');
     hud.hidden = false;
@@ -18705,6 +18931,7 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     const action = {...input, fire:[...session.fire]};
     while (session.elapsed >= 1/60 - 1e-9) {
       stepMars(state,action,1/60);
+      exploreMars(state);
       session.elapsed -= 1/60;
       action.fire.length = 0;
       session.fire.clear();
@@ -18742,10 +18969,7 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     hud.classList.toggle('urgent',open && state.remainingMs <= 10000);
     const progress = open ? state.remainingMs/60000 : state.coreHp/100;
     bar.style.transform = 'scaleX(' + Math.max(0,progress) + ')';
-    if (!(state.time < session.nextMap)) {
-      radar(map,state);
-      session.nextMap = state.time + 50;
-    }
+    if (!(state.time < session.nextMap)) redraw(state);
   }
   document.querySelector('#story-start').addEventListener('click',show);
   get('go').addEventListener('click',() => session && !session.ended ? dismiss() : launch());
@@ -18765,7 +18989,7 @@ const { createMarsMode } = marsModeModule;
 const { createBattleMode } = battleModeModule;
 const { createFlightControls, isRightControl } = gameControls;
 const { createFlightAudio } = gameAudio;
-const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMineHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, flightSpeedLimit, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, terrainHeight, updateFlight, MAX_SPEED, MINE_BLAST_MS, TUBE_COURSE_VERSION } = gameFlight;
+const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMineHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, flightSpeedLimit, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, terrainHeight, updateFlight, MAX_REVERSE_SPEED, MAX_SPEED, MINE_BLAST_MS, TUBE_COURSE_VERSION } = gameFlight;
 const { createRenderer, hullColor } = gameRenderer;
 const { createAIRivals, normalizeAISkill, setAIRivalSkill, updateAIPilot } = gamePilot;
 const { createAICombat } = aiCombatModule;
@@ -19455,7 +19679,7 @@ function fireLasers() {
 }
 
 function fireWeapon(weapon, automatic = false) {
-  if (!canUseWeapons()) return;
+  if (!canUseWeapons() || currentCombat()?.autoFire?.[weapon] > 0) return;
   const lock = weaponLock(weapon);
   if (weapon !== 'laser' && (!missilesAvailable() || !lock)) return;
   if (automatic && !lock) return;
@@ -19477,6 +19701,7 @@ function fireWeapon(weapon, automatic = false) {
 }
 
 const weaponControls = new Map();
+let automaticWeapon = 'laser';
 let fireKeyHeld = false;
 let pendingFireKeyTap;
 
@@ -19485,16 +19710,18 @@ function canUseWeapons() {
 }
 
 function setAutomaticWeapon(weapon) {
-  for (const [name, control] of weaponControls) control.setAutomatic(name === weapon);
+  automaticWeapon = weapon;
+  updateCombatReadout();
   updateAutoFire();
 }
 
 function tapFireKey() {
-  const manualWeapon = weaponControls.get('missile').automatic ? 'missile' : 'laser';
   if (!currentCombat()?.autoFire) {
-    void fireWeapon(manualWeapon);
+    fireLasers();
     return;
   }
+  // Right Ctrl fires the other weapon. Double-pressing selects it for auto instead.
+  const manualWeapon = automaticWeapon === 'laser' && missilesAvailable() ? 'missile' : 'laser';
   if (pendingFireKeyTap === undefined) {
     pendingFireKeyTap = window.setTimeout(() => {
       pendingFireKeyTap = undefined;
@@ -19504,7 +19731,7 @@ function tapFireKey() {
   }
   window.clearTimeout(pendingFireKeyTap);
   pendingFireKeyTap = undefined;
-  setAutomaticWeapon(weaponControls.get('laser').automatic && missilesAvailable() ? 'missile' : 'laser');
+  setAutomaticWeapon(manualWeapon);
 }
 
 function isEditingText(target) {
@@ -19524,11 +19751,9 @@ function cancelWeaponGestures() {
 
 function resetWeaponControls() {
   cancelWeaponGestures();
+  automaticWeapon = 'laser';
   rearMissileRetryAt = 0;
-  for (const control of weaponControls.values()) {
-    control.setAutomatic(false);
-    control.retryAt = 0;
-  }
+  for (const control of weaponControls.values()) control.retryAt = 0;
 }
 
 function updateAutoFire() {
@@ -19540,25 +19765,17 @@ function updateAutoFire() {
     rearMissileRetryAt = now + (overdrive ? 100 : AUTO_FIRE_RETRY_MS);
     void fireWeapon('rear-missile', true);
   }
-  if (overdrive) return;
-  for (const [weapon, control] of weaponControls) {
-    if (!control.automatic || control.retryAt > now || cooldowns[weapon] !== 0 || !weaponLock(weapon)) continue;
-    control.retryAt = now + AUTO_FIRE_RETRY_MS;
-    void fireWeapon(weapon, true);
-  }
+  const control = weaponControls.get(automaticWeapon);
+  if (overdrive || !control || control.retryAt > now || cooldowns[automaticWeapon] !== 0 || !weaponLock(automaticWeapon)) return;
+  control.retryAt = now + AUTO_FIRE_RETRY_MS;
+  void fireWeapon(automaticWeapon, true);
 }
 
 function bindWeaponButton(button, weapon) {
   let pressed;
   let pendingTap;
   const control = {
-    automatic: false,
     retryAt: 0,
-    setAutomatic(value) {
-      if (this.automatic === value) return;
-      this.automatic = value;
-      button.setAttribute('aria-pressed', String(value));
-    },
     cancelGesture() {
       endPress();
       window.clearTimeout(pendingTap);
@@ -19593,7 +19810,7 @@ function bindWeaponButton(button, weapon) {
     }
     window.clearTimeout(pendingTap);
     pendingTap = undefined;
-    setAutomaticWeapon(control.automatic ? null : weapon);
+    setAutomaticWeapon(automaticWeapon === weapon ? null : weapon);
   }
   function pointerOnButton(event) {
     if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return true;
@@ -20002,7 +20219,7 @@ function updateReadouts() {
   if (battle) combatMode().readout(flight);
   updateText(clearanceLabel, room.active ? 'WALL CLEARANCE' : 'ALTITUDE');
   updateText(altitudeValue, (flight.clearance / 1000).toFixed(2));
-  updateText(speedValue, String(Math.round(flight.speed)).padStart(3, '0'));
+  updateText(speedValue, (flight.speed < -0.5 ? '−' : '') + String(Math.round(Math.abs(flight.speed))).padStart(3, '0'));
   const heading = battle ? (flight.heading + (Math.cos(flight.pitch) < 0 ? Math.PI : 0) + 2*Math.PI) % (2*Math.PI) : flight.heading;
   updateText(headingValue, String(Math.round(heading * 180 / Math.PI % 360)).padStart(3, '0'));
   let status;
@@ -20018,10 +20235,11 @@ function updateReadouts() {
   else if (flight.tubeContact) status = 'TUBE WALL';
   else if (flight.boundaryContact) status = 'FLIGHT LIMIT';
   else if (flight.clearance < 85) status = room.active ? 'NEAR WALL' : 'LOW ALTITUDE';
+  else if (flight.speed < -0.5) status = 'REVERSE';
   else if (flight.speed < 1) status = 'HOVER';
   else status = !room.active && flight.trackOffset < 125 ? 'ON TRACK' : 'FREE FLIGHT';
   updateText(flightStatus, status);
-  const throttleTransform = `scaleX(${Math.min(1, flight.speed / (flight.stationLimit ?? flightSpeedLimit(flight))).toFixed(4)})`;
+  const throttleTransform = `scaleX(${Math.min(1, Math.abs(flight.speed) / (flight.speed < 0 ? MAX_REVERSE_SPEED : flightSpeedLimit(flight))).toFixed(4)})`;
   if (throttleFill.style.transform !== throttleTransform) throttleFill.style.transform = throttleTransform;
   if (hullMeter.value !== flight.hull) hullMeter.value = flight.hull;
   updateText(hullValue, Math.ceil(flight.hull * 10 - 1e-8) / 10);
@@ -20052,6 +20270,11 @@ function updateRearMissileReadout() {
   updateText(rearMissileLockText, solo ? 'OFFLINE' : reloading ? 'RELOAD' : locked ? 'LOCKED' : 'NO LOCK');
 }
 
+function showAutomaticFire(button, enabled) {
+  const value = String(enabled);
+  if (button.getAttribute('aria-pressed') !== value) button.setAttribute('aria-pressed', value);
+}
+
 function updateCombatReadout() {
   if (!gunControls || !targetLock) return;
   const solo = !room.active && !aiCombat && !battle;
@@ -20062,6 +20285,9 @@ function updateCombatReadout() {
   const cooldowns = currentCombat()?.autoFire;
   const overdrive = (battle || aiCombat) ? flight.overdriveRemainingMs > 0 : performance.now() < overdriveEndsAt;
   const missiles = missilesAvailable();
+  const auto = ready && cooldowns && automaticWeapon;
+  showAutomaticFire(missileButton, auto === 'missile' && missiles);
+  showAutomaticFire(laserButton, auto === 'laser');
   setHidden(missileButton, !solo && !missiles);
   setDisabled(missileButton, !ready || !missiles);
   missileButton.classList.toggle('is-awaiting-target', !lock?.missile);
@@ -20076,7 +20302,7 @@ function updateCombatReadout() {
 }
 
 function updateCockpitOpacity() {
-  const fade = clamp((flight.speed - 1000) / (MAX_SPEED - 1000), 0, 1);
+  const fade = clamp((Math.abs(flight.speed) - 1000) / (MAX_SPEED - 1000), 0, 1);
   const opacity = (1 - 0.82 * fade).toFixed(3);
   if (cockpitFrame.style.getPropertyValue('--cockpit-opacity') !== opacity) {
     cockpitFrame.style.setProperty('--cockpit-opacity', opacity);
@@ -20100,8 +20326,9 @@ function updateDamageDisplay(previousCrashState) {
   shell.classList.toggle('is-crashed', Boolean(flight.crashState));
   if (flight.crashState === previousCrashState) return;
   updateRecoveryControls();
+  // Keep the pilot's auto setting for this match, but discard unfinished taps.
+  if (flight.crashState) cancelWeaponGestures();
   if (flight.crashState === 'falling') {
-    resetWeaponControls();
     controls.reset();
     crashTitle.textContent = 'SHIP FALLING';
     crashMessage.textContent = 'Flight controls offline.';
@@ -20571,7 +20798,7 @@ function runFrame(time, display, monitor) {
   }
   updateMenuVisibility(delta);
   if (flight.crashState || finishView || roomDialog.open || battleMode.open || marsMode.open) flightAudio.stopEngine();
-  else flightAudio.thrust(flight.speed / MAX_SPEED, input.throttle, flight.hull);
+  else flightAudio.thrust(Math.abs(flight.speed) / MAX_SPEED, flight.speed < 0 ? -input.throttle : input.throttle, flight.hull);
   const moving = sceneIsMoving();
   if (combatWasOnScreen && !moving) sceneDirty = true;
   sceneDirty ||= smoothCamera && !finishView && cameraChanges;
