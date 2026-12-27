@@ -1712,6 +1712,7 @@ const MULTIPLAYER_RING_SCALE = 1.5;
 const MULTIPLAYER_RING_TUBE = 39;
 const FLIGHT_EXTENT_X = 20000;
 const FLIGHT_EXTENT_Z = 100000;
+const TRAINING_FINISH_INDEX = Math.floor(FLIGHT_EXTENT_Z / GATE_SPACING);
 const LAUNCH_ACCELERATION = 1320;
 const HIGH_SPEED_ACCELERATION = 150;
 const THRUST_ROLLOFF_SPEED = 1100;
@@ -2778,7 +2779,8 @@ function updateFall(state, dt, multiplayer, course) {
 function updateRings(state, previous, multiplayer, course) {
   const reach = MAX_RING_RADIUS * (multiplayer ? MULTIPLAYER_RING_SCALE : 1) + SHIP_RADIUS + 230;
   const spacing = multiplayer ? MULTIPLAYER_GATE_SPACING : GATE_SPACING;
-  const window = multiplayer ? multiplayerRingWindow(state.z) : { from: -Infinity, to: Infinity };
+  const window = multiplayer ? multiplayerRingWindow(state.z)
+    : course?.training ? { from: 0, to: TRAINING_FINISH_INDEX } : { from: -Infinity, to: Infinity };
   const racingAI = Number.isFinite(state.aiProgress);
   const from = racingAI ? Math.floor(state.aiProgress / spacing) - 1
     : Math.max(window.from, Math.ceil((Math.min(previous.z, state.z) - reach) / spacing));
@@ -2814,6 +2816,7 @@ function updateRings(state, previous, multiplayer, course) {
     const crossing = crosses ? -planeStart / planeDelta : null;
     const crossingRadius = crosses ? radiusAt(crossing) : Infinity;
     const throughOpening = crossingRadius < ring.radius - limit;
+    const forwardOnly = racingAI || (course?.training && index === TRAINING_FINISH_INDEX);
     let rimContact = null;
     for (let step = 0; step <= samples; step += 1) {
       const t = step / samples;
@@ -2845,7 +2848,7 @@ function updateRings(state, previous, multiplayer, course) {
         hitRim = true;
       }
       if (state.crashState) break;
-    } else if (throughOpening && (!racingAI || forwardCrossing) && !state.clearedRings.has(index)) {
+    } else if (throughOpening && (!forwardOnly || forwardCrossing) && !state.clearedRings.has(index)) {
       state.streak += 1;
       state.clearedRings.add(index);
       if (!multiplayer) {
@@ -2880,6 +2883,7 @@ function updateRunes(state, previous, multiplayer, course) {
   const dz = state.z - previous.z;
   const lengthSquared = dx * dx + dy * dy + dz * dz;
   for (let index = from; index <= to; index += 1) {
+    if (course?.training && (index < 0 || index * 2 >= TRAINING_FINISH_INDEX)) continue;
     if (state.collectedRunes.has(index)) continue;
     const rune = repairs ? repairs[index] : runeAt(index, multiplayer, course);
     if (!isCourseObjectInBounds(rune, multiplayer)) continue;
@@ -3036,15 +3040,22 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   const availableAcceleration = HIGH_SPEED_ACCELERATION
     + (LAUNCH_ACCELERATION - HIGH_SPEED_ACCELERATION) / (1 + rolloff * rolloff * rolloff);
   // Opposing thrust brakes to an exact stop before the next tick changes direction.
-  const braking = engineSpeed * input.throttle < 0;
+  // Arm on pilot thrust so a carrier launch can coast out of the bay.
+  // Re-evaluate every physics step, even when several steps share one input.
+  const throttle = input.autoBrake && state.autoBrakeArmed && input.throttle === 0 && engineSpeed > 0
+    ? -1 : input.throttle;
+  const braking = engineSpeed * throttle < 0;
   // Both gears get the same low-speed response. Blend back to cruise thrust
   // above 700 to avoid a step in acceleration when crossing the threshold.
   const thrustScale = 1.5 - 0.5 * smoothStep(QUICK_THRUST_LIMIT, QUICK_THRUST_LIMIT + 150, thrustSpeed);
-  const accelerationRate = thrustScale * (braking ? BRAKING : availableAcceleration * (nitro && input.throttle > 0 ? 2 : 1));
+  const accelerationRate = thrustScale * (braking ? BRAKING : availableAcceleration * (nitro && throttle > 0 ? 2 : 1));
   const low = course?.bot || (braking && engineSpeed > 0) ? 0 : -MAX_REVERSE_SPEED;
   const high = braking && engineSpeed < 0 ? 0 : speedLimit;
-  const drivenSpeed = clamp(engineSpeed + input.throttle * accelerationRate * dt, low, high);
-  const targetBoost = drivenSpeed <= 0 || input.throttle < 0 || state.groundContact ? 0
+  const drivenSpeed = clamp(engineSpeed + throttle * accelerationRate * dt, low, high);
+  if (input.autoBrake || state.autoBrakeArmed) {
+    state.autoBrakeArmed = Boolean(input.autoBrake && drivenSpeed > 0 && (input.throttle > 0 || state.autoBrakeArmed));
+  }
+  const targetBoost = drivenSpeed <= 0 || throttle < 0 || state.groundContact ? 0
     : SLIPSTREAM_GAIN * wakeStrength(state, leader) * smoothStep(55, 180, drivenSpeed);
   const boost = previousBoost + (targetBoost - previousBoost) * (1 - Math.exp(-3 * dt));
   state.slipstreamBoost = drivenSpeed <= 0 || boost < 0.05 ? 0 : Math.min(boost, drivenSpeed * 0.15, speedLimit - drivenSpeed);
@@ -5114,8 +5125,9 @@ function roomCode(value) {
 function playerInput(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RequestError(400, 'Invalid flight input.');
   const axes = Object.hasOwn(value, 'lift') ? [...INPUT_AXES, 'lift'] : INPUT_AXES;
-  checkKeys(value, axes);
-  const input = {};
+  const autoBrake = value.autoBrake === true;
+  checkKeys(value, autoBrake ? [...axes, 'autoBrake'] : axes);
+  const input = autoBrake ? { autoBrake: true } : {};
   for (const axis of axes) {
     if (typeof value[axis] !== 'number' || !Number.isFinite(value[axis])) throw new RequestError(400, 'Flight axes must be finite numbers.');
     const limit = axis === 'yaw' || axis === 'pitch' ? ARROW_STEERING_SCALE : 1;
@@ -7409,7 +7421,7 @@ function createMultiplayerService({
 
   function sendRoomEntry(response, room, player) {
     sendJson(response, 200, {
-      token: player.token, playerId: player.id, directionalDodge: true,
+      token: player.token, playerId: player.id, directionalDodge: true, autoBrake: true,
       ...(player.resumeId && { resumeKey: room.resumeKey, resumeId: player.resumeId }),
       ...((room.botCount || room.quick?.matchmaking) && { botSkill: room.botSkill, botAggression: room.botAggression }),
       ...(player.poseRelay && { poseRelay: true, poseTimeline: true, hullRelay: true }),
@@ -7489,7 +7501,7 @@ function createMultiplayerService({
     player.window = pilotWindow(now);
     player.team = room.battle.players.find(p => p.id === id).team;
     registerPlayer(room, player);
-    return { token: player.token, playerId: id, directionalDodge: true, battlePerf: 1, ...battleUpdate(room, player, now) };
+    return { token: player.token, playerId: id, directionalDodge: true, autoBrake: true, battlePerf: 1, ...battleUpdate(room, player, now) };
   }
 
   function syncBattle(room, player, body, input, now) {
@@ -7565,7 +7577,7 @@ function createMultiplayerService({
     if (action === 'status' && request.method === 'GET') {
       expire(performance.now());
       sendJson(response, 200, {
-        available: true, battleRooms: true, flightBounds: true, quickMultiplayer: true, matchmaking: true, flightTube: true,
+        available: true, battleRooms: true, autoBrake: true, flightBounds: true, quickMultiplayer: true, matchmaking: true, flightTube: true,
         battleRematch: true, battleDefault: { blue: Boolean(defaultBattle('blue')), red: Boolean(defaultBattle('red')) },
         pilotKey: true, leaderboards: Boolean(records), recordStorage: records?.storage,
         poseRelay: true, poseTimeline: true, hullRelay: true, courseRings: MULTIPLAYER_FINISH_INDEX + 1, tubeInterior: true, laserCombat: true,
