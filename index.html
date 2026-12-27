@@ -256,6 +256,87 @@ input {
   overscroll-behavior: contain;
 }
 .menu-button.story-start { color:#ffb584; }
+#mars-open-map, #mars-preview {
+  display:block; width:100%; padding:0; border:0; color:#92b7cf; background:none;
+  cursor:zoom-in; pointer-events:auto; touch-action:manipulation;
+}
+#mars-open-map svg, #mars-preview svg {
+  pointer-events:none; position:absolute; height:17px; width:17px; fill:none; stroke:currentColor; stroke-width:2;
+}
+#mars-open-map svg { bottom:7px; right:7px; }
+#mars-preview { position:absolute; right:52px; top:10px; width:44px; height:44px; display:none; }
+#mars-preview svg { top:12px; right:12px; width:20px; height:20px; }
+#mars-dialog.paused #mars-preview { display:block; }
+#mars-open-map:focus-visible, #mars-preview:focus-visible { outline:2px solid #8beaff; outline-offset:-3px; }
+#mars-atlas {
+  --atlas-gutter:clamp(14px,3.5vw,52px);
+  position:fixed; inset:0; padding:0; margin:0;
+  width:100%; height:100%; height:100dvh; max-width:none; max-height:none;
+  background:radial-gradient(ellipse at 50% 48%,#102b42,#061424 68%,#030b14);
+  border:0; color:#ebf5ff; overflow:hidden; overscroll-behavior:none;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+#mars-atlas::backdrop { background:#040d19; }
+#mars-atlas[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; }
+#mars-atlas header, #mars-atlas footer {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding-inline:max(var(--atlas-gutter),env(safe-area-inset-left)) max(var(--atlas-gutter),env(safe-area-inset-right));
+  background:#081828a1;
+}
+#mars-atlas header { padding-block:calc(17px + env(safe-area-inset-top)) 16px; border-bottom:1px solid #638fb438; }
+#mars-atlas footer { padding-block:14px calc(14px + env(safe-area-inset-bottom)); border-top:1px solid #638fb438; }
+#mars-atlas-title { margin:5px 0 0; font:700 clamp(20px,3.3vw,32px)/1.15 system-ui,sans-serif; letter-spacing:-.035em; }
+.atlas-caption { display:flex; align-items:center; gap:12px; font:650 12px/1.3 ui-monospace,monospace; color:#b1cbe1; text-transform:uppercase; letter-spacing:.05em; }
+.atlas-pause { color:#ffb477; white-space:nowrap; }
+#mars-atlas button, .atlas-tools, .atlas-tools output {
+  display:flex; align-items:center; justify-content:center; gap:8px;
+}
+#mars-atlas button {
+  height:44px; min-width:44px; color:#e2f3ff; border-radius:9px; border:1px solid #45617a;
+  cursor:pointer; padding:0; background:#11273c; touch-action:manipulation;
+}
+#mars-atlas button:hover, #mars-atlas button:focus-visible { border-color:#b4eaff; background:#1f405c; }
+#mars-atlas button:active { transform:scale(.96); }
+#mars-atlas button:disabled { opacity:.36; cursor:default; }
+#mars-atlas button svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+#mars-atlas #mars-return { background:#ffc292; padding:0 12px 0 18px; border-color:#ffd1ac; color:#261409; font-size:14px; font-weight:700; }
+#mars-atlas #mars-return:hover { background:#ffd6b4; }
+.atlas-stage {
+  position:relative; overflow:hidden; background-image:radial-gradient(#78c7fa30 1px,transparent 1px);
+  background-position:center; background-size:24px 24px;
+}
+#mars-chart { display:block; width:100%; height:100%; touch-action:none; cursor:grab; outline-offset:-2px; }
+#mars-chart:active { cursor:grabbing; }
+.atlas-decks {
+  position:absolute; top:18px; left:max(var(--atlas-gutter),env(safe-area-inset-left));
+  display:grid; gap:8px; pointer-events:none; font:650 12px system-ui,sans-serif;
+}
+.atlas-decks span { color:#9ac6fa; text-shadow:0 1px 5px #000; }
+.atlas-decks span::before {
+  content:""; display:inline-block; margin-right:8px; width:9px; height:9px; border-radius:2px;
+  border:1px solid currentColor; background:color-mix(in srgb,currentColor 25%,transparent);
+}
+#mars-chart-upper { color:#52e4ff; }
+#mars-chart-lower { color:#ffb463; }
+#mars-gestures { display:flex; flex-wrap:wrap; gap:4px 14px; margin:0; font:500 14px/1.35 system-ui,sans-serif; color:#abc3d8; }
+.atlas-tools output { min-width:52px; color:#e7f7ff; font:700 15px ui-monospace,monospace; }
+#mars-recenter { margin-right:10px; }
+@media(max-height:540px), (max-width:570px) {
+  #mars-atlas header { padding-block:calc(7px + env(safe-area-inset-top)) 7px; }
+  #mars-atlas footer { padding-block:6px calc(6px + env(safe-area-inset-bottom)); }
+  #mars-atlas-title { font-size:19px; margin-top:2px; }
+  .atlas-caption { font-size:10px; gap:8px; }
+  #mars-gestures { font-size:11px; flex-direction:column; gap:1px; }
+  .atlas-decks { top:9px; gap:4px; font-size:10px; }
+  .atlas-tools { gap:4px; }
+  #mars-recenter { margin-right:2px; }
+}
+@media(max-width:450px) {
+  #mars-atlas footer { flex-direction:column-reverse; gap:6px; }
+  #mars-gestures { flex-direction:row; gap:10px; }
+  #mars-atlas #mars-return { padding:0 7px; gap:3px; font-size:12px; }
+  .atlas-decks { display:flex; gap:12px; }
+}
 #mars-dialog {
   width:min(560px,94vw); padding:0; border-radius:18px; color:#f3f7ff; background:#0d1724;
   border:1px solid #7396b352; box-shadow:0 25px 100px #000c; overflow:auto; max-height:94dvh;
@@ -285,7 +366,7 @@ input {
 #mars-hint b + b { color:#ffb259; border-color:#ffb25961; background:#372922; margin-left:7px; }
 #mars-hint span { color:#9ab0c1; }
 #mars-dialog.paused .mars-picture > div { display:none; }
-#mars-dialog.paused #mars-orbit { height:auto; object-fit:contain; }
+#mars-dialog.paused #mars-orbit { height:auto; object-fit:contain; cursor:zoom-in; touch-action:manipulation; }
 #mars-dialog.paused .mars-picture { display:grid; align-content:center; }
 #mars-dialog.paused .mars-body { padding-block:16px; }
 #mars-dialog.paused #mars-info { margin:6px 0 16px; }
@@ -4351,7 +4432,10 @@ input {
         <section id="mars-hud" hidden>
           <div id="mars-mission"><small id="mars-sector"></small><div><span id="mars-task"></span><b id="mars-value"></b></div><i id="mars-bar"></i></div>
           <div id="mars-navigation">
-            <canvas id="mars-map" width="400" height="400" aria-label="3D map of explored areas. The white arrow is your ship. Red dots are enemy ships."></canvas>
+            <button id="mars-open-map" type="button" aria-label="Open station map and pause" aria-haspopup="dialog" aria-controls="mars-atlas" title="Open station map">
+              <canvas id="mars-map" width="400" height="400" aria-label="3D map of explored areas. The white arrow is your ship. Red dots are enemy ships."></canvas>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6"/></svg>
+            </button>
             <button type="button" id="mars-compass" aria-label="Rotate map with ship" aria-pressed="true" title="Fix the map in place">
               <svg viewBox="0 0 32 32" aria-hidden="true">
                 <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.4"/>
@@ -4420,10 +4504,10 @@ input {
         </div>
         <section class="flight-control flight-control-left" aria-label="Speed and sideways movement">
           <div id="mars-lift" role="group" aria-label="Vertical thrusters">
-            <button data-flight-action="ascend" type="button" aria-label="Ascend" aria-keyshortcuts="E" title="Hold E to ascend">
+            <button data-flight-action="ascend" type="button" aria-label="Ascend" aria-keyshortcuts="E" title="Hold E to move toward the cockpit roof">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 12 5 20 12 M4 19 12 12 20 19"/></svg><span>UP</span><kbd>E</kbd>
             </button>
-            <button data-flight-action="descend" type="button" aria-label="Descend" aria-keyshortcuts="Q" title="Hold Q to descend">
+            <button data-flight-action="descend" type="button" aria-label="Descend" aria-keyshortcuts="Q" title="Hold Q to move toward the hull floor">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5 12 12 20 5 M4 12 12 19 20 12"/></svg><span>DOWN</span><kbd>Q</kbd>
             </button>
           </div>
@@ -4526,19 +4610,48 @@ input {
       <dialog id="mars-dialog" aria-labelledby="mars-title" aria-describedby="mars-info">
         <div class="mars-picture">
           <canvas id="mars-orbit" width="1120" height="440" aria-hidden="true"></canvas>
+          <button type="button" id="mars-preview" aria-label="Expand station map" title="Expand station map" aria-haspopup="dialog" aria-controls="mars-atlas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6"/></svg></button>
           <div><small id="mars-chapter">Story Mode</small><h2 id="mars-title">Mars</h2></div>
         </div>
         <button type="button" aria-label="Close" id="mars-close">×</button>
         <div class="mars-body">
           <h3 id="mars-subtitle"></h3>
           <p id="mars-info"></p>
-          <p id="mars-hint"><b>↑ E</b> Ascend <b>↓ Q</b> Descend <span>Slide from the left stick to climb or dive under thrust.</span></p>
+          <p id="mars-hint"><b>↑ E</b> Ascend <b>↓ Q</b> Descend <span>Slide from the left stick for thrust. UP and DOWN follow the cockpit.</span></p>
           <div class="mars-actions">
             <button id="mars-go" type="button">Start Mission</button>
             <button id="mars-again" type="button" hidden>Restart</button>
             <button id="mars-leave" type="button">Main Menu</button>
           </div>
         </div>
+      </dialog>
+      <dialog id="mars-atlas" aria-labelledby="mars-atlas-title" aria-describedby="mars-gestures">
+        <header>
+          <div>
+            <div class="atlas-caption"><span class="atlas-pause">Ⅱ PAUSED</span><span id="mars-chart-room"></span></div>
+            <h2 id="mars-atlas-title">Station map</h2>
+          </div>
+          <button id="mars-return" type="button"><span id="mars-return-label">Resume</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+          </button>
+        </header>
+        <div class="atlas-stage">
+          <canvas id="mars-chart" aria-label="3D map of explored areas. White arrow marks your ship, red dots mark enemies." tabindex="0"></canvas>
+          <div class="atlas-decks">
+            <span id="mars-chart-upper">Upper</span><span id="mars-chart-main">Main</span><span id="mars-chart-lower">Lower</span>
+          </div>
+        </div>
+        <footer>
+          <p id="mars-gestures"><span>Drag to rotate</span><span>Pinch or scroll to zoom</span></p>
+          <div class="atlas-tools">
+            <button id="mars-recenter" type="button" title="Reset view" aria-label="Reset view">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>
+            </button>
+            <button id="mars-zoom-out" type="button" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <output id="mars-zoom-level" aria-label="Magnification">100%</output>
+            <button id="mars-zoom-in" type="button" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+          </div>
+        </footer>
       </dialog>
       <dialog id="battle-dialog" aria-labelledby="battle-title" aria-describedby="battle-text">
         <header><h2 id="battle-title">Battle</h2><span>6 vs 6</span>
@@ -18203,15 +18316,35 @@ function trace(s, a, b, radius = 0) {
     nx: (x - MARS_CORE.x) / r, ny: (y - MARS_CORE.altitude) / r, nz: (z - MARS_CORE.z) / r };
 }
 
-// Holding a vertical thruster from a hover levels out at the centre of the
-// receiving deck. Releasing it, or using forward thrust, restores free flight.
-function levelAtDeck(p) {
+// The renderer rolls the pitched camera around its nose. In the horizontal
+// heading frame, the top of that camera has these three components.
+function cabinUp(ship) {
+  const cb = Math.cos(ship.bank);
+  return { side: -Math.sin(ship.bank), along: -cb*Math.sin(ship.pitch), y: cb*Math.cos(ship.pitch) };
+}
+
+function steerLift(p, dt) {
   const {ship,before,input}=p;
-  const direction=input.lift;
-  if(Math.abs(direction)!==1 || Math.abs(ship.speed)>5) {
+  if (!ship.verticalSpeed && !input.lift) {
     p.transfer=null;
     return;
   }
+  // updateFlight already applied the jet along station Y. Rotate just this
+  // displacement (including its coast after release) before sweeping walls.
+  const up=cabinUp(ship);
+  const travel=ship.verticalSpeed*dt;
+  const sy=Math.sin(ship.heading), cy=Math.cos(ship.heading);
+  ship.x += travel*(cy*up.side + sy*up.along);
+  ship.z += travel*(cy*up.along - sy*up.side);
+  ship.altitude += travel*(up.y - 1);
+
+  // A hit can nudge the cockpit by two degrees in a shaft. Allow small
+  // deviations on either side of vertical without losing the deck stop.
+  if(Math.abs(input.lift)!==1 || input.throttle || input.strafe || Math.abs(up.y)<Math.cos(Math.PI/36)) {
+    p.transfer=null;
+    return;
+  }
+  const direction=input.lift*Math.sign(up.y);
   const shaft=MARS_SECTORS[marsSector(before)];
   if(shaft?.kind==='shaft') {
     const target=shaft.links.map(id=>MARS_SECTORS[id]).find(s=>direction*(s.y-shaft.y)>0);
@@ -18219,7 +18352,11 @@ function levelAtDeck(p) {
   }
   if(p.transfer?.direction!==direction) p.transfer=null;
   else if(direction*(ship.altitude-p.transfer.y)>=0) {
+    const dy=ship.altitude-before.altitude;
+    const fraction=dy ? clamp((p.transfer.y-before.altitude)/dy,0,1) : 0;
     ship.altitude=p.transfer.y;
+    ship.x=before.x+(ship.x-before.x)*fraction;
+    ship.z=before.z+(ship.z-before.z)*fraction;
     ship.verticalSpeed=0;
   }
 }
@@ -18227,13 +18364,13 @@ function levelAtDeck(p) {
 function move(s, p, dt) {
   const { ship, before } = p;
   ship.overdriveRemainingMs = Math.max(0, ship.overdriveRemainingMs - dt * 1000);
-  // A standalone lift command holds the horizontal position over a shaft.
-  // Keep thrust and strafing when the pilot is also using the stick.
+  // A standalone jet press cancels engine and strafe drift so motion is
+  // purely along the cockpit axis. A simultaneous stick input keeps both.
   if (!p.bot && p.input.lift && !p.input.throttle && !p.input.strafe) {
     ship.speed = ship.slipstreamBoost = ship.lateralSpeed = 0;
   }
   updateFlight(ship, p.input, dt, p.leader, true, p.bot ? BOT_STATION : STATION);
-  if (!p.bot) levelAtDeck(p);
+  if (!p.bot) steerLift(p,dt);
   const hit = trace(s, before, ship, RADIUS);
   ship.tubeContact = !!hit;
   if (!hit) return;
@@ -18384,6 +18521,19 @@ function targetById(s, id) {
   return s.pilots.find(p => p.id === id && active(p));
 }
 
+// The shared intercept solver expects a world-vertical speed. Resolve the
+// player's actual velocity into its horizontal heading frame for aiming.
+function leadTarget(s, target) {
+  const ship = target?.ship;
+  if (target !== s || !ship.verticalSpeed) return ship;
+  const up = cabinUp(ship);
+  const { x, altitude, z, heading, tubeContact, boundaryContact } = ship;
+  return { x, altitude, z, heading, tubeContact, boundaryContact, pitch: 0,
+    speed: ship.speed*Math.cos(ship.pitch) + ship.verticalSpeed*up.along,
+    lateralSpeed: ship.lateralSpeed + ship.verticalSpeed*up.side,
+    verticalSpeed: ship.speed*Math.sin(ship.pitch) + ship.verticalSpeed*up.y };
+}
+
 function reload(s, p, weapon) {
   const boost = p.ship.overdriveRemainingMs > 0;
   const bonus = frontReloadBonusMs(PARTICIPANTS);
@@ -18405,12 +18555,13 @@ function fire(s, p, weapon, burst = false) {
   const shot = { id: ++s.serial, shooterId: p.id, targetId: target?.id,
     startTime: s.time, endTime: s.time + (laser ? 8000 / LASER_SPEED * 1000 : 850) };
   const f = nose(p.ship);
+  const aim = leadTarget(s, target);
   // A fighter can be pressed against a bulkhead with the muzzle outside
   // free space. Trace from its centre in that case to avoid skipping a hit.
   function launch(side, speed) {
     let a = muzzle(p.ship, side, rear);
     if (trace(s, p.ship, a)) a = { x: p.ship.x, altitude: p.ship.altitude, z: p.ship.z };
-    return { ...a, ...intercept(a, f, target?.ship, speed) };
+    return { ...a, ...intercept(a, f, aim, speed) };
   }
   if (laser) {
     shot.checkedAt = s.time;
@@ -18522,7 +18673,7 @@ function advanceMissile(s, shot) {
   const dt = Math.min(s.time, shot.endTime) - a.time;
   if (dt <= 0) return;
   let { vx, vy, vz } = a;
-  const aim = targetById(s, shot.targetId)?.ship;
+  const aim = leadTarget(s, targetById(s, shot.targetId));
   if (aim && !shot.terminal) {
     const d = Math.hypot(aim.x - a.x, aim.altitude - a.altitude, aim.z - a.z);
     const wanted = intercept(a, { x: vx/MISSILE_SPEED, y: vy/MISSILE_SPEED, z: vz/MISSILE_SPEED }, aim, MISSILE_SPEED);
@@ -18667,20 +18818,23 @@ function exploreMars(state) {
 
 // Axonometric camera. After undoing the ship's yaw and pitch, rotate the
 // axes so one metre straight ahead projects equally far left and up.
-function marsProjection(ship, tracking) {
+function marsProjection(ship, tracking, view) {
   const heading = tracking ? ship.heading : 0;
   const pitch = tracking ? ship.pitch : 0;
   const c = Math.cos(heading), s = Math.sin(heading);
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const tilt = 0.6, cosTilt = 0.8;
-  const yaw = Math.atan(tilt);
+  const elevation = Math.asin(.6) + (view?.tilt ?? 0);
+  const tilt = Math.sin(elevation), cosTilt = Math.cos(elevation);
+  const yaw = Math.atan(.6) + (view?.turn ?? 0);
+  const roll = view?.roll ?? 0, cr = Math.cos(roll), sr = Math.sin(roll);
   const a = Math.cos(yaw), b = Math.sin(yaw);
   return (x,y,z) => {
     const side = x*c - z*s;
     const along = x*s + z*c;
     const ahead = along*cp + y*sp, up = y*cp - along*sp;
     const far = side*b + ahead*a;
-    return { x:side*a - ahead*b, y:-far*tilt - up*cosTilt, depth:far*cosTilt - up*tilt };
+    const right = side*a - ahead*b, down = -far*tilt - up*cosTilt;
+    return { x:right*cr - down*sr, y:down*cr + right*sr, depth:far*cosTilt - up*tilt };
   };
 }
 
@@ -18735,19 +18889,22 @@ function marker(ctx,p,angle) {
   ctx.restore();
 }
 
-function drawMarsMap(canvas, state, tracking, big=false) {
+function drawMarsMap(canvas, state, tracking, big=false, view=null) {
   const { ship, visited } = state;
-  const width = canvas.width, height = canvas.height;
+  // Keep labels readable at every magnification and screen density.
+  const unit = view ? view.pixelRatio * view.unit : 1;
+  const width = canvas.width / unit, height = canvas.height / unit;
   const ctx = canvas.getContext('2d');
   ctx.save();
+  ctx.scale(unit,unit);
   ctx.clearRect(0,0,width,height);
-  if (big) {
+  if (big && !view) {
     ctx.fillStyle='#071626'; ctx.fillRect(0,0,width,height);
   }
   ctx.lineJoin='round'; ctx.lineCap='round';
   const sector = marsSector(ship);
   const deck = MARS_SECTORS[sector]?.deck ?? 'main';
-  const project = marsProjection(ship, tracking);
+  const project = marsProjection(ship, tracking, view);
   const cells = [];
   let left=Infinity, right=-Infinity, top=Infinity, bottom=-Infinity;
   for (const id of visited) {
@@ -18760,18 +18917,37 @@ function drawMarsMap(canvas, state, tracking, big=false) {
     cells.push({...mesh, points, center:project(...mesh.center)});
   }
   // Leave a safe border for the ship glyph even at the edge of a new sector.
-  const y0=big?60:84, y1=height-(big?48:35);
-  const scale=Math.min((width-(big?192:68))/(right-left),(y1-y0)/(bottom-top));
+  const y0=view?45:big?60:84, y1=height-(view?36:big?48:35);
+  const margin = view ? 100 : big ? 192 : 68;
+  const fit = Math.min((width-margin)/(right-left),(y1-y0)/(bottom-top));
+  // An orbit keeps a fixed world pivot, even for asymmetric explored routes.
+  // Fit only when first opened or resized, so turning does not pulse the zoom.
+  const pivot = view ? project(...view.center) : {x:(left+right)*.5, y:(top+bottom)*.5};
+  let scale=fit, xOffset=width/2, yOffset=(y0+y1)/2;
+  if(view) {
+    view.fit ??= Math.min((width-margin)/2/Math.max(right-pivot.x,pivot.x-left),
+      (y1-y0)/2/Math.max(bottom-pivot.y,pivot.y-top));
+    scale = view.fit * view.zoom;
+    // Keep at least part of the explored station on the screen when panning.
+    function pan(offset, size, lo, hi) {
+      const edge = Math.min(80, size*.2);
+      return Math.max(edge-hi*scale, Math.min(size-edge-lo*scale, size/2+offset/view.unit));
+    }
+    xOffset = pan(view.panX,width,left-pivot.x,right-pivot.x);
+    yOffset = pan(view.panY,height,top-pivot.y,bottom-pivot.y);
+    view.panX = (xOffset-width/2)*view.unit;
+    view.panY = (yOffset-height/2)*view.unit;
+  }
   function place(p) {
-    p.x=width/2 + (p.x-(left+right)*.5)*scale;
-    p.y=(y0+y1)/2 + (p.y-(top+bottom)*.5)*scale;
+    p.x=xOffset + (p.x-pivot.x)*scale;
+    p.y=yOffset + (p.y-pivot.y)*scale;
     return p;
   }
   const point = obj => place(project(obj.x,obj.altitude,obj.z));
   const self = point(ship);
   const step = big?36:25;
   ctx.fillStyle='#7cc8fa32';
-  for(let y=step;y<height;y+=step) for(let x=step;x<width;x+=step) ctx.fillRect(x,y,2,2);
+  if (!view) for(let y=step;y<height;y+=step) for(let x=step;x<width;x+=step) ctx.fillRect(x,y,2,2);
   cells.sort((a,b)=>b.center.depth-a.center.depth);
   for (const mesh of cells) {
     mesh.points.forEach(place);
@@ -18779,32 +18955,55 @@ function drawMarsMap(canvas, state, tracking, big=false) {
     hull(ctx,mesh,mesh.cell.id===sector,big);
   }
 
+  const core=state.coreHp>0 && visited.has(4) ? point(MARS_CORE) : null;
+  const guards=[];
+  for (const {ship:enemy} of state.pilots) {
+    if (enemy.hull>0 && visited.has(marsSector(enemy))) guards.push(point(enemy));
+  }
   if (big) {
     ctx.font='600 21px system-ui,sans-serif';ctx.textAlign='center';
-    const occupied = [{x:self.x,y:self.y,w:36}];
+    // Reserve space for every contact before placing labels. On dense decks
+    // move a label to the side and connect it back to its compartment.
+    const occupied = [{...self,w:36,h:38}, ...guards.map(p=>({...p,w:12,h:12}))];
+    if (core) occupied.push({...core,w:15,h:15});
+    const labels=[];
     for (const {cell,center} of cells) {
-      const text = names[cell.id];
-      if (!text) continue;
-      const x = center.x, w = ctx.measureText(text).width/2+10;
-      const free = y => y>58 && y<height-20 &&
-        !occupied.some(p=>Math.abs(y-p.y)<34 && Math.abs(x-p.x)<w+p.w);
-      const y = [center.y-34,center.y+36,center.y-72,center.y+74].find(free);
-      if (y===undefined) continue;
-      occupied.push({x,y,w});
-      ctx.fillStyle='#041321e3';ctx.fillRect(x-w,y-16,w*2,32);
-      ctx.fillStyle=colors[cell.deck];ctx.fillText(text,x,y+7);
+      const text=names[cell.id];
+      if (!text || center.x<0 || center.x>width || center.y<0 || center.y>height) continue;
+      const w=ctx.measureText(text).width/2+10, h=16;
+      const direction=center.x<width/2?-1:1;
+      const candidates=[[0,-36],[0,36],[0,-73],[0,73]];
+      for (const reach of [48,120,195,275]) for (const sign of [direction,-direction]) {
+        for (const rise of [0,-42,42,-84,84]) candidates.push([sign*(w+reach),rise]);
+      }
+      const offset=candidates.find(([dx,dy])=>{
+        const x=center.x+dx, y=center.y+dy;
+        return x>w && x<width-w && y>(view?22:58) && y<height-(view?22:52) &&
+          !occupied.some(p=>Math.abs(y-p.y)<h+p.h+3 && Math.abs(x-p.x)<w+p.w+4);
+      });
+      if (!offset) continue;
+      const x=center.x+offset[0], y=center.y+offset[1];
+      occupied.push({x,y,w,h});
+      const color=colors[cell.deck];
+      if (offset[0] || Math.abs(offset[1])>50) {
+        ctx.strokeStyle=color+'b0';ctx.lineWidth=1.5;
+        ctx.beginPath();ctx.moveTo(center.x,center.y);ctx.lineTo(x,y);ctx.stroke();
+      }
+      labels.push({text,x,y,w,color});
+    }
+    for (const {text,x,y,w,color} of labels) {
+      ctx.fillStyle='#041321ed';ctx.fillRect(x-w,y-16,w*2,32);
+      ctx.fillStyle=color;ctx.fillText(text,x,y+7);
     }
   }
-  if (state.coreHp>0 && visited.has(4)) {
-    const core=point(MARS_CORE);
+  if (core) {
     dot(ctx,core,11,'#ff943b');dot(ctx,core,5,'#ffedbb');
   }
-  for (const {ship:enemy} of state.pilots) {
-    if (enemy.hull>0 && visited.has(marsSector(enemy))) dot(ctx,point(enemy),big?8:6,'#ff665d');
-  }
+  for (const guard of guards) dot(ctx,guard,big?8:6,'#ff665d');
   const forward = project(Math.sin(ship.heading)*Math.cos(ship.pitch), Math.sin(ship.pitch),
     Math.cos(ship.heading)*Math.cos(ship.pitch));
   marker(ctx,self,Math.atan2(forward.x,-forward.y));
+  if (view) { ctx.restore(); return; }
   ctx.textAlign='left';ctx.font='bold 23px ui-monospace,monospace';
   ctx.fillStyle=colors[deck];
   ctx.fillText(big?'STATION  /  3D':deck.toUpperCase()+'  /  3D',big?32:20,big?40:38);
@@ -18825,9 +19024,172 @@ function drawMarsMap(canvas, state, tracking, big=false) {
 return {exploreMars, marsProjection, drawMarsMap};
 })();
 
+const marsAtlasModule = (() => {
+const { MARS_SECTORS, marsSector } = marsWorldModule;
+const { drawMarsMap } = marsMapModule;
+const clamp = (x,low,high) => Math.min(high,Math.max(low,x));
+const limits = { min:.5, max:5 };
+const home = { turn:0, tilt:0, roll:0, zoom:1, panX:0, panY:0 };
+
+function chartCenter(visited) {
+  const cells = [...visited].map(id=>MARS_SECTORS[id]);
+  const middle = (low,high) => (Math.min(...cells.map(low))+Math.max(...cells.map(high)))/2;
+  return [middle(s=>s.x0,s=>s.x1), middle(s=>s.y-s.h,s=>s.y+s.h), middle(s=>s.z0,s=>s.z1)];
+}
+
+// Two fingers rotate around their midpoint and move that point with the
+// fingers. Coordinates here are CSS pixels relative to the viewport centre.
+function transformChart(view, start, end, factor, roll=0) {
+  const zoom=clamp(view.zoom*factor,limits.min,limits.max);
+  const scale=zoom/view.zoom, c=Math.cos(roll), s=Math.sin(roll);
+  const x=view.panX-start.x, y=view.panY-start.y;
+  view.panX=end.x + scale*(x*c-y*s);
+  view.panY=end.y + scale*(x*s+y*c);
+  view.roll+=roll;
+  view.zoom=zoom;
+}
+
+function createMarsAtlas(get, onReturn) {
+  const dialog=get('atlas'), canvas=get('chart'), zoomLevel=get('zoom-level');
+  const zoomIn=get('zoom-in'), zoomOut=get('zoom-out');
+  const pointers=new Map();
+  const origin={x:0,y:0};
+  let state, tracking, view, rect, frame=0;
+
+  function draw() {
+    frame=0;
+    if(!dialog.open) return;
+    drawMarsMap(canvas,state,tracking,true,view);
+    const text=Math.round(view.zoom*100)+'%';
+    if(zoomLevel.textContent!==text) zoomLevel.textContent=text;
+    zoomIn.disabled=view.zoom>=limits.max;
+    zoomOut.disabled=view.zoom<=limits.min;
+  }
+  function refresh() {
+    if(!frame && dialog.open) frame=requestAnimationFrame(draw);
+  }
+  function resize() {
+    if(!dialog.open) return;
+    pointers.clear();
+    rect=canvas.getBoundingClientRect();
+    const ratio=Math.min(2,window.devicePixelRatio||1);
+    canvas.width=Math.max(1,Math.round(rect.width*ratio));
+    canvas.height=Math.max(1,Math.round(rect.height*ratio));
+    view.pixelRatio=ratio;
+    view.unit=rect.width<550 || rect.height<360 ? .52 : .65;
+    view.fit=null;
+    view.panX=view.panY=0;
+    refresh();
+  }
+  function show(snapshot, follow, fromMenu) {
+    if(dialog.open) return;
+    state=snapshot;
+    tracking=follow;
+    view={...home, center:chartCenter(state.visited)};
+    get('return-label').textContent=fromMenu?'Back':'Resume';
+    get('chart-room').textContent=MARS_SECTORS[marsSector(state.ship)]?.name ?? 'Mars';
+    const decks=new Set([...state.visited].map(id=>MARS_SECTORS[id].deck));
+    for(const deck of ['upper','main','lower']) get('chart-'+deck).hidden=!decks.has(deck);
+    dialog.showModal();
+    get('return').focus({preventScroll:true});
+    resize();
+  }
+  function close() {
+    if(!dialog.open) return;
+    pointers.clear();
+    if(frame) cancelAnimationFrame(frame);
+    frame=0;
+    dialog.close();
+    state=null;
+    // Release the high-density surface while rendering the flight scene.
+    canvas.width=canvas.height=1;
+  }
+  function dismiss() {
+    close();
+    onReturn();
+  }
+  function reset() {
+    Object.assign(view,home);
+    refresh();
+  }
+  function zoom(factor, point=origin) {
+    transformChart(view,point,point,factor);
+    refresh();
+  }
+  function point(event) {
+    return {x:event.clientX-rect.left-rect.width/2, y:event.clientY-rect.top-rect.height/2};
+  }
+  function orbit(dx,dy) {
+    view.turn+=dx;
+    view.tilt+=dy;
+    refresh();
+  }
+  function pair() {
+    const [a,b]=pointers.values();
+    return { x:(a.x+b.x)/2, y:(a.y+b.y)/2, angle:Math.atan2(b.y-a.y,b.x-a.x),
+      distance:Math.hypot(a.x-b.x,a.y-b.y) };
+  }
+  canvas.addEventListener('pointerdown', event=>{
+    if(event.button!==0 || pointers.size>=2) return;
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId,point(event));
+  });
+  canvas.addEventListener('pointermove', event=>{
+    const prev=pointers.get(event.pointerId);
+    if(!prev) return;
+    const two=pointers.size===2, start=two && pair(), p=point(event);
+    pointers.set(event.pointerId,p);
+    if(!two) {
+      const rate=Math.PI/Math.max(200,Math.min(rect.width,rect.height));
+      orbit((p.x-prev.x)*rate,(p.y-prev.y)*rate);
+      return;
+    }
+    const end=pair();
+    if(start.distance<8 || end.distance<8) return;
+    transformChart(view,start,end,end.distance/start.distance,end.angle-start.angle);
+    refresh();
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture']) {
+    canvas.addEventListener(type,event=>pointers.delete(event.pointerId));
+  }
+  canvas.addEventListener('wheel',event=>{
+    event.preventDefault();
+    const unit=event.deltaMode===1 ? 16 : event.deltaMode===2 ? rect.height : 1;
+    zoom(Math.exp(-clamp(event.deltaY*unit,-250,250)*.002),point(event));
+  },{passive:false});
+  dialog.addEventListener('keydown',event=>{
+    event.stopPropagation();
+    if(event.ctrlKey || event.metaKey || event.altKey) return;
+    switch(event.key) {
+      case 'ArrowLeft': orbit(-.15,0); break;
+      case 'ArrowRight': orbit(.15,0); break;
+      case 'ArrowUp': orbit(0,-.15); break;
+      case 'ArrowDown': orbit(0,.15); break;
+      case '+': case '=': zoom(1.25); break;
+      case '-': zoom(.8); break;
+      case '0': reset(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+  dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();});
+  zoomIn.addEventListener('click',()=>zoom(1.25));
+  zoomOut.addEventListener('click',()=>zoom(.8));
+  get('recenter').addEventListener('click',reset);
+  get('return').addEventListener('click',dismiss);
+  window.addEventListener('resize',resize);
+  window.addEventListener('blur',()=>pointers.clear());
+  return {show,close,get open(){return dialog.open;}};
+}
+
+return {transformChart, createMarsAtlas};
+})();
+
 const marsModeModule = (() => {
 const { MARS_CORE, MARS_SECTORS, marsSector, marsTrace } = marsWorldModule;
 const { drawMarsMap, exploreMars } = marsMapModule;
+const { createMarsAtlas } = marsAtlasModule;
 const { createMars, stepMars } = marsSimModule;
 const { drawMarsStation, drawMarsGuide, preloadMarsStation } = marsArtModule;
 const { drawMarsOrbit } = marsSkyModule;
@@ -18849,6 +19211,19 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
   const sector = get('sector'), task = get('task'), value = get('value'), bar = get('bar');
   const compass = get('compass'), needle = get('needle');
   let session, animation, tracking = true;
+  const atlas = createMarsAtlas(get, () => {
+    if (dialog.open) get('go').focus({preventScroll:true});
+    else focus();
+  });
+  function openAtlas() {
+    if (!session || session.ended || atlas.open) return;
+    prepare();
+    session.fire.clear();
+    atlas.show(session.snapshot,tracking,dialog.open);
+  }
+  get('open-map').addEventListener('click',openAtlas);
+  get('preview').addEventListener('click',openAtlas);
+  poster.addEventListener('click',openAtlas);
   function redraw(state) {
     const north = drawMarsMap(map,state,tracking);
     needle.setAttribute('transform','rotate(' + north + ' 16 16)');
@@ -18879,7 +19254,7 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     get('info').textContent = win ? 'You made it back to Mars orbit. Flight time ' + clock(state.time) + ' · Downed ' + state.stats.kills + '.' :
       lost ? state.lostReason :
       state?.phase === 'escape' ? 'Reactor destroyed. Follow the green lights through the airlock. Time remaining ' + clock(state.remainingMs) + '.' :
-      paused ? 'The map shows explored areas only. The white arrow marks your ship. Tap the compass to switch tracking on or off.' :
+      paused ? 'Tap the map to explore it in full screen. The white arrow marks your ship. Only visited areas are shown.' :
       'Reach the reactor through Transit or Freight, or take a shaft to the upper or lower deck. Once the reactor is destroyed, you have 60 seconds to reach the airlock.';
     get('go').textContent = paused ? 'Resume' : state ? 'Play Again' : 'Start Mission';
     get('again').hidden = !paused;
@@ -18898,6 +19273,7 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     if (!state) requestAnimationFrame(() => { if (dialog.open) preloadMarsStation(); });
   }
   function close() {
+    atlas.close();
     if (animation) cancelAnimationFrame(animation);
     if (dialog.open) dialog.close();
   }
@@ -18918,7 +19294,7 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     session = null;
     hud.hidden = true;
   }
-  function pause() { if (session && !session.ended && !dialog.open) show(); }
+  function pause() { if (session && !session.ended && !dialog.open && !atlas.open) show(); }
   function dismiss() {
     if (session?.ended) return exit();
     close();
@@ -18926,7 +19302,7 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
   }
   function tick(input,delta) {
     const state = session.snapshot;
-    if (dialog.open || session.ended) return state.ship;
+    if (dialog.open || atlas.open || session.ended) return state.ship;
     session.elapsed += delta;
     const action = {...input, fire:[...session.fire]};
     while (session.elapsed >= 1/60 - 1e-9) {
@@ -18950,16 +19326,18 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
     const cell=MARS_SECTORS[room], ship=state.ship;
     const shaft=shaftAt(ship);
     const aligned=shaft && ship.x>shaft.x0+50 && ship.x<shaft.x1-50 && ship.z>shaft.z0+50 && ship.z<shaft.z1-50;
-    const direction=!aligned?'':cell.kind==='shaft'?'both':shaft.y>ship.altitude?'up':'down';
+    const cabinUp=Math.cos(ship.pitch)*Math.cos(ship.bank);
+    const direction=!aligned || Math.abs(cabinUp)<.8 ? '' : cell.kind==='shaft' ? 'both'
+      : (shaft.y-ship.altitude)*cabinUp>0 ? 'up' : 'down';
     // Mark the available lift direction only over the clear aperture.
     if(hud.dataset.lift!==direction) hud.dataset.lift=direction;
     let objective=open?'Reach the exit':room===4?'Destroy reactor':'Find reactor';
     let distance;
     if(cell?.kind==='shaft' && !open) {
-      const direction=Math.abs(ship.verticalSpeed)>10?Math.sign(ship.verticalSpeed):Math.sign(ship.speed*Math.sin(ship.pitch));
+      const direction=Math.sign(ship.verticalSpeed*cabinUp+ship.speed*Math.sin(ship.pitch));
       const to=cell.links.map(id=>MARS_SECTORS[id]).find(s=>(s.y-ship.altitude)*direction>0) ?? MARS_SECTORS[cell.links[1]];
       const dy=to.y-ship.altitude;
-      objective=(dy>0?'↑ ':'↓ ')+to.deck.toUpperCase();
+      objective=(Math.abs(cabinUp)<.8?'':dy*cabinUp>0?'↑ ':'↓ ')+to.deck.toUpperCase();
       distance=(Math.abs(dy)/1000).toFixed(1)+' km';
     }
     label(sector, '01  /  '+(cell?.name??'Mars Orbit'));
@@ -18977,7 +19355,7 @@ function createMarsMode({settings,prepare,start,exit,focus}) {
   get('again').addEventListener('click',launch);
   get('leave').addEventListener('click',() => session ? exit() : dismiss());
   dialog.addEventListener('cancel',event => { event.preventDefault(); dismiss(); });
-  return { tick, stop, readout, pause, get session() { return session; }, get open() { return dialog.open; } };
+  return { tick, stop, readout, pause, get session() { return session; }, get open() { return dialog.open || atlas.open; } };
 }
 
 return {createMarsMode};
