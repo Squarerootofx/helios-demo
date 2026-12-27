@@ -9978,7 +9978,7 @@ function createBasaltPattern(ctx) {
 
 // Reuse the screen-space path just filled by the terrain renderer. Anchor
 // the pattern in world coordinates so rotating the camera keeps it in place.
-function shadeBasalt(ctx, pattern, corners, points, opacity) {
+function shadeBasalt(ctx, pattern, corners, points, opacity, period = 256) {
   const [a, b, c] = corners;
   const [p, q, r] = points;
   const u = b.x - a.x, v = b.z - a.z, s = c.x - a.x, t = c.z - a.z;
@@ -9988,7 +9988,7 @@ function shadeBasalt(ctx, pattern, corners, points, opacity) {
   const xy = ((q.y - p.y) * t - (r.y - p.y) * v) / det;
   const yx = ((r.x - p.x) * u - (q.x - p.x) * s) / det;
   const yy = ((r.y - p.y) * u - (q.y - p.y) * s) / det;
-  const x = a.x % 256, z = a.z % 256;
+  const x = a.x % period, z = a.z % period;
   ctx.save();
   ctx.transform(xx, xy, yx, yy, p.x - xx * x - yx * z, p.y - xy * x - yy * z);
   ctx.globalAlpha = opacity;
@@ -10368,7 +10368,535 @@ function createLavaStream() {
   return { draw, clear() { sections.clear(); segments.clear(); } };
 }
 
-return {venusColor, createBasaltPattern, shadeBasalt, drawVenusSky, createLavaStream};
+return {venusColor, grain, noise, createBasaltPattern, shadeBasalt, drawVenusSky, createLavaStream};
+})();
+
+const surfaceDetailModule = (() => {
+const { clamp } = gameFlight;
+const { grain, noise, shadeBasalt } = venusLandscape;
+const fade = t => t * t * (3 - 2 * t);
+const SIZE = 512;
+
+// Build the two local maps in short slices. No image downloads, scene data
+// or additional synchronization are required when a room changes course.
+function* prepare(maps) {
+  for (const paint of [paintTubeStone, paintGravel]) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SIZE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    yield* paint(ctx, SIZE);
+    maps.push(canvas);
+  }
+}
+
+function createSurfaceDetail(ctx, onReady) {
+  const result = { ready: false };
+  if (typeof document === 'undefined' || !document.createElement || !ctx.createPattern) return result;
+  const maps = [];
+  const build = prepare(maps);
+  function step() {
+    try {
+      const until = performance.now() + 3;
+      do {
+        if (build.next().done) {
+          if (maps.length !== 2) return;
+          let gpu;
+          try { gpu = surfaceGL(ctx, maps); } catch { /* Canvas-only devices use the same maps. */ }
+          let fallback;
+          result.begin = frame => gpu?.(frame) ?? (fallback ??= canvasDetail(ctx, maps))(frame);
+          result.ready = true;
+          onReady?.();
+          return;
+        }
+      } while (!onReady || performance.now() < until);
+      schedule();
+    } catch {
+      // A failed auxiliary canvas must leave the original surface usable.
+    }
+  }
+  function schedule() {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 48 });
+    else setTimeout(step, 8);
+  }
+  if (onReady) schedule();
+  else step();
+  return result;
+}
+
+// Bake fractured basalt once. U crosses the ledges around the tube, V runs
+// along them. Wrap the displaced joints, relief samples and light together.
+function* paintTubeStone(paint, size) {
+  const tile = paint.createImageData(size, size), rgb = tile.data;
+  const height = new Float32Array(size * size);
+  const scale = size / 512;
+  const blocks = new Float32Array(8 * 8 * 3);
+  for (let r = 0, j = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      blocks[j++] = 0.15 + 0.7 * grain(c, r);
+      blocks[j++] = 0.15 + 0.7 * grain(c + 37, r);
+      blocks[j++] = grain(c, r + 23) - 0.5;
+    }
+  }
+  for (let y = 0, i = 0; y < size; y++) {
+    if ((y & 7) === 0) yield;
+    for (let x = 0; x < size; x++, i++) {
+      const u = x / size, v = y / size;
+      const grit = grain(x, y);
+      const flake = noise(u, v, 128, 128) - 0.5;
+      const chip = noise(u + 0.27, v, 64, 32) - 0.5;
+      const slab = noise(u, v, 16, 16) - 0.5;
+      const fold = noise(u, v + 0.31, 4, 4) - 0.5;
+      const s = u + 0.087 * fold + 0.024 * slab + 0.008 * chip + 0.005 * flake;
+      const t = v + 0.06 * (noise(u, v, 8, 4) - 0.5) - 0.014 * slab + 0.012 * chip;
+
+      // The closest two displaced nuclei give both sides of a weathered
+      // joint. Each block slips a little against its neighbours.
+      const a = 8 * s, b = 8 * t, col = Math.floor(a), row = Math.floor(b);
+      let first = Infinity, next = Infinity, slip = 0;
+      for (let r = row - 1; r <= row + 1; r++) {
+        for (let c = col - 1; c <= col + 1; c++) {
+          const j = 3 * ((r & 7) * 8 + (c & 7));
+          const dx = c + blocks[j] - a, dy = r + blocks[j + 1] - b;
+          const d = dx * dx + dy * dy;
+          if (d < first) {
+            next = first;
+            first = d;
+            slip = blocks[j + 2];
+          } else if (d < next) next = d;
+        }
+      }
+      const crack = Math.max(0, 1 - (next - first) * (9 + 8 * chip));
+      const vein = noise(s + 0.17, t, 32, 16);
+      const cut = Math.max(0, 1 - Math.abs(vein - 0.47) * 20);
+      const bed = 14 * s + v + 0.64 * slip + 0.31 * vein;
+      const ledge = bed - Math.floor(bed);
+      const shelf = fade(Math.min(1, ledge * 7)) - ledge;
+      const fissure = 6 * crack * crack + cut * (1.9 + 3 * chip);
+      height[i] = scale * (13 * slip + 22 * fold + 8 * slab + 6 * vein
+        + 4 * chip + 1.8 * flake + grit + (6 + 6 * slab) * shelf - fissure);
+      // Use the output as scratch space for albedo and mineral deposits.
+      rgb[4 * i] = 100 + 25 * slip + 26 * fold + 24 * slab + 18 * chip
+        + 21 * flake + 22 * (grit - 0.5) - 8 * fissure;
+      rgb[4 * i + 1] = 18 * Math.max(0, 2 * vein + chip - 1)
+        + 165 * Math.max(0, flake + grit + vein - 1.72);
+    }
+  }
+
+  // Tangent-space sunlight plus short cast shadows under protruding lips.
+  for (let y = 0, i = 0; y < size; y++) {
+    if ((y & 7) === 0) yield;
+    const above = ((y + size - 1) % size) * size, below = ((y + 1) % size) * size;
+    const ridge = ((y + size - 3) % size) * size;
+    for (let x = 0; x < size; x++, i++) {
+      const dx = (height[y * size + (x + 1) % size] - height[y * size + (x + size - 1) % size]) / 2;
+      const dy = (height[below + x] - height[above + x]) / 2;
+      const sun = (0.76 * dx + 0.39 * dy + 0.52) / Math.sqrt(1 + dx * dx + dy * dy);
+      const shadow = Math.max(0, height[ridge + (x + size - 5) % size] - height[i] - 1.8);
+      const p = 4 * i, fleck = rgb[p + 1];
+      const light = rgb[p] + 82 * (sun - 0.4) - Math.min(36, 5.5 * shadow);
+      rgb[p] = Math.max(21, light + fleck);
+      rgb[p + 1] = Math.max(12, 0.69 * light + 0.38 * fleck);
+      rgb[p + 2] = Math.max(15, 9 + 0.55 * light + 0.06 * fleck);
+      rgb[p + 3] = 255;
+    }
+  }
+  paint.putImageData(tile, 0, 0);
+}
+
+// Four seamless 768 m spans around the wall. Unwrap each face at the
+// angular seam, including the triangles that join rims of different sizes.
+function surfaceU(point, start) {
+  if (point.turn === undefined) return point.x;
+  const delta = point.turn - start;
+  return (point.turn - Math.round(delta)) * 3072;
+}
+
+function rangeFor(frame) {
+  const ultra = frame.qualityLevel === 4;
+  return frame.multiplayer ? (ultra ? 3850 : 3150) : (ultra ? 630 : 515);
+}
+
+function tubeFloor(turn) {
+  return fade(clamp((.107 - Math.abs(turn - .75)) / .067, 0, 1));
+}
+
+function floorWeight(a, b, c, tube) {
+  if (tube) return tubeFloor((a.turn + b.turn + c.turn) / 3);
+  const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+  const vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+  const slope = Math.hypot(uy * vz - uz * vy, ux * vy - uy * vx) / Math.abs(ux * vz - uz * vx);
+  return fade(clamp((.48 - slope) / .28, 0, 1));
+}
+
+// Scatter by position, never by triangle number. Barycentric coordinates
+// attach the bases to the actual, continuously refining surface. The three
+// camera axes already include pitch and turns, with roll applied by the GPU.
+const rim = Array.from({length: 6}, (_, i) => [Math.cos(i * Math.PI / 3), Math.sin(i * Math.PI / 3)]);
+const rockPoints = Array.from({length: 12}, () => ({}));
+const rockCentre = {};
+const rockLight = [.48, .54, .83, 1.18, .96, .69];
+function scatter(frame, vertex, a, b, c, u, v, w, weight) {
+  const { ship, qualityLevel, cameraPoint, focal, width, height } = frame;
+  const reach = qualityLevel > 3 ? 275 : 210;
+  const stride = 20;
+  const minRow = Math.floor(Math.max(ship.z - reach, Math.min(a.z, b.z, c.z)) / stride);
+  const maxRow = Math.floor(Math.min(ship.z + reach, Math.max(a.z, b.z, c.z)) / stride);
+  if (maxRow < minRow) return;
+  const minCol = Math.floor(Math.min(u,v,w) / stride);
+  const maxCol = Math.floor(Math.max(u,v,w) / stride);
+  const det = (v - u) * (c.z - a.z) - (w - u) * (b.z - a.z);
+  if (Math.abs(det) < .001) return;
+  for (let j = minRow; j <= maxRow; j++) for (let i = minCol; i <= maxCol; i++) {
+    const seed = grain(i, j + 179);
+    if (seed < .23) continue;
+    const du = (i + grain(i + 10, j)) * stride - u;
+    const dz = (j + grain(i, j + 54)) * stride - a.z;
+    const s = (du * (c.z - a.z) - dz * (w - u)) / det;
+    const t = (dz * (v - u) - du * (b.z - a.z)) / det;
+    if (s < 0 || t < 0 || s + t > 1) continue;
+    const x = a.x + s * (b.x - a.x) + t * (c.x - a.x);
+    const y = a.y + s * (b.y - a.y) + t * (c.y - a.y);
+    const z = a.z + dz;
+    const dist2 = (x - ship.x) ** 2 + (y - ship.altitude) ** 2 + (z - ship.z) ** 2;
+    if (dist2 >= reach * reach) continue;
+    const radius = .68 + 4.1 * seed ** 4;
+    const mid = cameraPoint(x, y, z, rockCentre);
+    const far = mid.depth + radius * 2;
+    if (far < 1 || Math.abs(mid.side) > far * width * .8 / focal + radius * 2
+      || Math.abs(mid.up) > far * height / focal + radius * 2) continue;
+    const alpha = weight * fade(Math.min(1, (1 - dist2 / (reach * reach)) * 1.65));
+    const light = .61 + grain(j, i) * .48;
+    const heightScale = radius * (.24 + grain(j + 4, i) * .48);
+    const skew = grain(i + 11, j) - .5;
+    const widthScale = .61 + grain(j + 91, i) * .75;
+    // Embed the foot below the face, then build an uneven, slanted cap.
+    // Reuse the 12 view points for the next rock as soon as it is batched.
+    for (let k = 0; k < 6; k++) {
+      const size = radius * (.72 + .69 * grain(i + k * 17, j));
+      const dx = size * (rim[k][0] + skew * rim[k][1]) * widthScale, dz = size * rim[k][1];
+      const cut = .3 + .5 * grain(i, j + 3 * k);
+      cameraPoint(x + dx, y - radius * .36, z + dz, rockPoints[k]);
+      cameraPoint(x + dx * cut + radius * skew * .48, y + heightScale * (.48 + .77 * cut - skew * rim[k][0]),
+        z + dz * cut, rockPoints[k + 6]);
+    }
+    for (let k = 0; k < 6; k++) {
+      const next = (k + 1) % 6;
+      const shade = light * rockLight[(k + (skew > .25 ? 1 : 0)) % 6];
+      vertex(rockPoints[k], x, z, 0, shade * .57, alpha);
+      vertex(rockPoints[next], x + radius, z, 0, shade * .57, alpha);
+      vertex(rockPoints[k + 6], x, z + radius, 0, shade, alpha);
+      vertex(rockPoints[k + 6], x, z + radius, 0, shade, alpha);
+      vertex(rockPoints[next], x + radius, z, 0, shade * .57, alpha);
+      vertex(rockPoints[next + 6], x + radius, z + radius, 0, shade * 1.13, alpha);
+      if (k > 0 && k < 5) {
+        const top = light * (1.25 - skew * rim[k][0]);
+        vertex(rockPoints[6], x, z, 0, top, alpha);
+        vertex(rockPoints[k + 6], x, z + radius, 0, top, alpha);
+        vertex(rockPoints[next + 6], x + radius, z, 0, top, alpha);
+      }
+    }
+  }
+}
+
+// Canvas-only fallback. Use the same two baked maps, drawing each
+// triangle immediately after its base so the nearer faces occlude it.
+function canvasDetail(ctx, maps) {
+  const [stone, gravel] = maps.map(map => ctx.createPattern(map, 'repeat'));
+  return frame => {
+    const { multiplayer, ship, clearance } = frame;
+    const range = rangeFor(frame);
+    function add(face) {
+      const [a, b, c, d] = face.corners;
+      const dist = Math.hypot(ship.x - face.x, ship.altitude - face.y, ship.z - face.z);
+      if (dist >= range) return;
+      const floor = floorWeight(a, b, c, multiplayer);
+      const wet = floor * fade(clamp((365 - dist) / 270, 0, 1));
+      const alpha = .73 * fade(clamp((range - dist) / (range * .72), 0, 1))
+        * (multiplayer ? 1 : fade(clamp((340 - clearance) / 255, 0, 1)));
+      const coord = (p, scale) => ({ x: scale * surfaceU(p, a.turn), z: scale * p.z });
+      const tri = (p, q, r) => {
+        if (!p.screen || !q.screen || !r.screen) return;
+        ctx.beginPath();
+        ctx.moveTo(p.screen.x, p.screen.y);
+        ctx.lineTo(q.screen.x, q.screen.y);
+        ctx.lineTo(r.screen.x, r.screen.y);
+        ctx.closePath();
+        const points = [p.screen, q.screen, r.screen];
+        function layer(map, scale, opacity) {
+          if (map && opacity > .015) shadeBasalt(ctx, map,
+            [coord(p, scale), coord(q, scale), coord(r, scale)], points, opacity, SIZE);
+        }
+        layer(stone, SIZE / 768, alpha * (1 - wet));
+        layer(gravel, SIZE / 128, alpha * wet);
+      };
+      tri(a,b,c);
+      if (d) tri(a,c,d);
+    }
+    return { range, add, draw() {} };
+  };
+}
+
+// The local overlay uses the same camera and depth as the game. Only
+// nearby triangles enter the stream. The base colour stays visible through
+// the relief, so the original shading, distance haze and contacts survive.
+function surfaceGL(ctx, maps) {
+  const layer = document.createElement('canvas');
+  const gl = layer.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
+  if (!gl) return;
+  const program = gl.createProgram();
+  function attach(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  attach(gl.VERTEX_SHADER, `
+    attribute vec3 pos;
+    attribute vec2 uv;
+    attribute vec3 material;
+    uniform vec3 scale;
+    uniform vec2 roll;
+    varying highp vec2 metres;
+    varying highp vec3 eye;
+    varying vec3 stone;
+    void main() {
+      vec2 view = vec2(dot(pos.xy, roll), pos.y * roll.x - pos.x * roll.y);
+      gl_Position = vec4(view * scale.xy + vec2(0., scale.z * pos.z), pos.z - 1., pos.z);
+      metres = uv;
+      eye = pos;
+      stone = material;
+    }`);
+  attach(gl.FRAGMENT_SHADER, `
+    precision highp float;
+    varying highp vec2 metres;
+    varying highp vec3 eye;
+    varying vec3 stone;
+    uniform sampler2D basalt;
+    uniform sampler2D gravel;
+    uniform float reach;
+    uniform float low;
+    uniform bool tube;
+    void main() {
+      float d = length(eye);
+      if (d >= reach) discard;
+      vec3 rgb;
+      float opacity;
+      if (stone.z > 0.) {
+        rgb = texture2D(basalt, metres / 76.).rgb * stone.y;
+        opacity = stone.z;
+      } else {
+        vec3 block = texture2D(basalt, metres / 768.).rgb;
+        // Break up repetition on long straights. Both periods close
+        // exactly on the last side of a tube cross-section.
+        vec2 flecks = texture2D(basalt, vec2(metres.y,-metres.x) / 192.).rg;
+        float variation = flecks.x - .37;
+        rgb = block * (.9 + variation * .75) + vec3(.15,.11,.10) * variation;
+        opacity = tube ? .77 : .53;
+        float floorMix = stone.x * (1. - smoothstep(95., 360., d));
+        if (floorMix > 0.) {
+          vec2 wave = metres * (6.2831853 / 768.);
+          vec2 location = metres / 128. + .19 * sin(wave.yx * vec2(3., 2.))
+            + .061 * sin(wave * 5. + wave.yx * 2.) + vec2(1.3, .8) * (block.r - block.g - .12) * .04;
+          vec3 chips = texture2D(gravel, location).rgb;
+          float wet = smoothstep(.72, .86, chips.r);
+          float skim = 1. - abs(eye.y) / max(1., d);
+          float shine = pow(max(0., .99 - abs(eye.x/d - .16) * 1.8), 9.);
+          chips *= .82 + block.r * .56;
+          vec3 reflection = vec3(.15,.066,.048) + chips * vec3(.45,.54,.69)
+            + vec3(.38,.3,.14) * (shine + .2 * skim);
+          chips = mix(chips, reflection, wet);
+          rgb = mix(rgb, chips, floorMix);
+          opacity = mix(opacity, .87, floorMix);
+        }
+        rgb *= stone.y;
+        opacity *= 1. - smoothstep(.28 * reach, reach, d);
+        if (!tube) opacity *= low;
+      }
+      gl_FragColor = vec4(rgb * opacity, opacity);
+    }`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+  gl.useProgram(program);
+  const loc = name => gl.getUniformLocation(program, name);
+  const scale = loc('scale'), roll = loc('roll'), reach = loc('reach'), low = loc('low'), tube = loc('tube');
+  const filter = gl.getExtension('EXT_texture_filter_anisotropic');
+  maps.forEach((map, index) => {
+    gl.activeTexture(gl.TEXTURE0 + index);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, map);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    if (filter) gl.texParameterf(gl.TEXTURE_2D, filter.TEXTURE_MAX_ANISOTROPY_EXT,
+      Math.min(4, gl.getParameter(filter.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    gl.uniform1i(loc(index ? 'gravel' : 'basalt'), index);
+  });
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  for (const [name, count, offset] of [['pos', 3, 0], ['uv', 2, 12], ['material', 3, 20]]) {
+    const attribute = gl.getAttribLocation(program, name);
+    gl.enableVertexAttribArray(attribute);
+    gl.vertexAttribPointer(attribute, count, gl.FLOAT, false, 32, offset);
+  }
+  gl.enable(gl.DEPTH_TEST);
+  let batch = new Float32Array(8 * 8192);
+  let n = 0;
+  function vertex(view, u, v, floor, light, alpha) {
+    if (n >= batch.length) {
+      const larger = new Float32Array(batch.length * 2);
+      larger.set(batch);
+      batch = larger;
+    }
+    batch[n++] = view.side;
+    batch[n++] = view.up;
+    batch[n++] = view.depth;
+    batch[n++] = u;
+    batch[n++] = v;
+    batch[n++] = floor;
+    batch[n++] = light;
+    batch[n++] = alpha;
+  }
+  return frame => {
+    if (gl.isContextLost()) return;
+    const { ship, width, height, multiplayer, clearance, focal, middleY, qualityLevel } = frame;
+    const range = rangeFor(frame);
+    const intensity = multiplayer ? 1 : fade(clamp((340 - clearance) / 255, 0, 1));
+    const origin = Math.floor(ship.z / 768) * 768;
+    n = 0;
+    function add(face) {
+      const [a, b, c, d] = face.corners;
+      const light = clamp(.53 + face.tint[0] / 210, .7, 1.28);
+      const floor = floorWeight(a, b, c, multiplayer);
+      const u0 = surfaceU(a, a.turn), u1 = surfaceU(b, a.turn), u2 = surfaceU(c, a.turn);
+      function tri(p, q, r, u, v, w) {
+        vertex(p.camera, u, p.z - origin, multiplayer ? tubeFloor(p.turn) : floor, light, 0);
+        vertex(q.camera, v, q.z - origin, multiplayer ? tubeFloor(q.turn) : floor, light, 0);
+        vertex(r.camera, w, r.z - origin, multiplayer ? tubeFloor(r.turn) : floor, light, 0);
+        if (floor > 0 && face.depth < 550 && intensity > .01) {
+          scatter(frame, vertex, p, q, r, u, v, w, floor * intensity);
+        }
+      }
+      tri(a, b, c, u0, u1, u2);
+      if (d) tri(a, c, d, u0, u2, surfaceU(d, a.turn));
+    }
+    function draw() {
+      if (!n) return;
+      const ratio = Math.min(1, (qualityLevel === 4 ? 1600 : 1152) / Math.max(width, height));
+      const w = Math.ceil(width * ratio), h = Math.ceil(height * ratio);
+      if (layer.width !== w) layer.width = w;
+      if (layer.height !== h) layer.height = h;
+      gl.viewport(0, 0, w, h);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.uniform3f(scale, 2 * focal / width, 2 * focal / height, 1 - 2 * middleY / height);
+      gl.uniform2f(roll, Math.cos(ship.bank), Math.sin(ship.bank));
+      gl.uniform1f(reach, range);
+      gl.uniform1f(low, intensity);
+      gl.uniform1i(tube, multiplayer ? 1 : 0);
+      gl.bufferData(gl.ARRAY_BUFFER, batch.subarray(0, n), gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, n / 8);
+      ctx.save();
+      ctx.translate(width / 2, middleY);
+      ctx.rotate(-ship.bank);
+      ctx.translate(-width / 2, -middleY);
+      ctx.drawImage(layer, 0, 0, width, height);
+      ctx.restore();
+    }
+    return { range, add, draw };
+  };
+}
+
+// A repeating 128 m apron of dust, broken basalt and mineral pools.
+// Reserve the bright end of the red channel for the wet surface.
+function* paintGravel(paint, size) {
+  const tile = paint.createImageData(size, size), data = tile.data;
+  const scale = size / 512;
+  for (let y = 0, i = 0; y < size; y++) {
+    if ((y & 7) === 0) yield;
+    let drift = 0, dust = 0;
+    for (let x = 0; x < size; x++, i += 4) {
+      const u = x / size, v = y / size;
+      if ((x & 3) === 0) drift = noise(u, v, 8, 8) - 0.5;
+      if ((x & 1) === 0) dust = noise(u + 0.087 * drift, v, 32, 16);
+      const silt = grain(x >> 1, y >> 1) - 0.5;
+      const value = 95 + 39 * drift + 34 * (dust - 0.5) + 34 * silt + 50 * (grain(x, y) - 0.5);
+      data[i] = value;
+      data[i + 1] = 0.61 * value + 4;
+      data[i + 2] = 0.42 * value + 11 - 13 * drift;
+      data[i + 3] = 255;
+    }
+  }
+
+  // Bake a small set of angular chips. Stamp the cast shadow and both
+  // facets together, wrapping chips that straddle a tile boundary.
+  for (let k = 0; k < 48; k++) {
+    if ((k & 3) === 0) yield;
+    const radius = scale * (0.61 + 2.6 * (k / 48) ** 2);
+    const tilt = grain(k, 9) - 0.5, cut = grain(k, 21) * 0.4;
+    const chip = [];
+    const bound = Math.ceil(2 * radius);
+    for (let dy = -bound; dy <= bound; dy++) {
+      for (let dx = -bound; dx <= bound; dx++) {
+        const b = dy / radius, a = dx / radius + b * tilt;
+        let shade;
+        if (Math.abs(a) < 1 && Math.abs(b) < 0.93 - cut && Math.abs(a - b) < 1.37 && Math.abs(a + b) < 1.47) {
+          shade = a + b < -0.44 ? 1.7 : a - b < tilt ? 1.13 : 0.63;
+        } else if ((a - 0.38) ** 2 + (b - 0.46) ** 2 < 1) shade = 0;
+        else continue;
+        chip.push({ dx, dy, shade });
+      }
+    }
+    for (let j = 0; j < 650 - k * 11; j++) {
+      const x = Math.floor(size * grain(j + 217, k)), y = Math.floor(size * grain(k, j + 803));
+      if (grain(j, k + 99) > 1.48 * noise(x / size, y / size, 16, 16) - 0.16) continue;
+      const tone = 47 + 61 * grain(j, k + 568);
+      const iron = grain(k, j + 77);
+      for (const p of chip) {
+        const i = 4 * (((y + p.dy + size) % size) * size + (x + p.dx + size) % size);
+        const light = p.shade ? p.shade * tone : data[i] * 0.36;
+        data[i] = light;
+        data[i + 1] = light * (0.62 + 0.16 * iron);
+        data[i + 2] = 6 + light * (0.37 + 0.36 * iron);
+      }
+    }
+  }
+
+  // The mineral crust follows a broken shoreline. Reflect the pale sky
+  // in fine ripples between the darker edges and the sunlit centre.
+  const pools = [[68, 58, 24, 13], [397, 138, 35, 20], [251, 315, 26, 30], [207, 351, 11, 9]];
+  for (const [cx, cy, rx, ry] of pools) {
+    yield;
+    const tilt = 0.8 * (grain(cx, cy) - 0.5);
+    for (let y = Math.floor((cy - 47) * scale); y < (cy + 47) * scale; y++) {
+      const b = (y / scale - cy) / ry;
+      for (let x = Math.floor((cx - 51) * scale); x < (cx + 51) * scale; x++) {
+        const a = (x / scale - cx) / rx + tilt * b;
+        const radial = a * a + b * b;
+        if (radial > 1.95) continue;
+        const u = x / size, v = y / size;
+        const water = 0.87 - radial + 1.09 * (noise(u, v, 32, 32) - 0.5)
+          + 0.35 * (noise(u, v, 128, 128) - 0.5) + 0.12 * (grain(y, x) - 0.5);
+        if (water < -0.16) continue;
+        const i = 4 * (y * size + x);
+        if (water < 0) {
+          data[i] *= 0.54;
+          data[i + 1] *= 0.5;
+          data[i + 2] *= 0.5;
+        } else {
+          const ripple = noise(u, v + a * 0.003, 64, 256);
+          const sky = 0.25 + 0.32 * water - 0.24 * b + 0.16 * ripple;
+          const glow = water < 0.095 ? 0.84 + 0.16 * ripple : Math.min(1,
+            sky + Math.max(0, ripple - 0.75) * 1.9 - 0.26 * Math.max(0, 1 - water * 3));
+          data[i] = 216 + 39 * Math.max(0, glow);
+          data[i + 1] = 106 + 120 * glow;
+          data[i + 2] = 27 + 138 * glow * glow;
+        }
+      }
+    }
+  }
+  paint.putImageData(tile, 0, 0);
+}
+
+return {createSurfaceDetail};
 })();
 
 const gameWrecks = (() => {
@@ -10581,6 +11109,7 @@ const gameRenderer = (() => {
 const { createWreckTracker, drawWreck } = gameWrecks;
 const { createRenderBuffer, drawBattleSpace } = battleArt;
 const { createBasaltPattern, createLavaStream, drawVenusSky, shadeBasalt, venusColor } = venusLandscape;
+const { createSurfaceDetail } = surfaceDetailModule;
 const { BATTLE_CARRIERS, battleTrace } = battleWorld;
 const { AI_GATE_COUNT, AI_LAP_LENGTH, aiCoursePoint, aiTerrainHeight, aiRepairRunes, aiRingAt, BASE_FOV, GATE_SPACING, MAX_HULL, MAX_SPEED, MINE_BLAST_MS, MINE_BLAST_RADIUS, TRAINING_FINISH_INDEX, MULTIPLAYER_FINISH_INDEX, MULTIPLAYER_GATE_SPACING, MULTIPLAYER_TUBE_END_Z, MULTIPLAYER_TUBE_START_Z, REAR_VIEW_HORIZONTAL_FOCAL, REAR_VIEW_RANGE, REAR_VIEW_VERTICAL_FOCAL, clamp, isCourseObjectInBounds, multiplayerRingWindow, multiplayerRuneWindow, multiplayerTubeCenterline, multiplayerTubeClearance, ringAt, runeAt, runeCaptureRadius, terrainHeight } = gameFlight;
 const { craftModelFor, standardCraftModel } = craftModels;
@@ -10700,7 +11229,7 @@ function makeTubePoints(centre, sides, course) {
       if (multiplayerTubeClearance(centre.x + dx * radius, centre.y + dy * radius, z, course) >= 0) inside = radius;
       else outside = radius;
     }
-    points.push({ x: centre.x + dx * inside, y: centre.y + dy * inside, z });
+    points.push({ x: centre.x + dx * inside, y: centre.y + dy * inside, z, turn: side / sides });
   }
   return points;
 }
@@ -11080,7 +11609,7 @@ function battleIndicators({width, height, middleY, focal, cosRoll, sinRoll, came
   return markers;
 }
 
-function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView = false } = {}) {
+function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView = false, onDetailReady } = {}) {
   const context = canvas.getContext('2d', { alpha: false });
   const rearRenderer = rearCanvas ? createRenderer(rearCanvas, 0, { rearView: true }) : null;
   const terrainChunks = new Map();
@@ -11090,6 +11619,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   const tubeSections = new Map();
   const tubeSlices = new Map();
   const lava = createLavaStream();
+  let surfaceDetail;
   let basaltPattern;
   const soloRuneCache = new Map();
   const multiplayerRuneCache = new Map();
@@ -11396,7 +11926,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const cosRoll = Math.cos(ship.bank);
     const nextBackgroundKey = [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
       qualityLevel, width, height, ratio, terrainRange, sceneryRange, gateRange, Boolean(multiplayer), Boolean(battle),
-      multiplayer && trackDetailReduced].join('|');
+      trackDetailReduced, surfaceDetail?.ready].join('|');
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
     else {
       if (stationaryRings.size) stationaryRings.clear();
@@ -11406,6 +11936,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
     const useBackground = backgroundBitmap !== null;
     const drawScenery = !battle && !lightMirror && !useBackground;
+    const enhanced = drawScenery && !rearView && qualityLevel > 2 && !trackDetailReduced;
+    let clearance;
 
     function cameraPoint(x, y, z, target = {}) {
       const dx = x - ship.x;
@@ -11558,7 +12090,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (drawScenery && !multiplayer) {
       // At normal racing altitude, including on the lightest tier, visit
       // only the cached mesh. The small contact patch grows as we approach.
-      const clearance = Math.max(7, ship.altitude - groundHeight(ship.x, ship.z));
+      clearance = Math.max(7, ship.altitude - groundHeight(ship.x, ship.z));
       const detailLimit = 2 * clearance ** 2 + 4 * Math.max(0, clearance - 220) ** 2;
       const contactRadius = racingAI && detailLimit < (2 * quality.step) ** 2 ? 3 * quality.step : 0;
       // Spend the extra geometry near the cockpit. Far terrain and the rear
@@ -11667,6 +12199,17 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         previous = point;
       }
       return clipped;
+    }
+
+    // Reuse only the visible faces of the existing collision-aligned mesh.
+    // The surface layer is drawn before lava, gates, pilots and weapons.
+    let detail;
+    // Start baking at normal launch height, before the pilot descends.
+    if (enhanced && (multiplayer || clearance < 500)) {
+      surfaceDetail ??= createSurfaceDetail(context, onDetailReady);
+      if (surfaceDetail.ready && (multiplayer || clearance < 340)) detail = surfaceDetail.begin({
+        ship, focal, width, height, middleY, multiplayer, clearance, qualityLevel, cameraPoint,
+      });
     }
 
     function drawTube() {
@@ -11849,6 +12392,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         const [r, g, b] = face.tint;
         const fill = `rgb(${Math.round(mix(r, TUBE_FOG[0], fog))},${Math.round(mix(g, TUBE_FOG[1], fog))},${Math.round(mix(b, TUBE_FOG[2], fog))})`;
         fillPolygon(points, fill);
+        if (detail && face.depth - face.radius < detail.range && face.corners[0].turn !== undefined) detail.add(face);
       }
     }
 
@@ -11866,12 +12410,15 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         const fog = distance / terrainRange * 0.84;
         const bandRange = trackDetailReduced || qualityLevel === 0 ? 2100 : 3600;
         if (!racingAI) {
-          if (polygon(points, venusColor(cell.tint, fog), 0.6 / ratio) && basaltPattern && cell.rock
+          if (!polygon(points, venusColor(cell.tint, fog), 0.6 / ratio)) continue;
+          if (detail && distance < detail.range + 240) detail.add(cell);
+          if (basaltPattern && cell.rock
             && cell.depth > 0 && distance < rockRange && cell.corners.every(corner => corner.screen)) {
             const range = Math.hypot(distance, ship.altitude - cell.y);
             if (range < rockRange) shadeBasalt(context, basaltPattern, cell.corners, points, 0.88 * (1 - range / rockRange));
           }
         } else if (polygon(points, color(cell.tint, fog)) && !rearView && distance < bandRange) {
+          if (detail && distance < detail.range + cell.radius) detail.add(cell);
           // Build bands lazily, only for visible near-field rock. A reduced
           // mirror never builds or draws the detailed terrain.
           cell.bands ??= rockBands(cell);
@@ -11884,6 +12431,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       }
       context.globalAlpha = 1;
     }
+
+    detail?.draw();
 
     function visible(point, screen = point.screen) {
       if (!screen || screen.depth > Math.max(sceneryRange, gateDrawRange, rivalRange)) return false;
@@ -19858,7 +20407,7 @@ try {
 }
 shipModelSelect.value = selectedShipModel;
 graphicsSelect.value = graphics.preference;
-const renderer = createRenderer(canvas, graphics.level, { rearCanvas });
+const renderer = createRenderer(canvas, graphics.level, { rearCanvas, onDetailReady: redraw });
 fpsLimitInput.value = fpsSlider.value = String(fpsLimit);
 defaultRoomInput.value = defaultRoomCode;
 botAggressionSelect.value = String(botAggression);
