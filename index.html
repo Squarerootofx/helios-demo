@@ -1471,6 +1471,82 @@ input {
 }
 
 #battle-start svg { background: #412e20; color: #ffcc7f; }
+#arena-start svg { background: #2b2957; color: #c1b3ff; }
+#arena-dialog { border-color: #847bc0; }
+#arena-dialog .records-heading :is(svg,span) { color: #c2b9ff; }
+#arena-dialog .multiplayer-description { font-size: 13px; line-height: 1.5; margin: 10px 0 16px; }
+#arena-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4.15;
+  border-radius: 7px;
+  margin-top: 16px;
+  background: #081425;
+}
+#arena-dialog .multiplayer-quick { background: #7969dc; border-color: #ad9fff; color: #fff; }
+#arena-dialog .multiplayer-quick:enabled:hover { background: #8e7fee; }
+#arena-lobby .records-table { margin: 16px 0; }
+#arena-lobby .records-table td { padding-block: 9px; }
+#arena-lobby .records-table :is(th,td):nth-child(3) { width: 24%; }
+#arena-lobby .records-table :is(th,td):last-child { width: 22%; }
+#arena-lobby .records-table [data-own] { background: #483f736e; }
+#arena-lobby .multiplayer-leave { background: #132535; border-color: #48637b; }
+#arena-lobby .multiplayer-leave:hover { background: #2d394f; }
+#arena-status { color: #c7d2e5; }
+#arena-hud, #arena-radar {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: 7px;
+  background: #07101ed9;
+  border: 1px solid #a699fb57;
+}
+#arena-hud {
+  top: var(--hud-top);
+  left: max(73px, 6vw);
+  width: clamp(134px, 17vw, 200px);
+  padding: 8px 10px;
+  font: 650 12px/1.5 ui-monospace, Consolas, monospace;
+}
+#arena-hud header, #arena-scores li { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+#arena-hud header { color: #c2b9ff; letter-spacing: .1em; padding-bottom: 3px; border-bottom: 1px solid #a7b2fd40; }
+#arena-clock { color: white; letter-spacing: 0; font-size: 1.2em; }
+#arena-scores { padding: 0; margin: 4px 0; list-style: none; }
+#arena-scores span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#arena-scores span::before { content: '●'; margin-right: 5px; }
+#arena-room { color: #afc0d3; font-size: .9em; }
+#arena-countdown {
+  width: auto;
+  min-width: 2em;
+  border-color: #aea2ffaa;
+  background: #14152cdc;
+  color: white;
+  font: 700 clamp(32px,6vw,65px)/1 ui-monospace,monospace;
+}
+#arena-radar {
+  top: calc(var(--hud-top) + 30px);
+  right: max(12px, env(safe-area-inset-right));
+  width: clamp(80px, 12vw, 120px);
+  height: auto;
+}
+.game-shell:has(.powerup-timer:not([hidden])) #arena-radar { top: calc(var(--hud-top) + 60px); }
+@media (max-height: 510px) and (min-width: 620px) {
+  #arena-dialog[open] { grid-template-columns: 1fr 1fr; }
+  #arena-dialog #arena-lobby:not([hidden]) { grid-column: 1/-1; }
+  #arena-dialog:has(#arena-lobby:not([hidden])) { width: min(480px,95vw); }
+  #arena-dialog .multiplayer-status { grid-column: 1/-1; margin-top: 6px; }
+  #arena-dialog #arena-preview { aspect-ratio: 3.3; margin-top: 8px; }
+  #arena-lobby .records-table { margin: 5px 0; }
+  #arena-lobby .records-table td { padding-block: 4px; }
+}
+@media (max-width: 780px), (max-height: 510px) {
+  #arena-hud { width: 120px; padding: 4px 6px; font-size: 10px; line-height: 1.28; }
+  #arena-radar { width: min(19vw,22dvh); }
+}
+@media (max-width: 580px) {
+  #arena-hud { left: max(8px,env(safe-area-inset-left)); top: calc(var(--hud-top) + 48px); width: min(32vw,126px); }
+  #arena-dialog .multiplayer-description { font-size: 12px; }
+}
 .multiplayer-mode strong { display: block; font-size: 14px; }
 .multiplayer-mode small { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); }
 .multiplayer-mode::after {
@@ -2006,6 +2082,8 @@ input {
 #rune-feedback [data-kind="overdrive"] { color: #ff8983; }
 #rune-feedback [data-kind="nitro"] { color: #68dfff; }
 #rune-feedback [data-kind="mine"] { color: #e0a7ff; }
+#rune-feedback [data-kind="bug"] { color: #75ff9a; }
+.powerup-bug { color: #75ff9a; background: #072b20f2; }
 
 #rune-feedback span::before,
 #rune-feedback span::after {
@@ -4295,6 +4373,10 @@ input {
                 <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 18V3h13v10H4"/><path fill="currentColor" stroke="none" d="M4 3h4.33v5H4zm4.33 5h4.34v5H8.33zm4.34-5H17v5h-4.33z"/></svg>
                 <span><strong id="racing-label">Racing</strong><small id="racing-hint">Up to 6 pilots · Tunnel race</small></span>
               </button>
+              <button class="multiplayer-mode" id="arena-start" type="button" aria-haspopup="dialog" aria-controls="arena-dialog" aria-labelledby="arena-label" aria-describedby="arena-hint">
+                <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/><circle cx="10" cy="10" r="1" /></svg>
+                <span><strong id="arena-label">Arena</strong><small id="arena-hint">Up to 6 pilots · Free for all</small></span>
+              </button>
             </section>
           </div>
 
@@ -4447,7 +4529,11 @@ input {
         <div class="fps-readout" title="Actual rendered frames per second. A dash means no active rendering.">
           <span id="fps-value">—</span> <span>FPS</span>
         </div>
-        <section class="powerup-status" aria-label="Race bonuses">
+        <section class="powerup-status" aria-label="Active bonuses">
+          <div class="powerup-timer powerup-bug" id="bug-powerup" role="timer" aria-label="Spider turret time remaining" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="13" rx="4" ry="6"/><path d="M12 7V2m-3 7L5 6V3m10 6 4-3V3M9 11 4 9l-2 2m13 0 5-2 2 2M9 14l-5 1-2 3m13-4 5 1 2 3M9 17l-3 2v3m9-5 3 2v3"/></svg>
+            <span>BUG <strong id="bug-powerup-time">15</strong>s</span>
+          </div>
           <div class="powerup-timer powerup-shield" id="shield-powerup" role="timer" aria-label="Shield time remaining" hidden>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 1 11 11-11 11L1 12 12 1Z"/><path d="M12 6c1.4 1 3 1.5 4.5 1.7v3.8c0 2.8-1.9 4.8-4.5 6.5-2.6-1.7-4.5-3.7-4.5-6.5V7.7C9 7.5 10.6 7 12 6Z"/></svg>
             <span><strong id="shield-powerup-time">15</strong>s</span>
@@ -4494,6 +4580,13 @@ input {
             </button>
           </div>
         </section>
+        <section id="arena-hud" aria-label="Arena standings" hidden>
+          <header><span>ARENA</span><strong id="arena-clock" role="timer">3:00</strong></header>
+          <ol id="arena-scores"></ol>
+          <span id="arena-room"></span>
+        </section>
+        <canvas id="arena-radar" width="244" height="292" aria-label="Arena radar" hidden></canvas>
+        <div class="multiplayer-countdown" id="arena-countdown" role="status" hidden></div>
         <section id="battle-hud" aria-label="Carrier hull and remaining bot launches" hidden>
           <div class="battle-side blue"><span>BLUE</span><b id="blue-hp"></b><small id="blue-bots"></small><i id="blue-meter"></i></div>
           <div class="battle-side red"><span>RED</span><b id="red-hp"></b><small id="red-bots"></small><i id="red-meter"></i></div>
@@ -4733,6 +4826,52 @@ input {
           <small id="battle-rematch-info" hidden>Rematch starts a new round for everyone in the room after 5 seconds.</small>
           <small id="battle-status" role="status"></small>
         </div>
+      </dialog>
+      <dialog class="multiplayer-dialog" id="arena-dialog" aria-labelledby="arena-title" aria-describedby="arena-description">
+        <div class="multiplayer-dialog-heading">
+          <div class="records-heading">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="2"/></svg>
+            <div><span id="arena-subtitle">Free for all · 6 pilots</span><h2 id="arena-title">Arena</h2></div>
+          </div>
+          <button class="multiplayer-close" id="arena-close" type="button" aria-label="Close Arena" autofocus>&times;</button>
+        </div>
+        <section id="arena-intro">
+          <canvas id="arena-preview" aria-label="Station interior"></canvas>
+          <p class="multiplayer-description" id="arena-description">Most ships downed in 3 minutes wins. Dodge behind columns. Pick up a green spider to deploy a laser turret for 15 seconds.</p>
+        </section>
+        <div id="arena-setup">
+          <div class="multiplayer-bot-setting" role="group" aria-labelledby="arena-bot-label">
+            <span class="multiplayer-label" id="arena-bot-label">AI opponents</span>
+            <div class="multiplayer-bot-stepper">
+              <button type="button" id="arena-minus" aria-label="Fewer bots">−</button>
+              <output id="arena-bots" aria-label="Number of bots">0</output>
+              <button type="button" id="arena-plus" aria-label="More bots">+</button>
+            </div>
+          </div>
+          <p class="multiplayer-quick-help multiplayer-bot-help" id="arena-help"></p>
+          <div class="multiplayer-launch">
+            <button class="multiplayer-quick" id="arena-quick" type="button">Join quick game</button>
+            <button class="multiplayer-create" id="arena-create" type="button">Create a room</button>
+          </div>
+          <form class="multiplayer-join-form" id="arena-join-form">
+            <label class="multiplayer-label" for="arena-code">Room code</label>
+            <div class="multiplayer-join-row">
+              <input class="multiplayer-input multiplayer-code" id="arena-code" type="text" minlength="6" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="ABC123" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+              <button class="multiplayer-join" id="arena-join" type="submit">Join room</button>
+            </div>
+          </form>
+        </div>
+        <div id="arena-lobby" hidden>
+          <table class="records-table">
+            <thead><tr><th scope="col">#</th><th scope="col">Pilot</th><th scope="col">Downed</th><th scope="col">Deaths</th></tr></thead>
+            <tbody id="arena-roster"></tbody>
+          </table>
+          <div class="multiplayer-launch">
+            <button class="multiplayer-quick" id="arena-play" type="button">Start match</button>
+            <button class="multiplayer-leave" id="arena-leave" type="button">Leave room</button>
+          </div>
+        </div>
+        <p class="multiplayer-status" id="arena-status" role="status"></p>
       </dialog>
       <dialog class="multiplayer-dialog" id="multiplayer-dialog" aria-labelledby="multiplayer-title" aria-describedby="multiplayer-description">
         <div class="multiplayer-dialog-heading">
@@ -6807,8 +6946,582 @@ function drawBattleSpace(frame) {
 return {createRenderBuffer, drawBattleSpace};
 })();
 
+const arenaWorld = (() => {
+// The server, the local flight predictor and the renderer share these solids.
+const ARENA_BOUNDS = { halfWidth: 6500, halfDepth: 8200, floor: -1650, ceiling: 1650 };
+const ARENA_COLUMNS = [-1, 1].flatMap(side => [
+  ...[-4300, 0, 4300].map(z => ({ x: side * 2200, z, radius: 455 })),
+  ...[-2350, 2350].map(z => ({ x: side * 4650, z, radius: 455 })),
+]);
+
+// Opposing pairs launch facing into the hall, with the long central aisle open.
+const bays = [[0,-7000], [0,7000], [-5450,-4800], [5450,4800], [5450,-4800], [-5450,4800]];
+function arenaSpawn(slot) {
+  const [x,z] = bays[slot];
+  return { battle: true, arena: true, x, z, altitude: 0, clearance: 0,
+    heading: (Math.atan2(-x, -z) + Math.PI * 2) % (Math.PI * 2), pitch: 0, speed: 0 };
+}
+
+// Earliest intersection of a segment with the six walls or a column.
+// Padding expands the solids for a fighter's wings. Beams use the actual
+// surface. The normal always points into flyable space.
+function arenaTrace(from, to, padding = 0) {
+  const { halfWidth, halfDepth, floor, ceiling } = ARENA_BOUNDS;
+  const x = from.x, y = from.altitude ?? from.y, z = from.z;
+  const dx = to.x - x, dy = (to.altitude ?? to.y) - y, dz = to.z - z;
+  let hit = null;
+  function plane(gap, outward, nx, ny, nz) {
+    if (gap >= 0 && gap > outward) return;
+    const t = gap > 0 ? gap / outward : 0;
+    if (hit && hit.t <= t) return;
+    const restore = Math.max(0, -gap);
+    hit = { t, x: x + dx*t + nx*restore, y: y + dy*t + ny*restore, z: z + dz*t + nz*restore, nx, ny, nz };
+  }
+  plane(halfWidth - padding - x, dx, -1,0,0);
+  plane(halfWidth - padding + x, -dx, 1,0,0);
+  plane(ceiling - padding - y, dy, 0,-1,0);
+  plane(y - floor - padding, -dy, 0,1,0);
+  plane(halfDepth - padding - z, dz, 0,0,-1);
+  plane(halfDepth - padding + z, -dz, 0,0,1);
+  const lengthSquared = dx*dx + dz*dz;
+  for (const column of ARENA_COLUMNS) {
+    const rx = x - column.x, rz = z - column.z;
+    const radius = column.radius + padding;
+    const outside = rx*rx + rz*rz - radius*radius;
+    const toward = -(rx*dx + rz*dz);
+    let t = 0;
+    if (outside >= 0) {
+      if (toward <= 0 && (outside > 0 || lengthSquared > 0)) continue;
+      const discriminant = toward*toward - lengthSquared*outside;
+      if (discriminant < 0) continue;
+      if (outside > 0) t = outside / (toward + Math.sqrt(discriminant));
+    }
+    if (t > 1 || (hit && hit.t <= t)) continue;
+    const ax = rx + dx*t, az = rz + dz*t;
+    const length = Math.hypot(ax, az);
+    const nx = length ? ax / length : 1, nz = length ? az / length : 0;
+    hit = { t, x: column.x + nx*radius, y: y + dy*t, z: column.z + nz*radius, nx, ny: 0, nz };
+  }
+  return hit;
+}
+
+return {ARENA_BOUNDS, ARENA_COLUMNS, arenaSpawn, arenaTrace};
+})();
+
+const arenaBugArt = (() => {
+const { arenaTrace } = arenaWorld;
+function drawBugRune(ctx, {x,y,radius,opacity}) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(radius,radius);
+  ctx.globalAlpha *= opacity;
+  ctx.fillStyle = '#032b20cd';
+  ctx.strokeStyle = '#74ff9b';
+  ctx.lineWidth = .075;
+  ctx.beginPath();
+  ctx.moveTo(0,-1); ctx.lineTo(1,0); ctx.lineTo(0,1); ctx.lineTo(-1,0); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const side of [-1,1]) {
+    for (const pair of [-1,1]) {
+      ctx.moveTo(0,.12*pair); ctx.lineTo(.29*side,.22*pair); ctx.lineTo(.32*side,.4*pair);
+      ctx.moveTo(0,.06*pair); ctx.lineTo(.38*side,.08*pair); ctx.lineTo(.5*side,.18*pair);
+    }
+  }
+  ctx.moveTo(0,-.25); ctx.lineTo(0,-.58); ctx.stroke();
+  ctx.fillStyle = '#adffbc';
+  ctx.beginPath(); ctx.ellipse(0,.08,.18,.26,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0,-.2,.125,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+// Project the articulated legs in world space so their feet stay on the deck
+// while the turret tracks a different direction to the chassis.
+function drawArenaBug({ctx, bug, ship, width, height, cameraPoint, perspective, focal, rearView, qualityLevel, serverTime}) {
+  const centre = cameraPoint(bug.x,bug.altitude-33,bug.z);
+  if (centre.depth < 30 || centre.depth > (rearView ? 5400 : 10500)
+      || Math.abs(centre.side)*focal > width*centre.depth + 140*focal
+      || Math.abs(centre.up)*focal > height*centre.depth + 140*focal || arenaTrace(ship,bug)) return;
+  const scale = focal / Math.max(90,centre.depth);
+  const mid = perspective(centre);
+  const age = (serverTime - bug.landed) * .001;
+  const sin = Math.sin(bug.heading), cos = Math.cos(bug.heading);
+  const point = (x,y,z) => {
+    const p = cameraPoint(bug.x+x*cos+z*sin,bug.altitude+y,bug.z+z*cos-x*sin);
+    return p.depth > 22 ? perspective(p) : null;
+  };
+  function line(a,b,w,color) {
+    if (!a || !b) return;
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(.9,w*scale);
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  }
+  function dot(p,r,color) {
+    if (!p) return;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x,p.y,Math.max(1.2,r*scale),0,Math.PI*2); ctx.fill();
+  }
+  ctx.save();
+  ctx.lineCap = 'round';
+  const full = !rearView && qualityLevel > 0 && scale > .073;
+  if (age >= 0 && full) {
+    ctx.fillStyle = '#000b15a6'; ctx.beginPath();
+    for (let i=0;i<12;i++) {
+      const a = i*Math.PI/6, p = point(Math.sin(a)*104,-93,Math.cos(a)*89);
+      if (p) ctx.lineTo(p.x,p.y);
+    }
+    ctx.fill();
+  }
+  if (scale > .042) for (const side of [-1,1]) {
+    for (let leg=0;leg<4;leg++) {
+      const f = leg-1.5;
+      const phase = Math.max(0,age)*13 + leg*Math.PI + (side<0 ? Math.PI : 0);
+      const knee = point(side*(72-f*f*7),-23+Math.sin(phase)*9,f*43);
+      const foot = point(side*(98-f*f*12),-94+Math.max(0,Math.sin(phase))*32,f*52+Math.cos(phase)*17);
+      line(mid,knee,15,'#425f69'); line(knee,foot,11,'#192c3c');
+      if (full) { line(mid,knee,4,'#9ececb'); line(knee,foot,3,'#4c8f85'); }
+      dot(knee,6,'#5af39a');
+    }
+  }
+  dot(mid,48,'#0c1625'); dot(mid,38,'#248567'); dot(mid,28,'#61ffa7');
+  const gun = point(0,0,0), forward = Math.cos(bug.pitch)*109;
+  const end = cameraPoint(bug.x+Math.sin(bug.yaw)*forward,bug.altitude+Math.sin(bug.pitch)*109,
+    bug.z+Math.cos(bug.yaw)*forward);
+  dot(gun,27,'#102332'); dot(gun,21,'#5d8487');
+  if (end.depth>22) {
+    const muzzle = perspective(end);
+    line(gun,muzzle,18,'#0d2335'); line(gun,muzzle,7,'#80c4bc');
+    dot(muzzle,serverTime-bug.fired<110 ? 23 : 8,'#aeffd0');
+  }
+  ctx.restore();
+}
+
+return {drawBugRune, drawArenaBug};
+})();
+
+const arenaArt = (() => {
+const { ARENA_BOUNDS, ARENA_COLUMNS } = arenaWorld;
+const arenaColours = ['#75efdf','#ffbd77','#91b8ff','#ff8e98','#d6a2ff','#e6f484'];
+
+// Atlas coordinates in pixels. The two ends of the hangar have different
+// lights so a pilot can tell which way they're facing after a tight turn.
+const deck = [0,0,512,512], roof = [512,0,512,512];
+const observation = [1024,0,512,512], airlock = [1536,0,512,512];
+const plinth = [1920,512,128,128];
+const pillars = ARENA_COLUMNS.map((_,i) => [i%5*384,512+Math.floor(i/5)*768,384,768]);
+const cyan = '#57eeff', amber = '#ff9951', ink = '#08131f';
+const tau = Math.PI*2;
+
+// Bake the machinery, typography, skylight and running lights once, with
+// no per-frame text, shadows or gradients, even on the software path.
+function materials() {
+  const atlas = document.createElement('canvas');
+  atlas.width = atlas.height = 2048;
+  const c = atlas.getContext('2d', {alpha:false});
+  let seed = 8143;
+  const random = () => (seed = Math.imul(seed,1664525) + 1013904223 >>> 0) / 4294967296;
+  const rect = (x,y,w,h,fill) => { c.fillStyle=fill; c.fillRect(x,y,w,h); };
+  function ramp(y,h,colors,across=false) {
+    const g = across ? c.createLinearGradient(y,0,y+h,0) : c.createLinearGradient(0,y,0,y+h);
+    colors.forEach((v,i) => g.addColorStop(i/(colors.length-1),v));
+    return g;
+  }
+  function stroke(x,y,a,b,width,color) {
+    c.beginPath(); c.moveTo(x,y); c.lineTo(a,b);
+    c.strokeStyle=color; c.lineWidth=width; c.stroke();
+  }
+  function circle(x,y,r,color,w=0) {
+    c.beginPath(); c.arc(x,y,r,0,tau);
+    if(w) { c.lineWidth=w; c.strokeStyle=color; c.stroke(); }
+    else { c.fillStyle=color; c.fill(); }
+  }
+  function cut(x,y,w,h,d,color) {
+    c.beginPath(); c.moveTo(x+d,y); c.lineTo(x+w-d,y); c.lineTo(x+w,y+d);
+    c.lineTo(x+w,y+h-d); c.lineTo(x+w-d,y+h); c.lineTo(x+d,y+h);
+    c.lineTo(x,y+h-d); c.lineTo(x,y+d); c.closePath(); c.fillStyle=color; c.fill();
+  }
+  function light(x,y,w,h,color) {
+    rect(x-3,y-3,w+6,h+6,'#030914');
+    const vertical = h>w;
+    c.save();
+    c.translate(x+w/2,y+h/2);
+    if (vertical) c.rotate(Math.PI/2);
+    const a=Math.max(w,h), b=Math.min(w,h);
+    rect(-a/2-3,-b*4,a+6,b*8,ramp(-b*4,b*8,[color+'00',color+'44',color+'cc',color+'44',color+'00']));
+    rect(-a/2,-b/2,a,b,color);
+    rect(-a/2,-b*.24,a,b*.48,'#f6ffff');
+    c.restore();
+  }
+  function plate(x,y,w,h,lighter=false) {
+    rect(x,y,w,h,ink);
+    rect(x+2,y+1,w-4,h-3,'#8eacbd');
+    rect(x+2,y+3,w-5,h-6,ramp(y,h,lighter?['#65869e','#405a74','#30475c']:['#31495e','#22374c','#0f1d31']));
+    if (w>36 && h>35) {
+      for (const px of [x+6,x+w-9]) for (const py of [y+7,y+h-10]) {
+        rect(px,py,3,4,'#96aaba'); rect(px,py,3,3,ink);
+      }
+      rect(x+14,y+7,(w-30)*.21,2,'#92b7cc66');
+    }
+  }
+  function vent(x,y,w,h) {
+    rect(x,y,w,h,'#000817');
+    for(let j=y+3;j<y+h-3;j+=8) {
+      rect(x+2,j,w-4,4,'#223649');
+      rect(x+2,j,w-4,1,'#5f7589');
+    }
+  }
+  function sign(s,x,y,size,color,w) {
+    c.font='900 '+size+'px Arial, sans-serif'; c.textAlign='center';
+    c.fillStyle=color; c.fillText(s,x,y,w);
+  }
+  function paint([x,y,w,h],fn) {
+    c.save(); c.translate(x,y); c.beginPath(); c.rect(0,0,w,h); c.clip();
+    rect(0,0,w,h,ink);
+    fn();
+    c.restore();
+  }
+  paint(deck,()=>{
+    for(let i=0;i<4;i++) for(let j=0;j<4;j++) {
+      const x=i*128,y=j*128;
+      plate(x,y,128,128,random()>.6);
+      cut(x+18,y+18,92,92,8,'#07121d4a');
+      cut(x+20,y+20,88,88,8,'#6c94a424');
+      for(let k=0;k<12;k++) rect(x+8+random()*100,y+random()*118,random()*15,1,'#d1edff27');
+      if ((i+j)%3===0) vent(x+28,y+37,72,42);
+    }
+    for(const x of [0,484]) {
+      rect(x,0,28,512,'#041124'); rect(x+3,0,4,512,'#597585');
+      for(let j=0;j<4;j++) light(x+11,j*128+12,8,106,cyan);
+    }
+    for(const x of [44,462]) rect(x,0,6,512,'#ffc880');
+    for(const x of [61,448]) for(let y=0;y<512;y+=16) rect(x,y,y%64===0?9:3,3,'#fbe7b9');
+    for(const y of [0,495]) rect(32,y,448,17,'#051325');
+    for(let x=54;x<470;x+=27) rect(x,2,14,8,'#86abbb');
+    for(let i=0;i<2;i++) {
+      const x=225+i*62;
+      light(x,70,7,128,amber); light(x,310,7,128,amber);
+    }
+    rect(0,0,512,512,ramp(0,512,['#41ddff38','#0c1e390a','#41ddff38'],true));
+  });
+  paint(roof,()=>{
+    for(let i=0;i<8;i++) {
+      plate(i*64,0,64,512);
+      vent(i*64+12,84,40,345);
+    }
+    // Recessed diagonal gantries. Ridge highlights and offset shadows
+    // suggest relief without suggesting an opening to fly through.
+    for(const x of [0,512]) {
+      const a = 512-x;
+      stroke(x,18,a,530,57,'#020b15be');
+      stroke(x,0,a,512,42,'#081322');
+      stroke(x,0,a,512,34,'#47617c');
+      stroke(x,-12,a,500,3,'#a2bccc');
+      stroke(x,0,a,512,14,'#16273b');
+    }
+    cut(169,169,174,174,52,'#060e1d'); cut(178,178,156,156,46,'#627c8e');
+    cut(185,185,142,142,44,ink); vent(209,215,94,82);
+    for(let i=0;i<4;i++) {
+      rect(0,0,512,61,ramp(0,61,['#1c3041','#658799','#142436',ink]));
+      light(67,25,163,11,cyan); light(282,25,163,11,cyan);
+      light(218,191,76,8,amber);
+      c.translate(512,0); c.rotate(Math.PI/2);
+    }
+  });
+  for(const tile of [observation,airlock]) paint(tile,()=>{
+    for(let i=0;i<4;i++) {
+      plate(i*128,0,128,92,true); vent(i*128+15,20,98,38);
+      plate(i*128,407,128,105); vent(i*128+21,446,86,42);
+    }
+    cut(15,78,482,351,62,'#72889b');
+    cut(18,80,476,345,59,'#172637');
+    cut(33,95,446,311,50,'#708799');
+    cut(37,98,438,304,49,'#050e19');
+    c.save();
+    cut(51,111,410,278,42,'#020816'); c.clip();
+    if(tile===observation) {
+      for(let i=0;i<290;i++) {
+        const s=1+random()**6*2;
+        rect(52+random()*410,111+random()*278,s,s,i%3?'#d6f4ff91':'#ffdfb6');
+      }
+      const g=c.createRadialGradient(353,716,350,353,716,580);
+      ['#0a2037','#22659e','#47addb','#e4fff9','#35b1f4a1','#158aca20','#3873d300']
+        .forEach((v,i)=>g.addColorStop([0,.33,.47,.5,.53,.69,1][i],v));
+      rect(0,0,512,512,g);
+      for(const x of [115,385]) {
+        rect(x,100,13,310,ink); rect(x+1,100,3,310,'#8aadbf');
+      }
+    } else {
+      for(let j=0;j<6;j++) plate(40+j*72,106,72,300,true);
+      rect(36,152,440,195,'#0e2638'); rect(36,159,440,180,'#b74920');
+      for(let x=36;x<488;x+=30) stroke(x,135,x-14,155,12,amber);
+      sign('H E L I O S',256,251,80,'#ffebcd',342);
+      sign('F L I G H T   B A Y',256,308,30,'#ffdfba',316);
+      rect(253,96,6,322,'#11172563');
+    }
+    c.restore();
+    for(const x of [12,462]) {
+      plate(x,135,38,233); light(x+14,164,10,176,amber);
+    }
+    for(const x of [83,284]) {
+      light(x,76,145,11,cyan); light(x,415,145,8,cyan);
+    }
+  });
+  paint(plinth,()=>{
+    rect(0,0,128,128,'#152939');
+    circle(64,64,62,'#698496',3); circle(64,64,58,ink,4);
+    circle(64,64,54,cyan,3); circle(64,64,44,'#020916');
+    for(let i=0;i<40;i++) {
+      stroke(64+43*Math.cos(i*tau/40),64+43*Math.sin(i*tau/40),
+             64+51*Math.cos(i*tau/40),64+51*Math.sin(i*tau/40),4,i%4?'#6a8392':amber);
+    }
+  });
+  pillars.forEach((tile,index)=>paint(tile,()=>{
+    const warm = ARENA_COLUMNS[index].z>0 || (!ARENA_COLUMNS[index].z && ARENA_COLUMNS[index].x>0);
+    const color = warm ? amber : cyan;
+    rect(0,0,384,768,ramp(0,384,['#061120','#2e4258','#7592a9','#40566f','#0b1b2c'],true));
+    for(let j=0;j<2;j++) {
+      for(let i=0;i<4;i++) plate(96*i,0,96,80,true);
+      rect(0,70,384,20,'#090d16');
+      for(let i=0;i<396;i+=29) stroke(i,71,i-13,88,12,'#c78545');
+      for(let i=0;i<4;i++) {
+        plate(96*i,94,96,116);
+        vent(96*i+15,108,66,76);
+      }
+      rect(0,189,384,44,ramp(189,44,['#657d8f','#243449','#03101e','#6e8896']));
+      light(3,205,378,10,color);
+      c.translate(384,768); c.rotate(Math.PI);
+    }
+    cut(59,253,266,262,33,'#91a7b1');
+    cut(63,255,258,256,31,'#121f2e');
+    cut(71,261,242,244,28,ramp(262,240,warm?['#cd5f2a','#8b341b','#402021']:['#147e9d','#155372','#0b3047']));
+    sign('P Y L O N',192,314,39,warm?'#ffddab':'#b1f9ff',186);
+    sign(String(index+1).padStart(2,'0'),192,443,142,'#eaf6ff',207);
+    for(let i=0;i<10;i++) rect(107+17*i,467,11,9,i%3===0?'#e5f6ff':color);
+    for(const x of [14,330]) {
+      plate(x,103,40,562);
+      for(const y of [115,406]) light(x+11,y,18,247,color);
+      rect(x+12,375,16,17,'#edf3e1');
+    }
+    rect(0,0,384,768,ramp(0,768,['#01183193','#499df800','#fff3da00','#76422900','#011327b0']));
+  }));
+  return atlas;
+}
+
+function hangar() {
+  const {halfWidth:w,halfDepth:d,floor:lo,ceiling:hi}=ARENA_BOUNDS;
+  const faces=[];
+  function face(tile,corners,light=1,from=0,to=1,normal=null) {
+    faces.push({tile,corners,light,from,to,normal});
+  }
+  // A strip of landing lights on each side of the central aisle.
+  for(let i=0;i<5;i++) for(let j=0;j<7;j++) {
+    const x=i*2*w/5-w, next=(i+1)*2*w/5-w;
+    const z=j*2*d/7-d, end=(j+1)*2*d/7-d;
+    for(const y of [lo,hi]) {
+      const side=Math.min(i,4-i);
+      face(y===lo?deck:roof,[[x,y,end],[next,y,end],[next,y,z],[x,y,z]],
+        y===lo ? .72+side*.18 : .74+side*.12);
+    }
+  }
+  for (const s of [-1,1]) {
+    for (let i=0;i<5;i++) {
+      const tile=i===2?airlock:observation;
+      const z=(i*2/5-1)*d*s, end=((i+1)*2/5-1)*d*s;
+      face(tile,[[-s*w,hi,z],[-s*w,hi,end],[-s*w,lo,end],[-s*w,lo,z]]);
+      const x=(i*2/5-1)*w*s, next=((i+1)*2/5-1)*w*s;
+      face(tile,[[x,hi,s*d],[next,hi,s*d],[next,lo,s*d],[x,lo,s*d]]);
+    }
+  }
+  // A single immutable mesh follows the collision cylinders. 32 facets
+  // limit the silhouette error to < 2.2 m on a 910 m-wide pier.
+  const columns=ARENA_COLUMNS.map(({x,z,radius:r},index)=>{
+    const start=faces.length;
+    for(let i=0;i<32;i++) {
+      const a=(i-4)*tau/32,b=a+tau/32;
+      const p=(angle,y)=>[x+r*Math.sin(angle),y,z-r*Math.cos(angle)];
+      const nx=Math.sin((a+b)/2), nz=-Math.cos((a+b)/2);
+      const key=nx*.22-nz*.15;
+      face(pillars[index],[p(a,hi),p(b,hi),p(b,lo),p(a,lo)],.97+key,
+        (i%8)/8,(i%8+1)/8,[nx,nz]);
+    }
+    return {x,z,faces:faces.slice(start)};
+  });
+  const shell=faces.slice(0,faces.length-columns.length*32);
+  for(const {x,z,radius:r} of ARENA_COLUMNS) {
+    const b=r*1.55;
+    for (const y of [lo+3,hi-3]) {
+      face(plinth,[[x-b,y,z+b],[x+b,y,z+b],[x+b,y,z-b],[x-b,y,z-b]]);
+    }
+  }
+  return {faces,columns,shell};
+}
+
+// The hangar is static. Upload it once, with all materials in one atlas,
+// and apply only a change of view to draw the front, mirror and menu views.
+function prepareGL(faces,atlas) {
+  const canvas=document.createElement('canvas');
+  const gl=canvas.getContext('webgl',{alpha:false,antialias:false});
+  if (!gl) return null;
+  const program=gl.createProgram();
+  function shader(type,source) {
+    const s=gl.createShader(type);
+    gl.shaderSource(s,source); gl.compileShader(s); gl.attachShader(program,s); gl.deleteShader(s);
+  }
+  shader(gl.VERTEX_SHADER,`
+    attribute vec3 pos;
+    attribute vec3 tex;
+    uniform mat3 view;
+    uniform vec3 eye,project;
+    varying vec3 uv;
+    varying float distanceZ;
+    void main() {
+      vec3 p=view*(pos-eye);
+      gl_Position=vec4(p.xy*project.xy+vec2(0.,project.z*p.z),p.z-16.,p.z);
+      uv=tex;
+      distanceZ=p.z;
+    }`);
+  shader(gl.FRAGMENT_SHADER,`
+    precision mediump float;
+    varying vec3 uv;
+    varying float distanceZ;
+    uniform sampler2D metal;
+    void main() {
+      vec3 c=texture2D(metal,uv.xy,-.42).rgb;
+      float emission=smoothstep(.61,1.,max(c.r,max(c.g,c.b)));
+      c*=mix(uv.z,1.23,emission);
+      float fog=smoothstep(600.,16600.,distanceZ)*(.48-emission*.23);
+      gl_FragColor=vec4(mix(c,vec3(.089,.187,.277),fog),1.);
+    }`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) return null;
+  gl.useProgram(program);
+  const data=[];
+  for (const {tile:[x,y,w,h],corners,light,from,to} of faces) {
+    for (const i of [0,1,2,0,2,3]) {
+      const u=(x+2+(w-4)*(i===0||i===3?from:to))/atlas.width;
+      const v=(y+(i<2?2:h-2))/atlas.height;
+      data.push(...corners[i],u,v,light);
+    }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+  for (const [name,offset] of [['pos',0],['tex',12]]) {
+    const loc=gl.getAttribLocation(program,name);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc,3,gl.FLOAT,false,24,offset);
+  }
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  const filter = gl.getExtension('EXT_texture_filter_anisotropic');
+  if (filter) gl.texParameterf(gl.TEXTURE_2D,filter.TEXTURE_MAX_ANISOTROPY_EXT,
+    Math.min(4,gl.getParameter(filter.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  gl.enable(gl.DEPTH_TEST);
+  const [eye,view,projection]=['eye','view','project'].map(n=>gl.getUniformLocation(program,n));
+  return ({ctx,width,height,middleY,focal,ship,cameraPoint,rearView,qualityLevel,ratio=1})=>{
+    if (gl.isContextLost()) return false;
+    const cap=rearView?420:[800,1080,1440,1720,2048][qualityLevel]??1440;
+    const scale=Math.min(ratio,cap/Math.max(width,height));
+    const w=Math.ceil(width*scale),h=Math.ceil(height*scale);
+    if (canvas.width<w || canvas.height<h) {
+      canvas.width=Math.max(canvas.width,w); canvas.height=Math.max(canvas.height,h);
+    }
+    gl.viewport(0,0,w,h);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    const {x,z,altitude:y,bank}=ship;
+    const co=Math.cos(bank),si=Math.sin(bank);
+    const basis=(a,b,c)=>{
+      const p=cameraPoint(x+a,y+b,z+c);
+      return [p.side*co+p.up*si,p.up*co-p.side*si,p.depth];
+    };
+    gl.uniform3f(eye,x,y,z);
+    gl.uniformMatrix3fv(view,false,[...basis(1,0,0),...basis(0,1,0),...basis(0,0,1)]);
+    gl.uniform3f(projection,2*focal/width,2*focal/height,1-2*middleY/height);
+    gl.drawArrays(gl.TRIANGLES,0,faces.length*6);
+    ctx.save();
+    ctx.translate(width/2,middleY); ctx.rotate(-bank); ctx.translate(-width/2,-middleY);
+    ctx.drawImage(canvas,0,canvas.height-h,w,h,0,0,width,height);
+    ctx.restore();
+    return true;
+  };
+}
+
+// WebViews may refuse or lose a GPU context. The room is convex, so its
+// shell can be painted first, then each pillar from far to near. Split
+// oblique faces along the largest depth change for affine Canvas textures.
+function drawCanvas({ctx,ship,cameraPoint,perspective,focal,width,height,middleY,rearView},mesh,atlas) {
+  const co=Math.abs(Math.cos(ship.bank)),si=Math.abs(Math.sin(ship.bank));
+  const halfWidth=(width*.5*co+(height-middleY)*si)/focal;
+  const halfHeight=((height-middleY)*co+width*.5*si)/focal;
+  const mid=(a,b)=>({side:(a.side+b.side)/2,up:(a.up+b.up)/2,depth:(a.depth+b.depth)/2});
+  function triangle(a,b,c,x,y,w,h) {
+    ctx.save();
+    ctx.transform((b.x-a.x)/w,(b.y-a.y)/w,(c.x-a.x)/h,(c.y-a.y)/h,a.x,a.y);
+    ctx.beginPath();
+    ctx.moveTo(-.003*w,-.003*h); ctx.lineTo(1.009*w,-.003*h); ctx.lineTo(-.003*w,1.009*h);
+    ctx.closePath(); ctx.clip();
+    ctx.drawImage(atlas,Math.min(x,x+w),Math.min(y,y+h),Math.abs(w),Math.abs(h),Math.min(w,0),Math.min(h,0),Math.abs(w),Math.abs(h));
+    ctx.restore();
+  }
+  function quad(a,b,c,d,u,v,w,h,limit,color) {
+    const far=Math.max(a.depth,b.depth,c.depth,d.depth);
+    if (far<2 || Math.min(a.side,b.side,c.side,d.side)>far*halfWidth || Math.max(a.side,b.side,c.side,d.side)<-far*halfWidth
+      || Math.min(a.up,b.up,c.up,d.up)>far*halfHeight || Math.max(a.up,b.up,c.up,d.up)<-far*halfHeight) return;
+    const near=Math.min(a.depth,b.depth,c.depth,d.depth);
+    if (limit && (near<2 || (atlas && near<far*(rearView ? .47 : .73)))) {
+      if(Math.abs(b.depth-a.depth)>Math.abs(d.depth-a.depth)) {
+        const ab=mid(a,b),cd=mid(c,d);
+        quad(a,ab,cd,d,u,v,w/2,h,limit-1,color); quad(ab,b,c,cd,u+w/2,v,w/2,h,limit-1,color);
+      } else {
+        const ad=mid(a,d),bc=mid(b,c);
+        quad(a,b,bc,ad,u,v,w,h/2,limit-1,color); quad(ad,bc,c,d,u,v+h/2,w,h/2,limit-1,color);
+      }
+      return;
+    }
+    if(near<1) return;
+    const p=perspective(a),q=perspective(b),r=perspective(c),s=perspective(d);
+    if (!atlas) {
+      ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y); ctx.lineTo(r.x,r.y); ctx.lineTo(s.x,s.y);
+      ctx.closePath(); ctx.fillStyle=color; ctx.fill();
+      return;
+    }
+    triangle(p,q,s,u,v,w,h); triangle(r,s,q,u+w,v+h,-w,-h);
+  }
+  function draw({corners,tile,from,to,normal,light}) {
+    if (normal && normal[0]*(ship.x-corners[0][0])+normal[1]*(ship.z-corners[0][2])<=0) return;
+    const [x,y,w,h]=tile;
+    const color=normal ? (light>1? '#508496':'#31546e') : tile===deck?'#263747':'#1a2d3f';
+    quad(...corners.map(p=>cameraPoint(...p)),x+2+(w-4)*from,y+2,(w-4)*(to-from),h-4,7,color);
+  }
+  for(const face of mesh.shell) draw(face);
+  for(const p of mesh.columns) p.distance=(p.x-ship.x)**2+(p.z-ship.z)**2;
+  mesh.columns.sort((a,b)=>b.distance-a.distance);
+  for(const p of mesh.columns) for(const face of p.faces) draw(face);
+}
+
+let mesh,atlas,drawGL;
+function drawArena(frame) {
+  if (!mesh) {
+    mesh=hangar();
+    if (typeof document!=='undefined') {
+      try {
+        atlas=materials();
+        drawGL=prepareGL(mesh.faces,atlas);
+      } catch {
+        // Keep the same geometry available without hardware acceleration.
+        drawGL=null;
+      }
+    }
+  }
+  if (!drawGL?.(frame)) drawCanvas(frame,mesh,atlas);
+}
+
+return {arenaColours, drawArena};
+})();
+
 const gameFlight = (() => {
 const { BATTLE_FIGHTER_RADIUS, battleTrace } = battleWorld;
+const { arenaTrace } = arenaWorld;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const MAX_SPEED = 2400;
 const MAX_REVERSE_SPEED = 1800;
@@ -8077,10 +8790,10 @@ function findSlipstreamLeader(ship, pilots) {
   return leader;
 }
 
-// In a carrier impact retain the velocity along the plating and rebound
-// away from it. Use a full 3D normal, including at the roof and keel.
-function carrierContact(state, previous, dt) {
-  const hit = battleTrace(previous, state, BATTLE_FIGHTER_RADIUS);
+// Retain velocity along the plating and rebound away from the surface.
+// Both carriers and the station use full 3D contact normals.
+function hullContact(state, previous, dt, trace) {
+  const hit = trace(previous, state, BATTLE_FIGHTER_RADIUS);
   const wasTouching = state.tubeContact;
   state.tubeContact = Boolean(hit);
   if (hit) {
@@ -8092,7 +8805,7 @@ function carrierContact(state, previous, dt) {
     const clearance = { x: hit.x + nx, y: hit.y + ny, z: hit.z + nz };
     // A sloped bevel can meet a second solid at a corner. Back up along
     // the incoming path if a normal offset would put the wings inside it.
-    if (hit.t > 0 && battleTrace(clearance, clearance, BATTLE_FIGHTER_RADIUS)) {
+    if (hit.t > 0 && trace(clearance, clearance, BATTLE_FIGHTER_RADIUS)) {
       const time = Math.max(0, hit.t * dt - 1 / Math.max(1, Math.hypot(vx,vy,vz)));
       clearance.x = previous.x + time * vx;
       clearance.y = previous.y + time * vy;
@@ -8139,6 +8852,11 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   // Capping a resumed frame keeps tab switches from teleporting the ship.
   const dt = clamp(delta, 0, 0.05);
   if (course?.battle) state.battle = true;
+  if (course?.arena) state.arena = true;
+  if (state.arena && state.overdriveRemainingMs > 0) {
+    const remaining = state.overdriveRemainingMs - dt * 1000;
+    state.overdriveRemainingMs = remaining > 1e-6 ? remaining : 0;
+  }
   // Online pilots and bots use the same absolute expiry as the hit events.
   if (shieldMsAtStepEnd != null) state.shieldRemainingMs = Math.max(0, shieldMsAtStepEnd);
   else if (state.shieldRemainingMs > 0) {
@@ -8231,7 +8949,7 @@ function updateFlight(state, input, delta, leader = null, multiplayer = false, c
   state.altitude += (Math.sin(state.pitch) * state.speed + state.verticalSpeed) * dt * travel;
   if (course?.battle) {
     state.contactCooldown = Math.max(0, (state.contactCooldown ?? 0) - dt);
-    if (dt > 0 && !course.station) carrierContact(state, previous, dt);
+    if (dt > 0 && !course.station) hullContact(state, previous, dt, state.arena ? arenaTrace : battleTrace);
   } else if (state.altitude >= 4200) {
     state.altitude = 4200;
     state.verticalSpeed = Math.min(0, state.verticalSpeed);
@@ -11392,6 +12110,9 @@ return {WRECK_MS, botWreck, expireWrecks, createWreckTracker, drawWreck};
 const gameRenderer = (() => {
 const { createWreckTracker, drawWreck } = gameWrecks;
 const { createRenderBuffer, drawBattleSpace } = battleArt;
+const { arenaColours, drawArena } = arenaArt;
+const { arenaTrace } = arenaWorld;
+const { drawArenaBug, drawBugRune } = arenaBugArt;
 const { createBasaltPattern, createLavaStream, drawVenusSky, shadeBasalt, venusColor } = venusLandscape;
 const { createSurfaceDetail } = surfaceDetailModule;
 const { BATTLE_CARRIERS, battleTrace } = battleWorld;
@@ -11884,8 +12605,10 @@ function battleIndicators({width, height, middleY, focal, cosRoll, sinRoll, came
       return;
     }
   }
-  const base = BATTLE_CARRIERS.find(c => c.team !== battle.team);
-  mark('carrier',true,cameraPoint(0,0,base.z));
+  if (!battle.arena) {
+    const base = BATTLE_CARRIERS.find(c => c.team !== battle.team);
+    mark('carrier',true,cameraPoint(0,0,base.z));
+  }
   for (const {id,team,ship} of pilots ?? []) {
     if (!ship || !team || team === battle.team || ship.crashState || ship.hull <= 0) continue;
     mark(id,false,cameraPoint(ship.x,ship.altitude,ship.z));
@@ -12127,11 +12850,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
   } = {}) {
     if (resolutionDirty) resize();
     if (!width || !height) return;
+    // Arena shares the room transport but has no racing camera or course.
+    if (battle?.arena) multiplayer = false;
     const lightMirror = rearView && trackDetailReduced;
     const racingAI = !multiplayer && Number.isFinite(ship.aiProgress);
     // Both cameras use one set of events and the same simulation clock.
     wrecks ??= battle?.mars ? battle.combat?.wrecks :
-      trackWrecks(wreckScope,serverTime,remotePilots,battle,racingAI,battleTrace);
+      trackWrecks(wreckScope,serverTime,remotePilots,battle,racingAI,battle?.arena ? arenaTrace : battleTrace);
     wrecksAnimating = !!wrecks?.length;
     const groundHeight = racingAI ? aiTerrainHeight : terrainHeight;
     if (renderAI !== racingAI) {
@@ -12241,7 +12966,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     if (Math.abs(sceneryRange - sceneryTarget) < 1) sceneryRange = sceneryTarget;
     if (Math.abs(gateRange - gateTarget) < 1) gateRange = gateTarget;
     const terrainFadeStart = terrainRange * 0.74;
-    const rivalRange = battle ? (rearView ? REAR_VIEW_RANGE : 10500) : Math.min(15500, gateRange);
+    // Arena spawns are 14 km apart and the full diagonal is just over 21 km.
+    const rivalRange = battle ? (rearView ? REAR_VIEW_RANGE : battle.arena ? 24000 : 10500) : Math.min(15500, gateRange);
     const gateDrawRange = (battle || multiplayer) && !rearView ? 12000 : racingAI ? Math.min(10000, gateRange) : gateRange;
     const runeCache = multiplayer ? multiplayerRuneCache : soloRuneCache;
     frameNumber += 1;
@@ -12271,7 +12997,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     const terrainHalfWidth = width * .5 * Math.abs(cosRoll) + height * .55 * Math.abs(sinRoll) + 4;
     const terrainHalfHeight = width * .5 * Math.abs(sinRoll) + height * .55 * Math.abs(cosRoll) + 4;
     const nextBackgroundKey = [ship.x, ship.altitude, ship.z, ship.heading, ship.pitch, ship.bank, ship.cameraFov,
-      qualityLevel, width, height, ratio, terrainRange, sceneryRange, gateRange, Boolean(multiplayer), Boolean(battle),
+      qualityLevel, width, height, ratio, terrainRange, sceneryRange, gateRange, Boolean(multiplayer), Boolean(battle), Boolean(battle?.arena),
       trackDetailReduced, surfaceDetail?.ready].join('|');
     if (nextBackgroundKey === backgroundKey) repeatedBackground += 1;
     else {
@@ -12377,10 +13103,10 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     context.rotate(ship.bank);
     context.translate(-width / 2, -middleY);
 
-    if (battle) {
+    if (battle && !useBackground) {
       context.save();
-      const drawSpace = battle.mars?.draw ?? drawBattleSpace;
-      drawSpace({ ctx: context, width, height, middleY, cameraPoint, perspective, ship, focal, battle, rearView, qualityLevel });
+      const drawSpace = battle.arena ? drawArena : battle.mars?.draw ?? drawBattleSpace;
+      drawSpace({ ctx: context, width, height, middleY, cameraPoint, perspective, ship, focal, battle, rearView, qualityLevel, ratio });
       context.restore();
     }
     if (drawScenery && !multiplayer && !racingAI) {
@@ -12998,6 +13724,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     function visibleScenePoint(x, y, z, reuseRay = false) {
+      if (battle?.arena) return !arenaTrace(ship, {x,y,z});
       if (battle?.mars) return !battle.mars.trace(ship, {x,y,z}, 0, battle.coreHp <= 0);
       if (battle) return !battleTrace(ship, {x,y,z});
       if (multiplayer) return visibleTubePoint(x, y, z, reuseRay);
@@ -13038,9 +13765,16 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     // Capture only the background, before any gates or spacecraft are painted.
     // Only keep a full-resolution backup for stationary views. Cache it
     // before motion blur so stopping never leaves a blurred frame behind.
-    if (drawScenery && repeatedBackground >= 2 && canvas.width * canvas.height <= 4000000) {
+    if ((drawScenery || (battle?.arena && !useBackground)) && repeatedBackground >= 2 && canvas.width * canvas.height <= 4000000) {
       backgroundBitmap = createRenderBuffer(canvas.width, canvas.height,
         paint => paint.drawImage(canvas, 0, 0), { dom: true, alpha: false });
+    }
+    if (battle?.arena && battle.bugs?.length) {
+      context.save();
+      for (const bug of battle.bugs) {
+        drawArenaBug({ ctx: context, bug, ship, width, height, middleY, cameraPoint, perspective, focal, rearView, qualityLevel, serverTime });
+      }
+      context.restore();
     }
 
     if (detailedSurface && !reducedMotion?.matches && Math.abs(ship.speed) > 350) {
@@ -13163,6 +13897,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
     }
 
     function drawPowerupRune(gate, screen, centre, armed) {
+      if (gate.kind === 'bug') {
+        context.save();
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+        drawBugRune(context, screen);
+        context.restore();
+        return;
+      }
       const radius = screen.radius * screen.depth / focal;
       const { tint, edge, shapes } = POWERUP_STYLE[gate.kind];
       const angle = armed ? now * TAU / (reducedMotion?.matches ? 2400 : 650) : 0;
@@ -13220,7 +13961,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       gates.push({ gate, index, screen });
     }
     function addPickup(gate, repair) {
-      if (repair && !battle?.mars && !isCourseObjectInBounds(gate, multiplayer)) return;
+      if (repair && !battle?.mars && !battle?.arena && !isCourseObjectInBounds(gate, multiplayer)) return;
       const armed = gate.kind === 'mine' && armedMines.includes(gate.id);
       const centre = cameraPoint(gate.x, gate.y, gate.z);
       const { depth } = centre;
@@ -13279,10 +14020,11 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       for (let index = from; index <= to; index += 1) addRune(index);
     }
 
-    if (!lightMirror && (multiplayer || localCombat)) {
+    if (!lightMirror && (multiplayer || localCombat || battle?.arena)) {
       for (const powerup of racePowerups) {
         if (battle && powerup.kind === 'repair') { addPickup(powerup, true); continue; }
-        if (!Object.hasOwn(POWERUP_STYLE, powerup.kind) || ![powerup.x, powerup.y, powerup.z, powerup.radius].every(Number.isFinite)
+        if (!(battle?.arena && powerup.kind === 'bug') && !Object.hasOwn(POWERUP_STYLE, powerup.kind)) continue;
+        if (![powerup.x, powerup.y, powerup.z, powerup.radius].every(Number.isFinite)
           || powerup.radius <= 0) continue;
         addPickup(powerup, false);
       }
@@ -13338,8 +14080,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const localRight = viewAxis(right);
       const localUp = viewAxis(up);
       const localForward = viewAxis(forward);
-      const showHull = !rearView && label && !craft.crashState && craft.hull > 0
-        && Number.isFinite(craft.hull) && screen.depth < 10000;
+      const showHull = !rearView && label && !craft.crashState && craft.hull > 0 && Number.isFinite(craft.hull);
       let bottom = -Infinity;
       function transformPoint(vertex) {
         const { x: side, y: vertical, z: ahead, camera } = vertex;
@@ -13440,21 +14181,22 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         }
         context.restore();
       }
-      if (!rearView && label && screen.depth < 10000 && screen.x > 14 && screen.x < width - 14) {
+      if (!rearView && label && screen.x > 14 && screen.x < width - 14) {
         const offset = clamp(focal / screen.depth * 20 * SHIP_MODEL_SCALE, 15, 120);
         const tagY = screen.y - offset;
         if (tagY > 16 && tagY < height - 10) {
-          context.font = '600 9px ui-monospace, monospace';
+          context.font = battle?.arena ? '600 11px ui-monospace, monospace' : '600 9px ui-monospace, monospace';
           context.textAlign = 'center';
           context.textBaseline = 'middle';
           const tagWidth = clamp(context.measureText(label).width + 12, 26, Math.max(26, Math.min(200, width - 20)));
           const tagX = clamp(screen.x, tagWidth / 2 + 8, width - tagWidth / 2 - 8);
           context.fillStyle = '#10202bdd';
           context.fillRect(tagX - tagWidth / 2, tagY - 8, tagWidth, 15);
-          context.strokeStyle = team === 'red' ? '#ff6b6b' : team || human ? '#91dcff' : '#e8bc79';
+          const colour = battle?.arena ? team : null;
+          context.strokeStyle = colour || (team === 'red' ? '#ff6b6b' : team || human ? '#91dcff' : '#e8bc79');
           context.lineWidth = 0.8;
           context.strokeRect(tagX - tagWidth / 2, tagY - 8, tagWidth, 15);
-          context.fillStyle = team === 'red' ? '#ffb2ac' : team || human ? '#d8f5ff' : '#ffe1a4';
+          context.fillStyle = colour || (team === 'red' ? '#ffb2ac' : team || human ? '#d8f5ff' : '#ffe1a4');
           context.fillText(label, tagX, tagY, tagWidth - 10);
           if (crown && craft === crownedCraft && tagY > 29) {
             const amount = String(crown.points);
@@ -13524,7 +14266,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
         || -vertical > depth * topLimit + radius * topNormal
         || vertical > depth * bottomLimit + radius * bottomNormal) return;
       if (!visibleScenePoint(craft.x, craft.altitude, craft.z)) return;
-      const label = !rearView && name && depth < 10000 ? pilotLabel(name) : null;
+      const label = !rearView && name && (battle?.arena || depth < 10000) ? pilotLabel(name) : null;
       gates.push({ craft, model, centre, label, human, locked, team, screen: perspective(centre) });
       return centre;
     }
@@ -13536,7 +14278,7 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       const core = battle.mars.core;
       lockedCentre = cameraPoint(core.x, core.y, core.z);
       lockRadius = core.radius;
-    } else if (battle && !battle.mars && !rearView && lockedTargetId) {
+    } else if (battle && !battle.mars && !battle.arena && !rearView && lockedTargetId) {
       for (const carrier of BATTLE_CARRIERS) {
         const core = carrier.targets.find(target => target.id === lockedTargetId);
         if (!core) continue;
@@ -13554,7 +14296,8 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       if ((pilot.bot || racingAI) && pilot.ship.hull <= 0) continue;
       const locked = !rearView && pilot.id === lockedTargetId;
       if (crown?.id === pilot.id) crownedCraft = pilot.ship;
-      const centre = addCraft(pilot.ship, pilot.name, multiplayer || Boolean(battle), locked, pilot.modelId ?? pilot.ship.modelId, pilot.team);
+      const centre = addCraft(pilot.ship, pilot.name, multiplayer || Boolean(battle), locked, pilot.modelId ?? pilot.ship.modelId,
+        battle?.arena ? arenaColours[pilot.slot] : pilot.team);
       if (centre && locked) lockedCentre = centre;
       if (!rearView || (!multiplayer && !localCombat) || !centre) continue;
       const candidate = rearTargets?.find(target => target.id === pilot.id);
@@ -13976,7 +14719,13 @@ function createRenderer(canvas, initialLevel = 2, { rearCanvas = null, rearView 
       let testX = impact.x;
       let testY = impact.altitude;
       let testZ = impact.z;
-      if (wallImpact && multiplayer) {
+      if (wallImpact && battle?.arena) {
+        // Move the visibility sample off the hit surface toward this camera.
+        // Moving upward instead would hide all sparks on walls or the roof.
+        testX = mix(testX, ship.x, .001);
+        testY = mix(testY, ship.altitude, .001);
+        testZ = mix(testZ, ship.z, .001);
+      } else if (wallImpact && multiplayer) {
         const center = multiplayerTubeCenterline(impact.z, activeCourse);
         const inward = Math.min(1, 22 / Math.hypot(center.x - testX, center.y - testY));
         testX = mix(testX, center.x, inward);
@@ -15967,10 +16716,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     return data;
   }
 
-  async function discover(action, { signal, timeout = DISCOVERY_TIMEOUT_MS, search, preferPrimary = false } = {}) {
+  async function discover(action, { signal, timeout = DISCOVERY_TIMEOUT_MS, search, preferPrimary = false, supports } = {}) {
     const first = session?.origin ?? preferred;
     const deadline = performance.now() + timeout;
-    let empty, lastError;
+    let empty, unsupported, lastError;
     for (const origin of [first, other(first)]) {
       if (signal?.aborted) throw signal.reason;
       const remaining = Math.max(1, deadline - performance.now());
@@ -15982,10 +16731,14 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         lastError = error;
         continue;
       }
+      if (supports && !supports(data)) {
+        unsupported ??= { origin, data };
+        continue;
+      }
       if (!search || search(data)) return { origin, data };
       if (!empty || (preferPrimary && origin === primary)) empty = { origin, data };
     }
-    if (empty) return empty;
+    if (empty || unsupported) return empty ?? unsupported;
     throw lastError;
   }
 
@@ -16008,7 +16761,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     });
   }
 
-  async function status({ signal, onProgress, maxWaitMs = 120000, retryDelayMs = 1500, battleTeam } = {}) {
+  async function status({ signal, onProgress, maxWaitMs = 120000, retryDelayMs = 1500, battleTeam, arena, arenaQuick } = {}) {
     // Local servers fail quickly; public hosts may need time to wake up.
     if (!primary) return call('status', undefined, { signal });
     const started = performance.now();
@@ -16023,9 +16776,10 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         if (!dual) return await call('status', undefined, { signal, timeoutMs: timeout });
         // Look for a public Battle with space on the selected side. If both
         // regions are empty, simultaneous pilots must create on the same host.
-        const search = battleTeam && (data => battleTeam === 'auto'
+        const search = arenaQuick ? data => data.arenaDefault : battleTeam && (data => battleTeam === 'auto'
           ? data.battleDefault?.blue || data.battleDefault?.red : data.battleDefault?.[battleTeam]);
-        const { origin, data } = await discover('status', { signal, timeout, search, preferPrimary: !!battleTeam });
+        const { origin, data } = await discover('status', { signal, timeout, search, preferPrimary: !!battleTeam || arenaQuick,
+          supports: arena && (data => data.arenaRooms) });
         if (signal?.aborted) throw signal.reason;
         preferred = origin;
         verifiedAt = performance.now();
@@ -16091,6 +16845,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     if (session.battle) {
       const prior = session.latest?.battle;
       const battle = snapshot.battle;
+      if (battle.arena && (battle.phase !== 'waiting' || battle.pilots.length === 0 || prior?.round !== battle.round)) {
+        session.arenaStart = false;
+      }
       if (prior && battle.round > prior.round) {
         // The server reuses the room, pilots and transport sequence numbers,
         // but the combat clock, gun sequences and trajectories start fresh.
@@ -16113,7 +16870,9 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     }
     // Battle includes one simulation timestamp for the cockpit and every
     // fighter. Keep their trajectories on that clock even if replies bunch up.
-    const sampleTime = session.battle
+    // The Arena simulation clock is stopped in the lobby and countdown.
+    // Anchor it to the first running snapshot, never to the room creation.
+    const sampleTime = session.battle && !(snapshot.battle.arena && snapshot.battle.time === 0)
       ? measureCombatTime(session, snapshot.battle.combat, sentAt, receivedAt)
       : (sentAt + receivedAt) / 2;
     const observedRtt = receivedAt - sentAt;
@@ -16279,7 +17038,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     if (current !== session || current.committing) return;
     const began = performance.now();
     const battle = current.latest?.battle;
-    const interval = battle?.winner ? BATTLE_RESULT_POLL_MS : POLL_MS;
+    const interval = battle?.winner || battle?.phase === 'waiting' ? BATTLE_RESULT_POLL_MS : POLL_MS;
     current.nextSync = began + (document.hidden || current.migrating ? 1000 : interval);
     current.pending += 1;
     const sequence = ++current.sequence;
@@ -16320,6 +17079,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
         body.battleFire = current.battleFire;
         if (Number.isSafeInteger(battle.round)) body.battleRound = battle.round;
         if (current.battleRematch) body.battleRematch = true;
+        if (current.arenaStart) body.arenaStart = true;
       }
       if (current.laserCombat && current.laserAck > 0) body.laserAck = current.laserAck;
       if (current.lethalHit && body.pose?.crashState) body.lethalHit = current.lethalHit;
@@ -16517,6 +17277,20 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
 
   async function entryOrigin(action, body, signal) {
     if (!dual) return primary;
+    if (body.arena && body.code) {
+      // A code may have been reused for a race while a region was offline.
+      // Prefer an existing Arena on either host, and don't create a duplicate
+      // in another mode or send a write to a host still running the old game.
+      const lookup = 'room-status?code=' + encodeURIComponent(body.code) + '&mode=arena';
+      let occupied = false;
+      const found = await discover(lookup, { signal, timeout: 2 * DISCOVERY_TIMEOUT_MS,
+        supports: data => data.arenaRooms,
+        search(data) { occupied ||= data.exists; return data.arena; },
+      });
+      if (!found.data.arenaRooms) throw new Error('This server needs the Arena update.');
+      if (occupied && !found.data.arena) throw new Error('This code belongs to another game mode.');
+      return found.origin;
+    }
     if (body.code || (action === 'quick-start' && !(body.matchmaking && body.botCount === 5))) {
       const lookup = action === 'join' || action === 'battle-open' ? 'room-status?code=' + encodeURIComponent(body.code) : 'quick';
       // A fresh pilot should find a waiting group on the fallback region.
@@ -16526,7 +17300,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
       const found = await discover(lookup, { signal, search, preferPrimary: body.matchmaking, timeout: 2 * DISCOVERY_TIMEOUT_MS });
       return found.origin;
     }
-    if (performance.now() - verifiedAt > 1500) await status({ signal, battleTeam: body.defaultRoom && body.team });
+    if (performance.now() - verifiedAt > 1500) await status({ signal, battleTeam: body.defaultRoom && body.team,
+      arena: body.arena, arenaQuick: body.arena && body.defaultRoom });
     return preferred;
   }
 
@@ -16593,7 +17368,8 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
           const deadline = performance.now() + PUBLIC_ENTRY_TIMEOUT_MS;
           for (;;) {
             try {
-              await probe(alternate, 'status', signal, DISCOVERY_TIMEOUT_MS);
+              const ready = await probe(alternate, 'status', signal, DISCOVERY_TIMEOUT_MS);
+              if (body.arena && !ready.arenaRooms) throw Object.assign(new Error('This server needs the Arena update.'), { status:409 });
               break;
             } catch (probeError) {
               if (signal?.aborted || !temporaryFailure(probeError) || performance.now() >= deadline) throw probeError;
@@ -16714,6 +17490,17 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     // Flush at most once per physics step, including on high-refresh screens.
     session.nextSync = Math.min(session.nextSync, (session.lastBattleSync ?? 0) + 1000 / 60);
     scheduleSync(session);
+  }
+
+  function startArena() {
+    const battle = session?.latest?.battle;
+    if (!battle?.arena || battle.phase !== 'waiting' || !battle.pilots.length) return false;
+    // Include this request in ordinary input packets until the server starts
+    // the countdown. A dropped reply must not require another button press.
+    session.arenaStart = true;
+    session.nextSync = performance.now();
+    scheduleSync(session);
+    return true;
   }
 
   async function startRace() {
@@ -16924,7 +17711,7 @@ function createMultiplayer({ readInput, readPose, readFinishFrom, readModelId, r
     // new room retains this transport's request implementation and regions.
     battleConnection: options => createMultiplayer({ ...options, request, apiOrigin: primary, fallbackOrigin: secondary }),
     openBattle: (body, options) => enter('battle-open', body, options),
-    requestBattleUpdate,
+    requestBattleUpdate, startArena,
     quickStatus: options => invitationStatus('quick', options),
     roomStatus: (code, options) => invitationStatus(`room-status?code=${encodeURIComponent(code)}`, options),
     quickStart: (name, expectedCode = null, bots, { signal, matchmaking = false } = {}) => enter('quick-start',
@@ -16969,6 +17756,8 @@ const TURRET_RELOAD_MS = 270 / CARRIER_FIRE_RATE;
 const TURRET_SWEEP_MS = 950 / CARRIER_FIRE_RATE;
 const MISSILE_SPEED = 12500;
 const LASER_GAP = 160;
+const ARENA_OVERDRIVE_MS = { laser: LASER_GAP, missile: 500, rear: 300 };
+const unlimited = p => p.ship.arena && p.ship.overdriveRemainingMs > 0;
 // Halve the whole fighter cooldown, including the six-pilot modifier.
 // The spacing of shots within a laser burst and carrier guns are independent.
 const FIGHTER_RELOAD_MS = {
@@ -17148,7 +17937,8 @@ function retireCasualty(battle, bot) {
 function scan(battle, pilot) {
   pilot.lock = null;
   pilot.rear = [];
-  if (!active(pilot)) return;
+  if (!active(pilot) || (battle.arena && battle.phase !== 'playing')) return;
+  const trace = battle.trace ?? battleTrace;
   const from = pilot.ship;
   const facing = nose(from);
   const sy = Math.sin(from.heading), cy = Math.cos(from.heading);
@@ -17163,24 +17953,25 @@ function scan(battle, pilot) {
     if (distance < BATTLE_FIGHTER_RADIUS || distance > LOCK_RANGE) return;
     const depth = dx * facing.x + dy * facing.y + dz * facing.z;
     if (depth >= distance * Math.SQRT1_2) {
-      if (distance >= (pilot.lock?.distance ?? Infinity) || battleTrace(from, target.ship)) return;
+      if (distance >= (pilot.lock?.distance ?? Infinity) || trace(from, target.ship)) return;
       pilot.lock = { id: target.id, distance, missile: true, carrier: !!target.carrier, internal: !!target.internal };
     } else if (!target.carrier && -depth > BATTLE_FIGHTER_RADIUS + 4 && -depth < REAR_VIEW_RANGE) {
       const side = dz * sy - dx * cy;
       const up = dy * cp - (dx * sy + dz * cy) * sp;
       if (2 * REAR_VIEW_HORIZONTAL_FOCAL * Math.abs(side * cb - up * sb) > -depth
         || 2 * REAR_VIEW_VERTICAL_FOCAL * Math.abs(up * cb + side * sb) > -depth
-        || battleTrace(from, target.ship)) return;
+        || trace(from, target.ship)) return;
       pilot.rear.push({ id: target.id, distance, missile: true });
     }
   }
   for (const p of battle.players) consider(p);
-  for (const node of NODES) consider(node);
+  if (!battle.arena) for (const node of NODES) consider(node);
   pilot.rear.sort((a, b) => a.distance - b.distance);
 }
 
 function reloadRemaining(pilot, weapon, time) {
-  const remaining = pilot.last[weapon] + FIGHTER_RELOAD_MS[weapon] - time;
+  const reloads = unlimited(pilot) ? ARENA_OVERDRIVE_MS : FIGHTER_RELOAD_MS;
+  const remaining = pilot.last[weapon] + reloads[weapon] - time;
   // A 60 Hz step can leave a tiny rounding residue at the ready frame.
   return remaining > 1e-6 ? remaining : 0;
 }
@@ -17222,21 +18013,22 @@ function fire(battle, pilot, weapon, burst = false) {
   const shot = { id: ++battle.serial, shooterId: pilot.id, team: pilot.team, life: pilot.life,
     startTime: time, endTime: time + (laser ? LASER_LIFETIME : MISSILE_LIFETIME) };
   const direction = nose(pilot.ship);
+  const trace = battle.trace ?? battleTrace;
   if (laser) {
     shot.bolts = [-1, 1].map(side => {
       const point = muzzle(pilot.ship, side);
-      const endTime = battleTrace(pilot.ship, point) ? time : shot.endTime;
+      const endTime = trace(pilot.ship, point) ? time : shot.endTime;
       return { ...point, ...intercept(point, direction, target?.ship, LASER_SPEED), endTime };
     });
     if (shot.bolts.every(bolt => bolt.endTime === time)) return false;
     shot.checkedAt = time;
     shot.hits = new Set();
-    if (!burst) {
+    if (!burst && !unlimited(pilot)) {
       pilot.burst = { left: 2, next: time + LASER_GAP, targetId: lock?.id };
     }
   } else {
     const point = muzzle(pilot.ship, rear ? 0 : -1, rear);
-    if (battleTrace(pilot.ship, point)) return false;
+    if (trace(pilot.ship, point)) return false;
     shot.kind = 'missile';
     shot.rear = rear;
     shot.targetId = target.id;
@@ -17394,7 +18186,8 @@ function recordHit(battle, shot, target, direction) {
 // Continuous collision against moving fighters. Work in the target's frame
 // so a quick dodge across a segment is neither skipped nor counted twice.
 function firstHit(battle, shot, from, dx, dy, dz) {
-  const wall = battleTrace(from, { x: from.x + dx, altitude: from.altitude + dy, z: from.z + dz });
+  const trace = battle.trace ?? battleTrace;
+  const wall = trace(from, { x: from.x + dx, altitude: from.altitude + dy, z: from.z + dz });
   let fraction = wall?.t ?? Infinity;
   let target = null;
   function test(pilot) {
@@ -17422,12 +18215,12 @@ function firstHit(battle, shot, from, dx, dy, dz) {
     // A node's hit sphere may touch the other side of a thin hull panel.
     // Even then the contact point must have a clear path to its centre.
     const point = { x: from.x + dx*t, altitude: from.altitude + dy*t, z: from.z + dz*t };
-    if (battleTrace(point, pilot.ship)) return;
+    if (trace(point, pilot.ship)) return;
     fraction = t;
     target = pilot;
   }
   for (const pilot of battle.players) test(pilot);
-  for (const node of NODES) test(node);
+  if (!battle.arena) for (const node of NODES) test(node);
   return { fraction, target };
 }
 
@@ -17452,7 +18245,7 @@ function advanceLaser(battle, shot) {
 
 // Only reward an actual change in lateral or vertical movement. A near
 // miss caused by constant drift, a shield or a hull panel is not a dodge.
-function watchDodge(shot, target, point, distance, lost) {
+function watchDodge(shot, target, point, distance, lost, trace) {
   const ship = target.ship;
   const start = shot.approach ??= {
     x: ship.x, altitude: ship.altitude, z: ship.z, heading: ship.heading, time: point.time,
@@ -17460,7 +18253,7 @@ function watchDodge(shot, target, point, distance, lost) {
   };
   if (Math.hypot(ship.lateralSpeed, ship.verticalSpeed) >= DODGE_SPEED * 0.25) start.steered = true;
   if (!lost || !start.steered || ship.tubeContact || ship.boundaryContact || ship.shieldRemainingMs
-    || distance > MISSILE_CLOSE_RANGE + BATTLE_FIGHTER_RADIUS || battleTrace(point, ship)) return;
+    || distance > MISSILE_CLOSE_RANGE + BATTLE_FIGHTER_RADIUS || trace(point, ship)) return;
   const dt = (point.time - start.time) / 1000;
   const side = (ship.x - start.x) * Math.cos(start.heading) - (ship.z - start.z) * Math.sin(start.heading);
   const lift = ship.altitude - start.altitude - start.climb * dt;
@@ -17482,8 +18275,9 @@ function advanceMissile(battle, shot) {
     const distance = Math.hypot(dx, dy, dz);
     const ahead = (dx * vx + dy * vy + dz * vz) / MISSILE_SPEED;
     const facing = distance <= MISSILE_CLOSE_RANGE ? MISSILE_CLOSE_FACING : 0;
-    shot.lost = (distance > BATTLE_FIGHTER_RADIUS && ahead <= distance * facing) || !!battleTrace(point, aim);
-    if (!intended.carrier && distance <= MISSILE_TERMINAL_RANGE) watchDodge(shot, intended, point, distance, shot.lost);
+    const trace = battle.trace ?? battleTrace;
+    shot.lost = (distance > BATTLE_FIGHTER_RADIUS && ahead <= distance * facing) || !!trace(point, aim);
+    if (!intended.carrier && distance <= MISSILE_TERMINAL_RANGE) watchDodge(shot, intended, point, distance, shot.lost, trace);
     if (!shot.terminal && !shot.lost) {
       const desired = intercept(point, { x: vx / MISSILE_SPEED, y: vy / MISSILE_SPEED, z: vz / MISSILE_SPEED }, aim, MISSILE_SPEED);
       const cosine = (desired.vx * vx + desired.vy * vy + desired.vz * vz) / MISSILE_SPEED ** 2;
@@ -17698,14 +18492,29 @@ function resolveCombat(battle, inputs, dt, stage) {
     if (battle.winner) return;
   }
   stage?.('projectiles');
-  defendHangars(battle);
-  defendExterior(battle, dt);
-  stage?.('defense');
+  if (!battle.arena) {
+    defendHangars(battle);
+    defendExterior(battle, dt);
+    stage?.('defense');
+  }
   for (const pilot of battle.players) {
     if (!active(pilot)) continue;
     const { time } = battle;
-    if (pilot.bot && time < pilot.attackAt && time < (pilot.burst?.next ?? Infinity)) continue;
+    const boosted = unlimited(pilot);
+    if (!boosted && pilot.bot && time < pilot.attackAt && time < (pilot.burst?.next ?? Infinity)) continue;
     scan(battle, pilot);
+    // Continuous laser pulses have the normal spacing, without the pause
+    // between bursts. Auto and manual commands share the same shot clock.
+    if (boosted) {
+      pilot.burst = null;
+      if (pilot.lock) {
+        fire(battle, pilot, 'laser');
+        fire(battle, pilot, 'missile');
+      }
+      if (pilot.rear.length) fire(battle, pilot, 'rear');
+      if (!pilot.bot) for (const weapon of inputs[pilot.id]?.fire ?? []) fire(battle, pilot, weapon);
+      continue;
+    }
     const burst = pilot.burst;
     if (burst && time >= burst.next) {
       if ((burst.targetId && pilot.lock?.id !== burst.targetId) || !fire(battle, pilot, 'laser', true)
@@ -17782,7 +18591,9 @@ function battleSnapshot(battle, id) {
   const { time, winner, hp, players } = battle;
   const { team, slot, name, modelId, pickup, stats, hit, burst } = own;
   const reserves = { blue: 0, red: 0 };
-  for (const p of players) if (p.bot && !p.retiring) reserves[p.team] += p.reserve;
+  if (!battle.arena) {
+    for (const p of players) if (p.bot && !p.retiring) reserves[p.team] += p.reserve;
+  }
   const { touchingRings, clearedRings, missedRings, collectedRunes, ...ship } = own.ship;
   scan(battle, own);
   const tracking = active(own) ? battle.batteries.filter(b => b.targetId === id).map(b => b.gun.id) : [];
@@ -17808,23 +18619,25 @@ function battleSnapshot(battle, id) {
   };
 }
 
-return {createBattle, restartBattle, joinBattle, leaveBattle, intercept, stepBattle, battleSnapshot};
+return {createBattle, restartBattle, joinBattle, leaveBattle, intercept, resolveCombat, stepBattle, battleSnapshot};
 })();
 
 const battleNetwork = (() => {
 const { battleTrace, BATTLE_FIGHTER_RADIUS } = battleWorld;
+const { arenaTrace } = arenaWorld;
 // Use an independent Multiplayer session so leaving a Battle cannot dispatch
 // racing HUD events or overwrite the player's saved race-room invitation.
 const openBattleRoom = async ({
   room, code, defaultRoom = false, team = 'auto', name, modelId = '01', botSkill = 3, botAggression = 3,
-  signal, onSnapshot, onError,
+  arena = false, botCount = 0, signal, onSnapshot, onError,
 }) => {
   const invite = code?.trim().toUpperCase();
   if (invite && !/^[A-Z0-9]{6}$/.test(invite)) throw new Error('Enter a six-character room code.');
   const findBattle = defaultRoom && !invite;
+  const trace = arena ? arenaTrace : battleTrace;
   const neutral = { throttle: 0, strafe: 0, yaw: 0, pitch: 0, lift: 0 };
   const axes = Object.keys(neutral);
-  let input = neutral, peers, round, finished;
+  let input = neutral, peers, round, blocked;
   let inputDelay = 0, lastSent = -Infinity;
   const network = room.battleConnection({
     readInput: () => input,
@@ -17838,17 +18651,19 @@ const openBattleRoom = async ({
         inputDelay += (travel - inputDelay) * 0.08;
       }
       if (Number.isFinite(sentAt)) lastSent = Math.max(lastSent, sentAt);
-      finished = Boolean(battle.winner);
-      if (finished || battle.round !== round) input = neutral;
+      blocked = Boolean(battle.winner || (arena && battle.phase !== 'playing'));
+      if (blocked || battle.round !== round) input = neutral;
       round = battle.round;
       peers = new Map(battle.pilots.map(pilot => [pilot.id, pilot]));
       onSnapshot?.(battle, measuredAt);
     },
   });
-  const status = await network.status({ signal, ...(findBattle && { battleTeam: team || 'auto' }) });
+  const status = await network.status({ signal, ...(arena ? { arena: true, arenaQuick: findBattle }
+    : findBattle && { battleTeam: team || 'auto' }) });
+  if (arena && !status.arenaRooms) throw new Error('This server needs the Arena update.');
   if (!status.battleRooms) throw new Error('This server needs the Battle update.');
   await network.openBattle({
-    name, team: team || 'auto', modelId, botSkill, botAggression,
+    name, modelId, botSkill, botAggression, ...(arena ? { arena: true, botCount } : { team: team || 'auto' }),
     ...(invite && { code: invite }), ...(findBattle && { defaultRoom: true }),
   }, { signal });
   return {
@@ -17859,8 +18674,9 @@ const openBattleRoom = async ({
     get combatTime() { return network.combatTime; },
     get inputDelay() { return inputDelay; },
     rematch: network.rematch,
+    ...(arena && { startArena: network.startArena }),
     send({ throttle = 0, strafe = 0, yaw = 0, pitch = 0, lift = 0, autoBrake = false, fire = [] }) {
-      if (finished) return;
+      if (blocked) return;
       const before = input;
       input = { throttle, strafe, yaw, pitch, lift };
       if (autoBrake && network.supportsAutoBrake) input.autoBrake = true;
@@ -17872,9 +18688,9 @@ const openBattleRoom = async ({
       return network.sample(delta).others.map(({ id, ship }) => {
         const peer = peers.get(id);
         // During packet loss the shared interpolator coasts ships along
-        // their last velocity. Reject a path through the carrier, even if
+        // their last velocity. Reject a path through opaque cover, even if
         // the predicted position is already clear of the opposite side.
-        return battleTrace(peer.ship, ship, BATTLE_FIGHTER_RADIUS) ? peer : { ...peer, ship };
+        return trace(peer.ship, ship, BATTLE_FIGHTER_RADIUS) ? peer : { ...peer, ship };
       });
     },
     close: network.leave,
@@ -17886,6 +18702,7 @@ return {openBattleRoom};
 
 const battleModeModule = (() => {
 const { createRenderer } = gameRenderer;
+const { arenaTrace } = arenaWorld;
 const { BATTLE_CARRIERS, BATTLE_DISTANCE, BATTLE_FIGHTER_RADIUS, battleTrace } = battleWorld;
 const { createBattle, restartBattle, stepBattle, joinBattle, battleSnapshot } = battleSim;
 const { openBattleRoom } = battleNetwork;
@@ -17924,6 +18741,7 @@ function replay(ship, history, from, until, leader) {
 
 function predictBattleFlight(session, input, delta, now = performance.now()) {
   const { snapshot, pilots } = session;
+  const trace = snapshot.arena ? arenaTrace : battleTrace;
   // The server releases the axes 500 ms after the last command. If
   // replies stop, coast too, instead of predicting a turn for many seconds.
   if (now - session.measuredAt > HISTORY_MS) input = coast;
@@ -17969,7 +18787,7 @@ function predictBattleFlight(session, input, delta, now = performance.now()) {
     if (!reset && old && !old.crashState && !ship.crashState && !ship.tubeContact && !(ship.contactCooldown > 0)
       && Math.hypot(old.x-ship.x, old.z-ship.z, old.altitude-ship.altitude) < 550) {
       advance(old, input, delta, leader);
-      if (!old.tubeContact && !battleTrace(ship, old, BATTLE_FIGHTER_RADIUS)) {
+      if (!old.tubeContact && !trace(ship, old, BATTLE_FIGHTER_RADIUS)) {
         for (const key of fields) {
           const offset = old[key] - ship[key];
           session.offset[key] = (key === 'heading' || key === 'pitch') ? Math.atan2(Math.sin(offset),Math.cos(offset)) : offset;
@@ -17988,7 +18806,7 @@ function predictBattleFlight(session, input, delta, now = performance.now()) {
     pose[key] += session.offset[key];
   }
   // Prediction must not draw the camera through a closed panel on correction.
-  if (battleTrace(ship, pose, BATTLE_FIGHTER_RADIUS)) {
+  if (trace(ship, pose, BATTLE_FIGHTER_RADIUS)) {
     Object.assign(pose, ship);
     session.offset = {};
   }
@@ -18291,6 +19109,259 @@ function createBattleMode({ room, settings, prepare, start, exit, focus, offline
 }
 
 return {predictBattleFlight, createBattleMode};
+})();
+
+const arenaModeModule = (() => {
+const { BASE_FOV } = gameFlight;
+const { createRenderer } = gameRenderer;
+const { predictBattleFlight } = battleModeModule;
+const { openBattleRoom } = battleNetwork;
+const { ARENA_BOUNDS, ARENA_COLUMNS } = arenaWorld;
+const { arenaColours } = arenaArt;
+const neutral = { throttle:0, yaw:0, pitch:0, lift:0, strafe:0 };
+const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+function label(element, value) {
+  if (element.textContent !== value) element.textContent = value;
+}
+
+function drawRadar(canvas, ship, session) {
+  const ctx = canvas.getContext('2d');
+  const scale = 134 / ARENA_BOUNDS.halfDepth;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.save();
+  ctx.translate(canvas.width/2,canvas.height/2);
+  ctx.scale(scale,-scale);
+  const {halfWidth,halfDepth} = ARENA_BOUNDS;
+  ctx.strokeStyle = '#789bba';
+  ctx.lineWidth = 2 / scale;
+  ctx.strokeRect(-halfWidth,-halfDepth,2*halfWidth,2*halfDepth);
+  function dot(x,z,radius,fill) {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(x,z,radius,0,Math.PI*2);
+    ctx.fill();
+  }
+  for (const p of ARENA_COLUMNS) dot(p.x,p.z,p.radius,'#567384');
+  for (const rune of session.snapshot.runes) {
+    const colour = {bug:'#67ff93',shield:'#ffad52',repair:'#e2ff7e',overdrive:'#ff524c',nitro:'#56cdff'}[rune.kind];
+    ctx.fillStyle = colour;
+    ctx.fillRect(rune.x-150,rune.z-150,300,300);
+  }
+  for (const bug of session.snapshot.bugs) dot(bug.x,bug.z,115,'#7aff94');
+  for (const p of session.pilots) dot(p.ship.x,p.ship.z,315,arenaColours[p.slot]);
+  if (!ship.crashState) {
+    ctx.translate(ship.x,ship.z);
+    ctx.rotate(-ship.heading + (Math.cos(ship.pitch) < 0 ? Math.PI : 0));
+    ctx.scale(1/scale,1/scale);
+    ctx.fillStyle = '#d0f8ff32';
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(30,43); ctx.lineTo(-30,43); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(0,13); ctx.lineTo(9,-9); ctx.lineTo(0,-5); ctx.lineTo(-9,-9); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function createArenaMode({ room, settings, defaultCode, prepare, start, exit, focus, offline, notify }) {
+  const get = id => document.querySelector('#arena-'+id);
+  const dialog = get('dialog'), code = get('code'), play = get('play'), status = get('status');
+  const radar = get('radar'), hud = get('hud'), count = get('countdown'), timer = get('clock');
+  const bugTimer = document.querySelector('#bug-powerup'), bugSeconds = document.querySelector('#bug-powerup-time');
+  const scores = get('scores'), roster = get('roster');
+  let session, controller, preview, bots = 0;
+
+  function drawPreview() {
+    if (!dialog.open || session) return;
+    preview ??= createRenderer(get('preview'),3);
+    preview.resize();
+    const ship = { arena:true, battle:true, x:-1900, altitude:120, z:-6750, heading:.30,
+      pitch:-.04, bank:-.038, cameraFov:BASE_FOV, hull:100 };
+    preview.render(ship,null,[],false,{battle:{arena:true,preview:true,time:0},localCombat:true});
+  }
+  function controls() {
+    const busy = Boolean(controller) || offline();
+    code.disabled = get('quick').disabled = get('create').disabled = get('join').disabled = busy;
+    get('minus').disabled = busy || bots === 0;
+    get('plus').disabled = busy || bots === 5;
+    label(get('bots'), String(bots));
+    label(get('help'), bots ? 'Start with bots. Friends can take their places.' : 'Wait for another pilot or add bots to play solo.');
+  }
+  function standings(snap) {
+    // Keep DOM work off the frame loop, including radar colours and live ties.
+    const key = JSON.stringify(snap.standings.map(p => [p.id,p.kills,p.deaths]));
+    if (key === session.listKey) return;
+    session.listKey = key;
+    scores.replaceChildren();
+    roster.replaceChildren();
+    for (const pilot of snap.standings) {
+      const own = pilot.id === snap.id;
+      const name = pilot.name + (own ? ' · You' : '');
+      const row = document.createElement('tr');
+      if (own) row.dataset.own = '';
+      for (const value of [pilot.rank, name + (pilot.bot ? ' · AI' : ''),pilot.kills,pilot.deaths]) {
+        const td = document.createElement('td');
+        td.textContent = value;
+        row.append(td);
+      }
+      roster.append(row);
+      const item = document.createElement('li');
+      item.style.color = own ? '#fff' : arenaColours[pilot.slot];
+      const span = document.createElement('span'), kills = document.createElement('b');
+      span.textContent = name;
+      kills.textContent = pilot.kills;
+      item.append(span,kills);
+      scores.append(item);
+    }
+  }
+  function lobby() {
+    const {snapshot:s,network} = session;
+    const waiting = s.phase === 'waiting', finished = s.phase === 'finished';
+    label(get('subtitle'),'Room ' + network.code + ' · ' + s.standings.length + '/6 pilots');
+    label(get('title'), waiting ? 'Arena lobby' : !finished ? 'Arena · ' + clock(s.remaining)
+      : s.winner === 'draw' ? 'Draw' : s.winner === s.id ? 'Victory' : 'Arena results');
+    const ms = s.rematchMs;
+    const pending = Number.isFinite(ms);
+    play.disabled = waiting ? s.standings.length < 2 : finished && (pending || Boolean(session.rematchPending));
+    label(play, waiting ? 'Start match' : !finished ? 'Resume' : pending ? 'Rematch in ' + Math.ceil(ms/1000) + 's' : 'Rematch');
+    label(status, waiting ? (play.disabled ? 'Waiting for a rival. Share the room code with another pilot.' :
+      'Ready to launch. Anyone in this room can start the countdown.') : finished
+      ? 'Rematch starts another round for everyone in this room.' : 'The match continues while this menu is open.');
+  }
+  function show() {
+    prepare();
+    get('setup').hidden = get('intro').hidden = Boolean(session);
+    get('lobby').hidden = !session;
+    if (session) {
+      session.fire.clear();
+      lobby();
+    } else {
+      label(get('subtitle'),'Free for all · Up to 6 pilots');
+      label(get('title'),'Arena');
+      label(status,offline() ? 'Open Helios on the multiplayer server to play Arena.' : '');
+      code.value ||= defaultCode();
+      code.disabled = true;
+    }
+    if (!dialog.open) dialog.showModal();
+    get('close').focus({preventScroll:true});
+    if (!session) { controls(); drawPreview(); }
+  }
+  function stop() {
+    controller?.abort();
+    controller = null;
+    session?.network.close();
+    session = null;
+    hud.hidden = radar.hidden = count.hidden = bugTimer.hidden = true;
+    if (dialog.open) dialog.close();
+  }
+  function transition(previous) {
+    const s = session, snap = s.snapshot;
+    const newRound = previous?.round !== snap.round;
+    if (newRound) {
+      s.ended = s.rematchPending = false;
+      s.fire.clear();
+      s.authority = s.view = s.display = s.lastHit = s.lastRune = s.impactReady = null;
+      s.audioScope = {};
+      s.pilots = snap.pilots;
+      s.lastRadar = s.goUntil = 0;
+      s.listKey = null;
+      start(snap.ship);
+    }
+    standings(snap);
+    if (newRound || snap.phase !== previous?.phase) {
+      if (snap.phase === 'waiting' || snap.phase === 'finished') {
+        s.ended = snap.phase === 'finished';
+        show();
+      } else {
+        if (snap.phase === 'playing' && previous?.phase === 'countdown') s.goUntil = performance.now() + 550;
+        if (dialog.open) dialog.close();
+      }
+    }
+    hud.hidden = radar.hidden = snap.phase === 'waiting' || s.ended;
+    if (dialog.open) lobby();
+  }
+  async function connect(kind) {
+    if (controller || session || offline()) return;
+    const request = controller = new AbortController();
+    const next = { arena:true, fire:new Set() };
+    controls();
+    label(status,'Connecting to Arena…');
+    try {
+      next.network = await openBattleRoom({ ...settings(), room, arena:true, botCount:bots,
+        code:kind === 'join' ? code.value.trim().toUpperCase() : '', defaultRoom:kind === 'quick',
+        signal:request.signal,
+        onSnapshot(snapshot, measuredAt) {
+          const previous = next.snapshot;
+          next.snapshot = snapshot;
+          next.measuredAt = measuredAt;
+          if (session === next) transition(previous);
+        },
+        onError(message) {
+          if (session !== next) return;
+          exit();
+          notify(message || 'Connection to Arena lost.');
+        },
+      });
+      if (request.signal.aborted || !dialog.open) { next.network.close(); return; }
+      controller = null;
+      session = next;
+      transition();
+    } catch (error) {
+      next.network?.close();
+      if (session === next) { exit(); notify(error.message); }
+      else if (!request.signal.aborted) label(status,error.message || 'Unable to join Arena.');
+    } finally {
+      if (request === controller) { controller = null; controls(); }
+    }
+  }
+  function tick(input, delta, now) {
+    const s = session, playing = s.snapshot.phase === 'playing';
+    const stale = now - s.measuredAt > 500;
+    if (dialog.open || !playing || stale) { input = neutral; s.fire.clear(); }
+    if (playing) s.network.send({ ...input,fire:[...s.fire] });
+    s.fire.clear();
+    s.pilots = s.network.sample(delta);
+    label(get('room'),now - s.measuredAt > 1000 ? 'RECONNECTING…' : 'ROOM ' + s.network.code);
+    return playing ? predictBattleFlight(s,input,delta,now) : s.snapshot.ship;
+  }
+  function readout(ship) {
+    const s = session, snap = s.snapshot, now = performance.now();
+    label(timer,clock(snap.remaining));
+    count.hidden = snap.phase !== 'countdown' && !(now < s.goUntil);
+    if (!count.hidden) label(count,snap.phase === 'countdown' ? String(snap.countdown) : 'GO!');
+    let remaining = 0;
+    for (const bug of snap.bugs) if (bug.ownerId === snap.id) remaining = Math.max(remaining,bug.expires-snap.time);
+    bugTimer.hidden = remaining <= 0 || s.ended;
+    if (!bugTimer.hidden) label(bugSeconds, String(Math.min(15,Math.ceil(remaining/1000))));
+    if (!radar.hidden && now - s.lastRadar > 50) {
+      drawRadar(radar,ship,s);
+      s.lastRadar = now;
+    }
+  }
+  get('start').addEventListener('click',show);
+  get('close').addEventListener('click',() => dialog.close());
+  get('minus').addEventListener('click',() => { bots = Math.max(0,bots-1); controls(); });
+  get('plus').addEventListener('click',() => { bots = Math.min(5,bots+1); controls(); });
+  get('create').addEventListener('click',() => connect('create'));
+  get('quick').addEventListener('click',() => connect('quick'));
+  get('join-form').addEventListener('submit',event => { event.preventDefault(); void connect('join'); });
+  get('leave').addEventListener('click',exit);
+  play.addEventListener('click',() => {
+    if (!session || play.disabled) return;
+    if (session.ended) { session.rematchPending = session.network.rematch(); lobby(); }
+    else if (session.snapshot.phase === 'waiting') session.network.startArena();
+    else dialog.close();
+  });
+  dialog.addEventListener('close',() => {
+    if (dialog.open) return;
+    controller?.abort();
+    controller = null;
+    if (session && (session.ended || session.snapshot.phase === 'waiting')) exit();
+    else focus();
+  });
+  window.addEventListener('resize',drawPreview);
+  return { show, stop, tick, readout, get session() { return session; }, get open() { return dialog.open; } };
+}
+
+return {createArenaMode};
 })();
 
 const marsWorldModule = (() => {
@@ -20655,6 +21726,7 @@ return {createMarsMode};
 const { BATTLE_CARRIERS, inBattleHangar } = battleWorld;
 const { createMarsMode } = marsModeModule;
 const { createBattleMode } = battleModeModule;
+const { createArenaMode } = arenaModeModule;
 const { createFlightControls, isRightControl } = gameControls;
 const { createFlightAudio } = gameAudio;
 const { AI_GATE_COUNT, AI_LAP_LENGTH, applyLaserHit, applyMineHit, applyMissileHit, BASE_FOV, clamp, createAIFlightState, createFlightState, createMultiplayerCourse, crossesMultiplayerFinish, findSlipstreamLeader, flightSpeedLimit, multiplayerPowerups, multiplayerTubeCenterline, multiplayerTubeClearance, recordSkippedMultiplayerRings, repairRuneCount, ringAt, terrainHeight, TRAINING_FINISH_INDEX, updateFlight, MAX_REVERSE_SPEED, MAX_SPEED, MINE_BLAST_MS, TUBE_COURSE_VERSION } = gameFlight;
@@ -20938,7 +22010,7 @@ let manualMenu = null;
 // Only sample a live network cockpit. Opening a dialog or suspending the
 // document must not count toward the next display or touch delay.
 function battleMonitor() {
-  return battle?.network?.observe && !battle.ended && !document.hidden && !battleMode.open
+  return battle?.network?.observe && !battle.ended && !document.hidden && !combatMode().open
     && !roomDialog.open && manualMenu !== true ? battle.network : null;
 }
 
@@ -21270,7 +22342,7 @@ const combatHooks = {
     flight = ship;
     shell.classList.toggle('is-battle', true);
     resetClock();
-    manualMenu = battle.mars ? false : null;
+    manualMenu = battle.mars || battle.arena ? false : null;
     menuStoppedFor = 0;
     setMenuHidden(true);
     updateAIRoster();
@@ -21288,9 +22360,11 @@ const combatHooks = {
   },
 };
 const battleMode = createBattleMode(combatHooks);
+const arenaMode = createArenaMode({ ...combatHooks, start: ship => combatHooks.start(ship, arenaMode),
+  defaultCode: () => defaultRoomCode });
 const marsMode = createMarsMode({ ...combatHooks, start: ship => combatHooks.start(ship, marsMode) });
 
-function combatMode() { return battle?.mars ? marsMode : battleMode; }
+function combatMode() { return battle?.mars ? marsMode : battle?.arena ? arenaMode : battleMode; }
 
 function stopBattle() {
   if (!battle) return;
@@ -21338,7 +22412,7 @@ function updateBattle(input, delta, time) {
 }
 
 function gunsReady() {
-  if (battleMode.open || marsMode.open) return false;
+  if (battleMode.open || marsMode.open || arenaMode.open || (battle?.arena && battle.snapshot.phase !== 'playing')) return false;
   if (battle) return !battle.ended && !flight.crashState && !roomDialog.open;
   const pilotStatus = roomPilot()?.status;
   return !room.switching && (room.laserCombat || aiCombat) && trainingFinish.hidden && !roomDialog.open && !flight.crashState && !finishView
@@ -21600,6 +22674,7 @@ function confirmRune(kind, repair) {
   const note = document.createElement('span');
   note.dataset.kind = kind;
   note.textContent = kind === 'repair' ? '+' + Number(repair.toFixed(2)) + '% hull'
+    : kind === 'bug' ? 'Spider deployed · 15 s'
     : kind === 'shield' ? 'Shield active'
       : kind === 'overdrive' ? 'Unlimited fire'
         : kind === 'nitro' ? 'Nitro · 2× acceleration' : 'Mine armed';
@@ -21926,6 +23001,7 @@ function updateReadouts() {
   else if (flight.damageFlash > 0) status = flight.hullWarning;
   else if (battle && flight.contactCooldown > 0 && flight.shieldRemainingMs > 0) status = 'SHIELD BLOCK';
   else if (battle?.mars) status = battle.snapshot.coreHp > 0 ? 'MARS · 01' : 'EVAC';
+  else if (battle?.arena) status = 'ARENA';
   else if (battle) status = flight.boundaryContact ? 'FLIGHT LIMIT' :
     battle.snapshot.combat.hangarThreat ? 'HANGAR GUNS' :
     battle.snapshot.combat.exteriorThreat ? 'TURRET LOCK' :
@@ -22511,7 +23587,8 @@ function runFrame(time, display, monitor) {
     }
   }
   updateMenuVisibility(delta);
-  if (flight.crashState || finishView || roomDialog.open || battleMode.open || marsMode.open) flightAudio.stopEngine();
+  if (flight.crashState || finishView || roomDialog.open || battleMode.open || marsMode.open || arenaMode.open
+    || (battle?.arena && battle.snapshot.phase !== 'playing')) flightAudio.stopEngine();
   else flightAudio.thrust(Math.abs(flight.speed) / MAX_SPEED, flight.speed < 0 ? -input.throttle : input.throttle, flight.hull);
   const moving = sceneIsMoving();
   if (combatWasOnScreen && !moving) sceneDirty = true;
@@ -22562,6 +23639,7 @@ function showToast(message) {
 
 menuToggle.addEventListener('click', () => {
   if (battle?.mars) return marsMode.pause();
+  if (battle?.arena) return arenaMode.show();
   if (!trainingFinish.hidden) return;
   if (menuIsHidden) {
     manualMenu = true;
@@ -23549,6 +24627,10 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Escape') {
+    if (battle?.arena && !arenaMode.open) {
+      event.preventDefault();
+      return arenaMode.show();
+    }
     if (battle?.mars && !marsMode.open) {
       event.preventDefault();
       return marsMode.pause();
